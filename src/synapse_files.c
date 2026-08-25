@@ -1,0 +1,1230 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include <synapse/core.h>
+
+#include "synapse_files_ops.h"
+#include "synapse_files_archive.h"
+
+#include <ctype.h>
+#include <dirent.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <locale.h>
+#include <langinfo.h>
+#include <ncurses.h>
+#include <pwd.h>
+#include <signal.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define PREVIEW_LIMIT (64U * 1024U)
+#define FILTER_MAX 255
+
+#ifndef SYNAPSE_FILES_VERSION
+#define SYNAPSE_FILES_VERSION "0.1.0-alpha.1"
+#endif
+
+typedef struct {
+    char *name;
+    char path[SYNAPSE_PATH_MAX];
+    struct stat info;
+} file_entry;
+
+typedef struct {
+    file_entry *items;
+    size_t count;
+    size_t capacity;
+} directory_model;
+
+typedef struct {
+    const char *label;
+    const char *unicode_icon;
+    const char *nerd_icon;
+    char path[SYNAPSE_PATH_MAX];
+} place;
+
+typedef struct {
+    char cwd[SYNAPSE_PATH_MAX];
+    directory_model directory;
+    size_t selected;
+    size_t scroll;
+    char filter[FILTER_MAX + 1];
+    size_t filter_length;
+    int filtering;
+    int show_hidden;
+    char message[256];
+    place places[8];
+    size_t place_count;
+    char **marked;
+    size_t marked_count;
+    size_t marked_capacity;
+    char **clipboard;
+    size_t clipboard_count;
+    int clipboard_move;
+    synapse_file_icon_style icon_style;
+    char last_trash_id[256];
+    const char *single_selection;
+} browser;
+
+static void directory_clear(directory_model *model) {
+    for (size_t i = 0; i < model->count; i++) free(model->items[i].name);
+    free(model->items);
+    memset(model, 0, sizeof(*model));
+}
+
+static int directory_push(directory_model *model, const char *name, const char *path, const struct stat *info) {
+    if (model->count == model->capacity) {
+        size_t next = model->capacity ? model->capacity * 2 : 128;
+        if (next > SIZE_MAX / sizeof(*model->items)) {
+            errno = ENOMEM;
+            return -1;
+        }
+        file_entry *grown = realloc(model->items, next * sizeof(*model->items));
+        if (!grown) return -1;
+        model->items = grown;
+        model->capacity = next;
+    }
+    file_entry *entry = &model->items[model->count];
+    memset(entry, 0, sizeof(*entry));
+    entry->name = strdup(name);
+    if (!entry->name) return -1;
+    int written = snprintf(entry->path, sizeof(entry->path), "%s", path);
+    if (written < 0 || (size_t)written >= sizeof(entry->path)) {
+        free(entry->name);
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+    entry->info = *info;
+    model->count++;
+    return 0;
+}
+
+static int compare_entries(const void *left, const void *right) {
+    const file_entry *a = left;
+    const file_entry *b = right;
+    int a_directory = S_ISDIR(a->info.st_mode);
+    int b_directory = S_ISDIR(b->info.st_mode);
+    if (a_directory != b_directory) return b_directory - a_directory;
+    return synapse_ascii_casecmp(a->name, b->name);
+}
+
+static int contains_case(const char *text, const char *needle) {
+    return !needle[0] || synapse_fuzzy_score(needle, text) > 0;
+}
+
+static int load_directory(directory_model *model, const char *path, const char *filter, int show_hidden) {
+    DIR *stream = opendir(path);
+    if (!stream) return -1;
+    directory_model next = {0};
+    struct dirent *dir_entry;
+    while ((dir_entry = readdir(stream))) {
+        if (strcmp(dir_entry->d_name, ".") == 0 || strcmp(dir_entry->d_name, "..") == 0) continue;
+        if (!show_hidden && dir_entry->d_name[0] == '.') continue;
+        if (filter && *filter && !contains_case(dir_entry->d_name, filter)) continue;
+
+        char full_path[SYNAPSE_PATH_MAX];
+        int written = snprintf(full_path, sizeof(full_path), "%s/%s", path, dir_entry->d_name);
+        if (written < 0 || (size_t)written >= sizeof(full_path)) continue;
+        struct stat info;
+        if (lstat(full_path, &info) != 0) continue;
+        if (directory_push(&next, dir_entry->d_name, full_path, &info) != 0) {
+            directory_clear(&next);
+            closedir(stream);
+            return -1;
+        }
+    }
+    closedir(stream);
+    if (next.count > 1) qsort(next.items, next.count, sizeof(*next.items), compare_entries);
+    directory_clear(model);
+    *model = next;
+    return 0;
+}
+
+static const char *file_kind(mode_t mode) {
+    if (S_ISDIR(mode)) return "directory";
+    if (S_ISREG(mode)) return "file";
+    if (S_ISLNK(mode)) return "symlink";
+    if (S_ISCHR(mode)) return "character-device";
+    if (S_ISBLK(mode)) return "block-device";
+    if (S_ISFIFO(mode)) return "fifo";
+    if (S_ISSOCK(mode)) return "socket";
+    return "other";
+}
+
+static void human_size(off_t size, char *buffer, size_t capacity) {
+    static const char *units[] = {"B", "KiB", "MiB", "GiB", "TiB"};
+    double value = size < 0 ? 0 : (double)size;
+    size_t unit = 0;
+    while (value >= 1024.0 && unit + 1 < sizeof(units) / sizeof(units[0])) {
+        value /= 1024.0;
+        unit++;
+    }
+    if (unit == 0) snprintf(buffer, capacity, "%.0f %s", value, units[unit]);
+    else snprintf(buffer, capacity, "%.1f %s", value, units[unit]);
+}
+
+static void print_entry_json(const file_entry *entry) {
+    char size[64];
+    human_size(entry->info.st_size, size, sizeof(size));
+    fputs("{\"name\":", stdout); synapse_json_string(stdout, entry->name);
+    fputs(",\"path\":", stdout); synapse_json_string(stdout, entry->path);
+    fputs(",\"kind\":", stdout); synapse_json_string(stdout, file_kind(entry->info.st_mode));
+    fputs(",\"icon\":", stdout); synapse_json_string(stdout, synapse_file_semantic_icon(entry->name, entry->info.st_mode));
+    fputs(",\"size\":", stdout); synapse_json_string(stdout, size);
+    fprintf(stdout, ",\"sizeBytes\":%lld}", (long long)entry->info.st_size);
+}
+
+static int command_list(const char *path, int json, int show_hidden) {
+    char resolved[SYNAPSE_PATH_MAX];
+    if (!realpath(path, resolved)) {
+        perror("synapse-files: path");
+        return 1;
+    }
+    directory_model model = {0};
+    if (load_directory(&model, resolved, "", show_hidden) != 0) {
+        perror("synapse-files: list");
+        return 1;
+    }
+    if (json) {
+        fputs("{\"schema\":\"synapse.files.list/v1\",\"path\":", stdout);
+        synapse_json_string(stdout, resolved);
+        fputs(",\"items\":[", stdout);
+    }
+    for (size_t i = 0; i < model.count; i++) {
+        if (json) {
+            if (i) fputc(',', stdout);
+            print_entry_json(&model.items[i]);
+        } else {
+            printf("%s\t%s\t%s\n", synapse_file_tui_icon(model.items[i].name, model.items[i].info.st_mode, SYNAPSE_FILE_ICONS_ASCII),
+                   model.items[i].name, model.items[i].path);
+        }
+    }
+    if (json) fputs("]}\n", stdout);
+    directory_clear(&model);
+    return 0;
+}
+
+static int looks_binary(const unsigned char *data, size_t size) {
+    size_t suspicious = 0;
+    size_t sample = size > 4096 ? 4096 : size;
+    for (size_t i = 0; i < sample; i++) {
+        if (data[i] == 0) return 1;
+        if (data[i] < 0x09 || (data[i] > 0x0d && data[i] < 0x20)) suspicious++;
+    }
+    return sample && suspicious > sample / 20;
+}
+
+static int command_preview(const char *path, int json) {
+    char resolved[SYNAPSE_PATH_MAX];
+    if (!realpath(path, resolved)) {
+        perror("synapse-files: path");
+        return 1;
+    }
+    struct stat info;
+    if (stat(resolved, &info) != 0) {
+        perror("synapse-files: stat");
+        return 1;
+    }
+    char size_text[64];
+    human_size(info.st_size, size_text, sizeof(size_text));
+    char *content = NULL;
+    size_t size = 0;
+    if (S_ISREG(info.st_mode)) content = synapse_read_file(resolved, PREVIEW_LIMIT, &size);
+    int binary = content ? looks_binary((const unsigned char *)content, size) : 0;
+
+    if (json) {
+        fputs("{\"schema\":\"synapse.files.preview/v1\",\"path\":", stdout); synapse_json_string(stdout, resolved);
+        fputs(",\"kind\":", stdout); synapse_json_string(stdout, file_kind(info.st_mode));
+        fputs(",\"icon\":", stdout); synapse_json_string(stdout, synapse_file_semantic_icon(resolved, info.st_mode));
+        fputs(",\"size\":", stdout); synapse_json_string(stdout, size_text);
+        fputs(",\"binary\":", stdout); fputs(binary ? "true" : "false", stdout);
+        fputs(",\"preview\":", stdout);
+        if (content && !binary) synapse_json_string(stdout, content);
+        else synapse_json_string(stdout, "");
+        fputs("}\n", stdout);
+    } else {
+        printf("Path: %s\nType: %s\nSize: %s\n", resolved, file_kind(info.st_mode), size_text);
+        if (content && !binary) fwrite(content, 1, size, stdout);
+        else if (binary) fputs("Binary preview unavailable\n", stdout);
+    }
+    free(content);
+    return 0;
+}
+
+static void add_place(browser *state, const char *label, const char *unicode_icon,
+                      const char *nerd_icon, const char *path) {
+    if (!path || state->place_count >= sizeof(state->places) / sizeof(state->places[0])) return;
+    struct stat info;
+    if (stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return;
+    place *item = &state->places[state->place_count++];
+    item->label = label;
+    item->unicode_icon = unicode_icon;
+    item->nerd_icon = nerd_icon;
+    snprintf(item->path, sizeof(item->path), "%s", path);
+}
+
+static void initialize_places(browser *state) {
+    const char *home = getenv("HOME");
+    char path[SYNAPSE_PATH_MAX];
+    add_place(state, "Home", "⌂", "", home);
+    if (home) {
+        snprintf(path, sizeof(path), "%s/Desktop", home); add_place(state, "Desktop", "▦", "󰍹", path);
+        snprintf(path, sizeof(path), "%s/Documents", home); add_place(state, "Documenti", "≡", "󰲃", path);
+        snprintf(path, sizeof(path), "%s/Downloads", home); add_place(state, "Download", "↓", "󰉍", path);
+        snprintf(path, sizeof(path), "%s/Pictures", home); add_place(state, "Immagini", "▧", "󰉏", path);
+    }
+    add_place(state, "Radice", "◆", "󰆍", "/");
+    const char *data = getenv("XDG_DATA_HOME");
+    if (data && data[0] == '/') snprintf(path, sizeof(path), "%s/Trash/files", data);
+    else if (home) snprintf(path, sizeof(path), "%s/.local/share/Trash/files", home);
+    else path[0] = '\0';
+    if (path[0]) (void)synapse_mkdir_p(path, 0700);
+    add_place(state, "Cestino", "♲", "󰩺", path);
+    add_place(state, "Temporanei", "◇", "󰪺", "/tmp");
+}
+
+static int browser_reload(browser *state) {
+    if (load_directory(&state->directory, state->cwd, state->filter, state->show_hidden) != 0) {
+        snprintf(state->message, sizeof(state->message), "Errore: %s", strerror(errno));
+        return -1;
+    }
+    if (state->selected >= state->directory.count) state->selected = state->directory.count ? state->directory.count - 1 : 0;
+    if (state->scroll > state->selected) state->scroll = state->selected;
+    return 0;
+}
+
+static int path_index(char *const *items, size_t count, const char *path) {
+    for (size_t i = 0; i < count; i++) if (strcmp(items[i], path) == 0) return (int)i;
+    return -1;
+}
+
+static void string_list_clear(char ***items, size_t *count) {
+    for (size_t i = 0; i < *count; i++) free((*items)[i]);
+    free(*items);
+    *items = NULL;
+    *count = 0;
+}
+
+static int marked_push(browser *state, const char *path) {
+    if (path_index(state->marked, state->marked_count, path) >= 0) return 0;
+    if (state->marked_count == state->marked_capacity) {
+        size_t next = state->marked_capacity ? state->marked_capacity * 2 : 16;
+        char **grown = realloc(state->marked, next * sizeof(*grown));
+        if (!grown) return -1;
+        state->marked = grown;
+        state->marked_capacity = next;
+    }
+    state->marked[state->marked_count] = strdup(path);
+    if (!state->marked[state->marked_count]) return -1;
+    state->marked_count++;
+    return 0;
+}
+
+static void toggle_mark(browser *state) {
+    if (!state->directory.count || state->selected >= state->directory.count) return;
+    const char *path = state->directory.items[state->selected].path;
+    int index = path_index(state->marked, state->marked_count, path);
+    if (index >= 0) {
+        free(state->marked[index]);
+        memmove(&state->marked[index], &state->marked[index + 1],
+                (state->marked_count - (size_t)index - 1) * sizeof(*state->marked));
+        state->marked_count--;
+    } else if (marked_push(state, path) != 0) {
+        snprintf(state->message, sizeof(state->message), "Errore selezione: %s", strerror(errno));
+    }
+}
+
+static void clear_marks(browser *state) {
+    string_list_clear(&state->marked, &state->marked_count);
+    state->marked_capacity = 0;
+}
+
+static void clear_clipboard(browser *state) {
+    string_list_clear(&state->clipboard, &state->clipboard_count);
+    state->clipboard_move = 0;
+}
+
+static int selected_paths(browser *state, const char ***paths, size_t *count) {
+    if (state->marked_count) {
+        *paths = (const char **)state->marked;
+        *count = state->marked_count;
+        return 0;
+    }
+    if (!state->directory.count || state->selected >= state->directory.count) return -1;
+    state->single_selection = state->directory.items[state->selected].path;
+    *paths = &state->single_selection;
+    *count = 1;
+    return 0;
+}
+
+static void panel_title(WINDOW *window, const char *title) {
+    box(window, 0, 0);
+    mvwprintw(window, 0, 2, " %s ", title);
+}
+
+static void truncate_text(char *text, int width) {
+    if (width <= 0) { text[0] = '\0'; return; }
+    size_t length = strlen(text);
+    if ((int)length <= width) return;
+    if (width < 2) { text[0] = '\0'; return; }
+    text[width - 1] = '\0';
+}
+
+static void draw_places(WINDOW *window, const browser *state) {
+    int height, width;
+    getmaxyx(window, height, width);
+    panel_title(window, "Luoghi");
+    for (size_t i = 0; i < state->place_count && (int)i < height - 2; i++) {
+        char label[128];
+        const char *icon = state->icon_style == SYNAPSE_FILE_ICONS_NERD
+            ? state->places[i].nerd_icon
+            : (state->icon_style == SYNAPSE_FILE_ICONS_UNICODE ? state->places[i].unicode_icon : ">");
+        snprintf(label, sizeof(label), " %s %s", icon, state->places[i].label);
+        truncate_text(label, width - 3);
+        if (strcmp(state->cwd, state->places[i].path) == 0) wattron(window, A_BOLD | A_REVERSE);
+        mvwaddnstr(window, (int)i + 1, 1, label, width - 2);
+        if (strcmp(state->cwd, state->places[i].path) == 0) wattroff(window, A_BOLD | A_REVERSE);
+    }
+}
+
+static int extension_in(const char *name, const char *const *extensions, size_t count) {
+    const char *dot = strrchr(name, '.');
+    const char *extension = dot && dot[1] ? dot + 1 : "";
+    for (size_t i = 0; i < count; i++) if (synapse_ascii_casecmp(extension, extensions[i]) == 0) return 1;
+    return 0;
+}
+
+static int entry_color_pair(const file_entry *entry) {
+    if (S_ISDIR(entry->info.st_mode)) return 1;
+    if (S_ISLNK(entry->info.st_mode)) return 2;
+    if (S_ISREG(entry->info.st_mode) && (entry->info.st_mode & 0111)) return 3;
+    const char *icon = synapse_file_semantic_icon(entry->name, entry->info.st_mode);
+    if (strcmp(icon, "image-x-generic") == 0) return 4;
+    if (strcmp(icon, "package-x-generic") == 0) return 5;
+    if (strcmp(icon, "audio-x-generic") == 0) return 2;
+    if (strcmp(icon, "video-x-generic") == 0) return 6;
+    static const char *const code[] = {"c", "h", "cpp", "cc", "hpp", "rs", "go", "py", "js", "mjs", "ts", "tsx", "jsx", "qml", "sh", "bash", "zsh", "html", "htm", "css"};
+    static const char *const config[] = {"json", "jsonc", "toml", "yaml", "yml", "ini", "conf"};
+    static const char *const documents[] = {"md", "markdown", "pdf", "epub", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx"};
+    if (extension_in(entry->name, code, sizeof(code) / sizeof(code[0]))) return 3;
+    if (extension_in(entry->name, config, sizeof(config) / sizeof(config[0]))) return 2;
+    if (extension_in(entry->name, documents, sizeof(documents) / sizeof(documents[0]))) return 5;
+    return 0;
+}
+
+static void draw_files(WINDOW *window, browser *state) {
+    int height, width;
+    getmaxyx(window, height, width);
+    char title[256];
+    const char *base = strrchr(state->cwd, '/');
+    snprintf(title, sizeof(title), "%.220s%s", base && base[1] ? base + 1 : state->cwd,
+             state->filter[0] ? " · ricerca" : "");
+    panel_title(window, title);
+    int visible = height - 2;
+    if (visible <= 0) return;
+    if (!state->directory.count) {
+        const char *empty = state->show_hidden
+            ? " Cartella vuota"
+            : " Nessun file visibile · premi . per mostrare i nascosti";
+        mvwaddnstr(window, 2, 1, empty, width - 2);
+        return;
+    }
+    if (state->selected < state->scroll) state->scroll = state->selected;
+    if (state->selected >= state->scroll + (size_t)visible) state->scroll = state->selected - (size_t)visible + 1;
+
+    for (int row = 0; row < visible; row++) {
+        size_t index = state->scroll + (size_t)row;
+        if (index >= state->directory.count) break;
+        file_entry *entry = &state->directory.items[index];
+        char size_text[32];
+        human_size(entry->info.st_size, size_text, sizeof(size_text));
+        const char *icon = synapse_file_tui_icon(entry->name, entry->info.st_mode, state->icon_style);
+        const char *mark = path_index(state->marked, state->marked_count, entry->path) >= 0
+            ? (state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "+" : "✓") : " ";
+        char line[SYNAPSE_PATH_MAX + 64];
+        snprintf(line, sizeof(line), "%s %s %s", mark, icon, entry->name);
+        truncate_text(line, width > 13 ? width - 13 : width - 2);
+        int pair = entry_color_pair(entry);
+        if (index == state->selected) wattron(window, A_REVERSE | A_BOLD);
+        else if (pair && has_colors()) wattron(window, COLOR_PAIR(pair));
+        mvwaddnstr(window, row + 1, 1, line, width - 2);
+        if (!S_ISDIR(entry->info.st_mode) && width > 14)
+            mvwaddnstr(window, row + 1, width - 10, size_text, 9);
+        if (index == state->selected) wattroff(window, A_REVERSE | A_BOLD);
+        else if (pair && has_colors()) wattroff(window, COLOR_PAIR(pair));
+    }
+}
+
+static void preview_line(WINDOW *window, int row, int width, const char *label, const char *value) {
+    if (row >= getmaxy(window) - 1) return;
+    char line[SYNAPSE_PATH_MAX + 128];
+    snprintf(line, sizeof(line), "%s%s", label, value ? value : "");
+    truncate_text(line, width - 2);
+    mvwaddnstr(window, row, 1, line, width - 2);
+}
+
+static void permission_text(mode_t mode, char output[10]) {
+    static const mode_t bits[] = {S_IRUSR, S_IWUSR, S_IXUSR, S_IRGRP, S_IWGRP, S_IXGRP, S_IROTH, S_IWOTH, S_IXOTH};
+    static const char letters[] = "rwxrwxrwx";
+    for (size_t i = 0; i < 9; i++) output[i] = mode & bits[i] ? letters[i] : '-';
+    output[9] = '\0';
+}
+
+static void draw_preview(WINDOW *window, const browser *state) {
+    int height, width;
+    getmaxyx(window, height, width);
+    panel_title(window, "Anteprima");
+    if (!state->directory.count || state->selected >= state->directory.count) {
+        preview_line(window, 2, width, "", "Nessun elemento selezionato");
+        return;
+    }
+    const file_entry *entry = &state->directory.items[state->selected];
+    char size_text[64];
+    human_size(entry->info.st_size, size_text, sizeof(size_text));
+    preview_line(window, 1, width, "Nome: ", entry->name);
+    preview_line(window, 2, width, "Tipo: ", file_kind(entry->info.st_mode));
+    preview_line(window, 3, width, "Icona: ", synapse_file_semantic_icon(entry->name, entry->info.st_mode));
+    preview_line(window, 4, width, "Dimensione: ", size_text);
+    char permissions[10];
+    permission_text(entry->info.st_mode, permissions);
+    preview_line(window, 5, width, "Permessi: ", permissions);
+
+    char modified[64] = "-";
+    struct tm local;
+    if (localtime_r(&entry->info.st_mtime, &local)) strftime(modified, sizeof(modified), "%Y-%m-%d %H:%M", &local);
+    preview_line(window, 6, width, "Modificato: ", modified);
+    if (!S_ISREG(entry->info.st_mode) || height <= 9) return;
+
+    if (strcmp(synapse_file_semantic_icon(entry->name, entry->info.st_mode), "package-x-generic") == 0) {
+        synapse_archive_preview archive_preview;
+        char archive_error[256] = "";
+        if (synapse_archive_preview_read(entry->path, &archive_preview,
+                                         archive_error, sizeof(archive_error)) == 0) {
+            char format[192], totals[128];
+            snprintf(format, sizeof(format), "%s · %s", archive_preview.format, archive_preview.filter);
+            off_t bounded_total = archive_preview.total_bytes > (uint64_t)INT64_MAX
+                ? (off_t)INT64_MAX : (off_t)archive_preview.total_bytes;
+            human_size(bounded_total, totals, sizeof(totals));
+            preview_line(window, 8, width, "Archivio: ", format);
+            char count_text[256];
+            snprintf(count_text, sizeof(count_text), "%zu%s · %s · non sicuri: %zu",
+                     archive_preview.entry_count, archive_preview.truncated ? "+" : "",
+                     totals, archive_preview.unsafe_count);
+            preview_line(window, 9, width, "Elementi: ", count_text);
+            int row = 11;
+            for (size_t i = 0; i < archive_preview.item_count && row < height - 1; i++) {
+                truncate_text(archive_preview.items[i], width - 4);
+                mvwaddnstr(window, row++, 2, archive_preview.items[i], width - 4);
+            }
+            return;
+        }
+    }
+
+    size_t size = 0;
+    char *content = synapse_read_file(entry->path, PREVIEW_LIMIT, &size);
+    if (!content) {
+        preview_line(window, 8, width, "", strerror(errno));
+        return;
+    }
+    if (looks_binary((const unsigned char *)content, size)) {
+        preview_line(window, 8, width, "", "File binario · usa Invio per aprire");
+        free(content);
+        return;
+    }
+    int row = 8;
+    char *save = NULL;
+    for (char *line = strtok_r(content, "\n", &save); line && row < height - 1; line = strtok_r(NULL, "\n", &save)) {
+        for (char *cursor = line; *cursor; cursor++) if ((unsigned char)*cursor < 0x20 && *cursor != '\t') *cursor = ' ';
+        truncate_text(line, width - 2);
+        mvwaddnstr(window, row++, 1, line, width - 2);
+    }
+    free(content);
+}
+
+static void draw_footer(const browser *state) {
+    int row = LINES - 1;
+    move(row, 0);
+    clrtoeol();
+    if (state->filtering) {
+        printw(" Cerca: %s_", state->filter);
+    } else {
+        printw(" %zu/%zu  selez:%zu  %s  [?] aiuto  [Spazio] marca  [c/x/p] copia/sposta/incolla  [q] esci",
+               state->directory.count ? state->selected + 1 : 0, state->directory.count,
+               state->marked_count, state->message[0] ? state->message : state->cwd);
+    }
+}
+
+static int spawn_detached(char *const arguments[]) {
+    int status_pipe[2];
+    if (pipe(status_pipe) != 0) return -1;
+    (void)fcntl(status_pipe[1], F_SETFD, FD_CLOEXEC);
+    pid_t child = fork();
+    if (child < 0) { close(status_pipe[0]); close(status_pipe[1]); return -1; }
+    if (child == 0) {
+        close(status_pipe[0]);
+        pid_t grandchild = fork();
+        if (grandchild < 0) { int saved = errno; ssize_t reported = write(status_pipe[1], &saved, sizeof(saved)); (void)reported; _exit(127); }
+        if (grandchild > 0) _exit(0);
+        (void)setsid();
+        int null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+        if (null_fd >= 0) {
+            (void)dup2(null_fd, STDIN_FILENO);
+            (void)dup2(null_fd, STDOUT_FILENO);
+            (void)dup2(null_fd, STDERR_FILENO);
+            if (null_fd > STDERR_FILENO) close(null_fd);
+        }
+        execvp(arguments[0], arguments);
+        int saved = errno;
+        ssize_t reported = write(status_pipe[1], &saved, sizeof(saved));
+        (void)reported;
+        _exit(127);
+    }
+    close(status_pipe[1]);
+    int wait_status;
+    while (waitpid(child, &wait_status, 0) < 0 && errno == EINTR) {}
+    int saved = 0;
+    ssize_t amount;
+    do { amount = read(status_pipe[0], &saved, sizeof(saved)); } while (amount < 0 && errno == EINTR);
+    close(status_pipe[0]);
+    if (amount > 0) { errno = saved; return -1; }
+    return 0;
+}
+
+static int spawn_wait_bounded(char *const arguments[], unsigned timeout_ms) {
+    pid_t child = fork();
+    if (child < 0) return -1;
+    if (child == 0) {
+        (void)setpgid(0, 0);
+        int null_fd = open("/dev/null", O_RDWR | O_CLOEXEC);
+        if (null_fd >= 0) {
+            (void)dup2(null_fd, STDIN_FILENO);
+            (void)dup2(null_fd, STDOUT_FILENO);
+            (void)dup2(null_fd, STDERR_FILENO);
+            if (null_fd > STDERR_FILENO) close(null_fd);
+        }
+        execvp(arguments[0], arguments);
+        _exit(127);
+    }
+    (void)setpgid(child, child);
+    unsigned elapsed = 0;
+    int status = 0;
+    while (elapsed < timeout_ms) {
+        pid_t result = waitpid(child, &status, WNOHANG);
+        if (result == child) return WIFEXITED(status) ? WEXITSTATUS(status) : 128;
+        if (result < 0 && errno != EINTR) return -1;
+        struct timespec delay = {.tv_sec = 0, .tv_nsec = 50 * 1000 * 1000};
+        while (nanosleep(&delay, &delay) != 0 && errno == EINTR) {}
+        elapsed += 50;
+    }
+    (void)kill(-child, SIGTERM);
+    struct timespec grace = {.tv_sec = 0, .tv_nsec = 100 * 1000 * 1000};
+    while (nanosleep(&grace, &grace) != 0 && errno == EINTR) {}
+    if (waitpid(child, &status, WNOHANG) == 0) (void)kill(-child, SIGKILL);
+    while (waitpid(child, &status, 0) < 0 && errno == EINTR) {}
+    errno = ETIMEDOUT;
+    return -1;
+}
+
+static int regular_file_is_text(const char *path) {
+    size_t size = 0;
+    char *content = synapse_read_file(path, 4096, &size);
+    if (!content) return 0;
+    int text = !looks_binary((const unsigned char *)content, size);
+    free(content);
+    return text;
+}
+
+static int open_external(file_entry *entry, char *message, size_t message_size) {
+    struct stat target = entry->info;
+    if (S_ISLNK(target.st_mode) && stat(entry->path, &target) != 0) {
+        snprintf(message, message_size, "Collegamento non valido");
+        return -1;
+    }
+    const char *semantic = synapse_file_semantic_icon(entry->name, target.st_mode);
+    int visual_media = strcmp(semantic, "image-x-generic") == 0
+        || strcmp(semantic, "video-x-generic") == 0 || strcmp(semantic, "audio-x-generic") == 0;
+    if (S_ISREG(target.st_mode) && !visual_media && regular_file_is_text(entry->path)) {
+        char *arguments[] = {"foot", "--title=Synapse Editor", "nano", "--", entry->path, NULL};
+        if (spawn_detached(arguments) == 0) {
+            snprintf(message, message_size, "Aperto in Nano");
+            return 0;
+        }
+        snprintf(message, message_size, "Editor non disponibile: %s", strerror(errno));
+        return -1;
+    }
+    char *arguments[] = {"xdg-open", entry->path, NULL};
+    int result = spawn_wait_bounded(arguments, 3000);
+    if (result == 0) {
+        snprintf(message, message_size, "Apertura richiesta");
+        return 0;
+    }
+    snprintf(message, message_size, result < 0 && errno == ETIMEDOUT
+             ? "Apertura scaduta" : "Nessuna applicazione associata");
+    return -1;
+}
+
+static int change_directory(browser *state, const char *path) {
+    char resolved[SYNAPSE_PATH_MAX];
+    if (!realpath(path, resolved)) {
+        snprintf(state->message, sizeof(state->message), "Errore: %s", strerror(errno));
+        return -1;
+    }
+    struct stat info;
+    if (stat(resolved, &info) != 0 || !S_ISDIR(info.st_mode)) {
+        snprintf(state->message, sizeof(state->message), "Non è una cartella");
+        return -1;
+    }
+    snprintf(state->cwd, sizeof(state->cwd), "%s", resolved);
+    state->selected = 0;
+    state->scroll = 0;
+    state->filter[0] = '\0';
+    state->filter_length = 0;
+    state->message[0] = '\0';
+    return browser_reload(state);
+}
+
+static void enter_selected(browser *state) {
+    if (!state->directory.count) return;
+    file_entry *entry = &state->directory.items[state->selected];
+    struct stat target;
+    if (S_ISDIR(entry->info.st_mode)
+        || (S_ISLNK(entry->info.st_mode) && stat(entry->path, &target) == 0 && S_ISDIR(target.st_mode))) {
+        (void)change_directory(state, entry->path);
+        return;
+    }
+    (void)open_external(entry, state->message, sizeof(state->message));
+}
+
+static void parent_directory(browser *state) {
+    if (strcmp(state->cwd, "/") == 0) return;
+    char parent[SYNAPSE_PATH_MAX];
+    snprintf(parent, sizeof(parent), "%s", state->cwd);
+    char *slash = strrchr(parent, '/');
+    if (!slash) return;
+    if (slash == parent) slash[1] = '\0';
+    else *slash = '\0';
+    change_directory(state, parent);
+}
+
+static int prompt_input(const char *label, char *buffer, size_t capacity) {
+    if (!capacity) return -1;
+    move(LINES - 1, 0);
+    clrtoeol();
+    attron(A_BOLD);
+    addstr(label);
+    attroff(A_BOLD);
+    echo();
+    curs_set(1);
+    buffer[0] = '\0';
+    int result = getnstr(buffer, (int)capacity - 1);
+    noecho();
+    curs_set(0);
+    return result == OK && buffer[0] ? 0 : -1;
+}
+
+static const char *confirmation_phrase(const char *action, size_t count, char buffer[64]) {
+    const char *verb = "CONFERMA";
+    if (strcmp(action, "trash") == 0) verb = "CESTINO";
+    else if (strcmp(action, "delete") == 0) verb = "ELIMINA";
+    else if (strcmp(action, "restore") == 0) verb = "RIPRISTINA";
+    else if (strcmp(action, "move") == 0) verb = "SPOSTA";
+    else if (strcmp(action, "rename") == 0) verb = "RINOMINA";
+    else if (strcmp(action, "copy") == 0) verb = "COPIA";
+    else if (strcmp(action, "extract") == 0) verb = "ESTRAI";
+    else if (strcmp(action, "archive") == 0) verb = "ARCHIVIA";
+    else if (strcmp(action, "mkdir") == 0 || strcmp(action, "touch") == 0) verb = "CREA";
+    snprintf(buffer, 64, "%s %zu", verb, count);
+    return buffer;
+}
+
+static int tui_execute(browser *state, const char *action, const char *const *operands,
+                       size_t operand_count, const char *destination) {
+    char error[512] = "";
+    synapse_file_plan plan;
+    if (synapse_file_plan_build(action, operands, operand_count, destination, &plan, error, sizeof(error)) != 0) {
+        snprintf(state->message, sizeof(state->message), "Errore: %.220s", error[0] ? error : strerror(errno));
+        return -1;
+    }
+    char expected[64], prompt[160], entered[64];
+    confirmation_phrase(action, operand_count, expected);
+    snprintf(prompt, sizeof(prompt), " Digita '%s' per applicare: ", expected);
+    if (prompt_input(prompt, entered, sizeof(entered)) != 0 || strcmp(entered, expected) != 0) {
+        snprintf(state->message, sizeof(state->message), "Operazione annullata");
+        synapse_file_plan_destroy(&plan);
+        return -1;
+    }
+    synapse_file_result result;
+    if (synapse_file_plan_apply(&plan, &result, error, sizeof(error)) != 0) {
+        snprintf(state->message, sizeof(state->message), "Errore: %.220s", error[0] ? error : strerror(errno));
+        synapse_file_result_destroy(&result);
+        synapse_file_plan_destroy(&plan);
+        browser_reload(state);
+        return -1;
+    }
+    if (result.trash_id_count) snprintf(state->last_trash_id, sizeof(state->last_trash_id), "%s", result.trash_ids[result.trash_id_count - 1]);
+    snprintf(state->message, sizeof(state->message), "%s: %zu element%s", action,
+             result.applied_count, result.applied_count == 1 ? "o" : "i");
+    synapse_file_result_destroy(&result);
+    synapse_file_plan_destroy(&plan);
+    clear_marks(state);
+    browser_reload(state);
+    return 0;
+}
+
+static int clipboard_set(browser *state, int move) {
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0) return -1;
+    clear_clipboard(state);
+    state->clipboard = calloc(count, sizeof(*state->clipboard));
+    if (!state->clipboard) return -1;
+    for (size_t i = 0; i < count; i++) {
+        state->clipboard[i] = strdup(paths[i]);
+        if (!state->clipboard[i]) { clear_clipboard(state); return -1; }
+        state->clipboard_count++;
+    }
+    state->clipboard_move = move;
+    snprintf(state->message, sizeof(state->message), "%zu element%s %s", count,
+             count == 1 ? "o" : "i", move ? "da spostare" : "da copiare");
+    return 0;
+}
+
+static void tui_paste(browser *state) {
+    if (!state->clipboard_count) { snprintf(state->message, sizeof(state->message), "Appunti vuoti"); return; }
+    const char *action = state->clipboard_move ? "move" : "copy";
+    if (tui_execute(state, action, (const char *const *)state->clipboard,
+                    state->clipboard_count, state->cwd) == 0 && state->clipboard_move) clear_clipboard(state);
+}
+
+static void tui_create(browser *state, int directory) {
+    char name[256], path[SYNAPSE_PATH_MAX];
+    if (prompt_input(directory ? " Nome nuova cartella: " : " Nome nuovo file: ", name, sizeof(name)) != 0) return;
+    int written = snprintf(path, sizeof(path), "%s/%s", state->cwd, name);
+    if (written < 0 || (size_t)written >= sizeof(path)) { snprintf(state->message, sizeof(state->message), "Nome troppo lungo"); return; }
+    const char *operand = path;
+    (void)tui_execute(state, directory ? "mkdir" : "touch", &operand, 1, NULL);
+}
+
+static void tui_rename(browser *state) {
+    if (!state->directory.count || state->marked_count > 1) { snprintf(state->message, sizeof(state->message), "Rinomina richiede un elemento"); return; }
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0 || count != 1) return;
+    char name[256];
+    if (prompt_input(" Nuovo nome: ", name, sizeof(name)) != 0) return;
+    (void)tui_execute(state, "rename", paths, 1, name);
+}
+
+static void tui_selected_action(browser *state, const char *action) {
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0) return;
+    (void)tui_execute(state, action, paths, count, NULL);
+}
+
+static size_t archive_suffix_length(const char *name) {
+    static const char *const suffixes[] = {
+        ".tar.zst", ".tar.bz2", ".tar.gz", ".tar.xz", ".tzst", ".tbz2",
+        ".tgz", ".txz", ".zip", ".tar"
+    };
+    size_t length = strlen(name);
+    for (size_t i = 0; i < sizeof(suffixes) / sizeof(suffixes[0]); i++) {
+        size_t suffix_length = strlen(suffixes[i]);
+        if (suffix_length <= length
+            && synapse_ascii_casecmp(name + length - suffix_length, suffixes[i]) == 0)
+            return suffix_length;
+    }
+    return 0;
+}
+
+static void tui_extract(browser *state) {
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0 || count != 1) {
+        snprintf(state->message, sizeof(state->message), "Estrazione richiede un archivio");
+        return;
+    }
+    const char *name = strrchr(paths[0], '/');
+    name = name ? name + 1 : paths[0];
+    size_t name_length = strlen(name);
+    size_t suffix_length = archive_suffix_length(name);
+    if (!suffix_length || name_length == suffix_length) {
+        snprintf(state->message, sizeof(state->message), "Formato archivio non riconosciuto");
+        return;
+    }
+    char destination[SYNAPSE_PATH_MAX];
+    int written = snprintf(destination, sizeof(destination), "%s/%.*s", state->cwd,
+                           (int)(name_length - suffix_length), name);
+    if (written < 0 || (size_t)written >= sizeof(destination)) {
+        snprintf(state->message, sizeof(state->message), "Destinazione troppo lunga");
+        return;
+    }
+    (void)tui_execute(state, "extract", paths, 1, destination);
+}
+
+static void tui_create_archive(browser *state) {
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0) return;
+    char name[256], destination[SYNAPSE_PATH_MAX];
+    if (prompt_input(" Nome archivio (.tar.zst o .zip): ", name, sizeof(name)) != 0) return;
+    int written = snprintf(destination, sizeof(destination), "%s/%s", state->cwd, name);
+    if (written < 0 || (size_t)written >= sizeof(destination)) {
+        snprintf(state->message, sizeof(state->message), "Nome archivio troppo lungo");
+        return;
+    }
+    (void)tui_execute(state, "archive", paths, count, destination);
+}
+
+static void tui_restore(browser *state) {
+    if (!strstr(state->cwd, "/Trash/files") && state->last_trash_id[0]) {
+        const char *id = state->last_trash_id;
+        if (tui_execute(state, "restore", &id, 1, NULL) == 0) state->last_trash_id[0] = '\0';
+        return;
+    }
+    const char **paths;
+    size_t count;
+    if (selected_paths(state, &paths, &count) != 0) return;
+    const char **ids = calloc(count, sizeof(*ids));
+    if (!ids) { snprintf(state->message, sizeof(state->message), "Memoria insufficiente"); return; }
+    for (size_t i = 0; i < count; i++) {
+        const char *slash = strrchr(paths[i], '/');
+        ids[i] = slash ? slash + 1 : paths[i];
+    }
+    (void)tui_execute(state, "restore", ids, count, NULL);
+    free(ids);
+}
+
+static void tui_mark_all(browser *state) {
+    for (size_t i = 0; i < state->directory.count; i++) (void)marked_push(state, state->directory.items[i].path);
+    snprintf(state->message, sizeof(state->message), "%zu elementi selezionati", state->marked_count);
+}
+
+static void show_help(const browser *state) {
+    static const char *const lines[] = {
+        "NAVIGAZIONE", " j/k o frecce   selezione", " h/l o ←/→       indietro/apri", " /                ricerca", " .                file nascosti",
+        "", "SELEZIONE E FILE", " Spazio           marca", " A                marca tutti", " c / F5           copia", " x / F6           sposta", " p                incolla",
+        " r / F2           rinomina", " n / F7           nuova cartella", " N                nuovo file", " a                crea archivio", " e                estrai archivio", " d / F8           sposta nel cestino", " D / Shift+Del    elimina definitivamente", " u                ripristina dal cestino", " o / Invio        apri file",
+        "", "ICONE", "@ICON1@", "@ICON2@", "", " q / Esc          chiudi aiuto"
+    };
+    int height = (int)(sizeof(lines) / sizeof(lines[0])) + 2;
+    if (height > LINES - 2) height = LINES - 2;
+    int width = COLS > 68 ? 66 : COLS - 2;
+    WINDOW *window = newwin(height, width, (LINES - height) / 2, (COLS - width) / 2);
+    panel_title(window, state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "Aiuto - Synapse Files" : "Aiuto · Synapse Files");
+    const char *icon_line1 = state->icon_style == SYNAPSE_FILE_ICONS_NERD
+        ? " 󰉋 cartella   testo  󰋩 immagine   archivio"
+        : " ▸ cartella  ≡ testo  ▧ immagine  ▣ archivio";
+    const char *icon_line2 = state->icon_style == SYNAPSE_FILE_ICONS_NERD
+        ? " 󰎆 audio     󰕧 video   eseguibile  󰌷 collegamento"
+        : " ♪ audio     ▶ video  ◆ eseguibile  ↗ collegamento";
+    for (int row = 0; row < height - 2 && (size_t)row < sizeof(lines) / sizeof(lines[0]); row++) {
+        const char *line = strcmp(lines[row], "@ICON1@") == 0 ? icon_line1
+            : (strcmp(lines[row], "@ICON2@") == 0 ? icon_line2 : lines[row]);
+        mvwaddnstr(window, row + 1, 2, line, width - 4);
+    }
+    wrefresh(window);
+    for (;;) { int key = getch(); if (key == 'q' || key == 27 || key == '?' || key == '\n') break; }
+    delwin(window);
+}
+
+static synapse_file_icon_style detect_icon_style(void) {
+    const char *icon_mode = getenv("SYNAPSE_FILES_ICONS");
+    const char *codeset = nl_langinfo(CODESET);
+    int utf8 = codeset && (strstr(codeset, "UTF-8") || strstr(codeset, "utf8"));
+    if (!utf8 || (icon_mode && strcmp(icon_mode, "ascii") == 0)) return SYNAPSE_FILE_ICONS_ASCII;
+    if (icon_mode && strcmp(icon_mode, "unicode") == 0) return SYNAPSE_FILE_ICONS_UNICODE;
+    if (icon_mode && strcmp(icon_mode, "nerd") == 0) return SYNAPSE_FILE_ICONS_NERD;
+    if (getenv("SSH_CONNECTION") || getenv("SSH_TTY")) return SYNAPSE_FILE_ICONS_UNICODE;
+    static const char *const font_paths[] = {
+        "/usr/share/fonts/TTF/SymbolsNerdFontMono-Regular.ttf",
+        "/usr/share/fonts/nerd-fonts/SymbolsNerdFontMono-Regular.ttf",
+        "/usr/share/fonts/nerd-fonts-symbols-mono/SymbolsNerdFontMono-Regular.ttf"
+    };
+    for (size_t i = 0; i < sizeof(font_paths) / sizeof(font_paths[0]); i++)
+        if (access(font_paths[i], R_OK) == 0) return SYNAPSE_FILE_ICONS_NERD;
+    return SYNAPSE_FILE_ICONS_UNICODE;
+}
+
+static int run_tui(const char *initial_path, int initial_hidden) {
+    setlocale(LC_ALL, "");
+    browser state = {0};
+    state.icon_style = detect_icon_style();
+    state.show_hidden = initial_hidden;
+    initialize_places(&state);
+    if (!realpath(initial_path, state.cwd)) {
+        perror("synapse-files: path");
+        return 1;
+    }
+    if (browser_reload(&state) != 0) {
+        perror("synapse-files: directory");
+        return 1;
+    }
+
+    initscr();
+    cbreak();
+    noecho();
+    keypad(stdscr, TRUE);
+    curs_set(0);
+    mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
+    set_escdelay(25);
+    if (has_colors()) {
+        start_color();
+        use_default_colors();
+        init_pair(1, COLOR_CYAN, -1);
+        init_pair(2, COLOR_MAGENTA, -1);
+        init_pair(3, COLOR_GREEN, -1);
+        init_pair(4, COLOR_BLUE, -1);
+        init_pair(5, COLOR_YELLOW, -1);
+        init_pair(6, COLOR_RED, -1);
+    }
+
+    int running = 1;
+    while (running) {
+        erase();
+        int body_height = LINES > 2 ? LINES - 1 : 1;
+        int places_width = COLS >= 90 ? COLS / 6 : (COLS >= 58 ? 6 : 0);
+        int preview_width = COLS >= 90 ? COLS * 36 / 100 : (COLS >= 58 ? COLS / 3 : 0);
+        int files_width = COLS - places_width - preview_width;
+        if (files_width < 1) files_width = 1;
+
+        WINDOW *places_window = places_width ? newwin(body_height, places_width, 0, 0) : NULL;
+        WINDOW *files_window = newwin(body_height, files_width, 0, places_width);
+        WINDOW *preview_window = preview_width ? newwin(body_height, preview_width, 0, places_width + files_width) : NULL;
+        if (places_window) draw_places(places_window, &state);
+        draw_files(files_window, &state);
+        if (preview_window) draw_preview(preview_window, &state);
+        draw_footer(&state);
+        wnoutrefresh(stdscr);
+        if (places_window) wnoutrefresh(places_window);
+        wnoutrefresh(files_window);
+        if (preview_window) wnoutrefresh(preview_window);
+        doupdate();
+
+        int key = getch();
+        if (places_window) delwin(places_window);
+        delwin(files_window);
+        if (preview_window) delwin(preview_window);
+
+        if (state.filtering) {
+            if (key == 27 || key == '\n' || key == KEY_ENTER) {
+                state.filtering = 0;
+                curs_set(0);
+            } else if (key == KEY_BACKSPACE || key == 127 || key == '\b') {
+                if (state.filter_length) state.filter[--state.filter_length] = '\0';
+                browser_reload(&state);
+            } else if (key >= 32 && key < 127 && state.filter_length < FILTER_MAX) {
+                state.filter[state.filter_length++] = (char)key;
+                state.filter[state.filter_length] = '\0';
+                browser_reload(&state);
+            }
+            continue;
+        }
+
+        switch (key) {
+        case 'q': running = 0; break;
+        case 27:
+            if (state.marked_count) clear_marks(&state);
+            else running = 0;
+            break;
+        case '?': show_help(&state); break;
+        case ' ':
+            toggle_mark(&state);
+            if (state.selected + 1 < state.directory.count) state.selected++;
+            break;
+        case 'A': tui_mark_all(&state); break;
+        case 'c': case KEY_F(5):
+            if (clipboard_set(&state, 0) != 0) snprintf(state.message, sizeof(state.message), "Nessun elemento da copiare");
+            break;
+        case 'x': case KEY_F(6):
+            if (clipboard_set(&state, 1) != 0) snprintf(state.message, sizeof(state.message), "Nessun elemento da spostare");
+            break;
+        case 'p': tui_paste(&state); break;
+        case 'r': case KEY_F(2): tui_rename(&state); break;
+        case 'n': case KEY_F(7): tui_create(&state, 1); break;
+        case 'N': tui_create(&state, 0); break;
+        case 'a': tui_create_archive(&state); break;
+        case 'e': tui_extract(&state); break;
+        case 'd': case KEY_F(8): tui_selected_action(&state, "trash"); break;
+        case 'D': case KEY_SDC: tui_selected_action(&state, "delete"); break;
+        case 'u': tui_restore(&state); break;
+        case 'o': enter_selected(&state); break;
+        case 'j': case KEY_DOWN:
+            if (state.selected + 1 < state.directory.count) state.selected++;
+            break;
+        case 'k': case KEY_UP:
+            if (state.selected > 0) state.selected--;
+            break;
+        case 'l': case KEY_RIGHT: case '\n': case KEY_ENTER:
+            enter_selected(&state);
+            break;
+        case 'h': case KEY_LEFT: case KEY_BACKSPACE:
+            parent_directory(&state);
+            break;
+        case '/':
+            state.filtering = 1;
+            curs_set(1);
+            break;
+        case '.':
+            state.show_hidden = !state.show_hidden;
+            browser_reload(&state);
+            break;
+        case 'g': state.selected = 0; break;
+        case 'G': if (state.directory.count) state.selected = state.directory.count - 1; break;
+        case KEY_NPAGE:
+            state.selected = state.directory.count ? (state.selected + 10 < state.directory.count ? state.selected + 10 : state.directory.count - 1) : 0;
+            break;
+        case KEY_PPAGE: state.selected = state.selected > 10 ? state.selected - 10 : 0; break;
+        case KEY_MOUSE: {
+            MEVENT event;
+            if (getmouse(&event) != OK) break;
+            if ((event.bstate & BUTTON1_CLICKED) && event.y < body_height) {
+                if (places_width && event.x < places_width) {
+                    int index = event.y - 1;
+                    if (index >= 0 && (size_t)index < state.place_count) change_directory(&state, state.places[index].path);
+                } else if (event.x >= places_width && event.x < places_width + files_width) {
+                    int row = event.y - 1;
+                    if (row >= 0) {
+                        size_t index = state.scroll + (size_t)row;
+                        if (index < state.directory.count) state.selected = index;
+                    }
+                }
+            } else if ((event.bstate & BUTTON1_DOUBLE_CLICKED) && event.x >= places_width && event.x < places_width + files_width) {
+                int row = event.y - 1;
+                if (row >= 0) {
+                    size_t index = state.scroll + (size_t)row;
+                    if (index < state.directory.count) { state.selected = index; enter_selected(&state); }
+                }
+            } else if (event.bstate & BUTTON4_PRESSED) {
+                if (state.selected > 0) state.selected--;
+            } else if (event.bstate & BUTTON5_PRESSED) {
+                if (state.selected + 1 < state.directory.count) state.selected++;
+            }
+            break;
+        }
+        default: break;
+        }
+    }
+
+    endwin();
+    directory_clear(&state.directory);
+    clear_marks(&state);
+    clear_clipboard(&state);
+    return 0;
+}
+
+static void usage(FILE *out) {
+    fputs("Usage:\n"
+          "  synapse-files tui [PATH] [--hidden]\n"
+          "  synapse-files list [PATH] [--format text|json] [--hidden]\n"
+          "  synapse-files preview PATH [--format text|json]\n"
+          "  synapse-files archive-list PATH [--format text|json]\n"
+          "  synapse-files trash-list [--format text|json]\n"
+          "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
+          "  synapse-files apply ACTION PATH... [--to DEST] --confirm TOKEN [--format text|json]\n"
+          "\nActions: mkdir touch rename copy move trash restore delete extract archive\n", out);
+}
+
+static int valid_format(const char *format) {
+    return strcmp(format, "text") == 0 || strcmp(format, "json") == 0;
+}
+
+static int command_mutation(int argc, char **argv, int apply) {
+    if (argc < 4) { usage(stderr); return 2; }
+    const char *action = argv[2], *destination = NULL, *confirmation = NULL, *format = "text";
+    const char *operands[SYNAPSE_FILES_MAX_OPERANDS];
+    size_t operand_count = 0;
+    for (int index = 3; index < argc; index++) {
+        if (strcmp(argv[index], "--to") == 0 && index + 1 < argc) destination = argv[++index];
+        else if (strcmp(argv[index], "--confirm") == 0 && index + 1 < argc) confirmation = argv[++index];
+        else if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) format = argv[++index];
+        else if (strcmp(argv[index], "--json") == 0) format = "json";
+        else if (argv[index][0] == '-' && strcmp(argv[index], "-") != 0) { usage(stderr); return 2; }
+        else if (operand_count < SYNAPSE_FILES_MAX_OPERANDS) operands[operand_count++] = argv[index];
+        else { fputs("synapse-files: too many operands\n", stderr); return 2; }
+    }
+    if (!valid_format(format)) { fputs("synapse-files: format must be text or json\n", stderr); return 2; }
+    char error[512] = "";
+    synapse_file_plan plan;
+    if (synapse_file_plan_build(action, operands, operand_count, destination, &plan, error, sizeof(error)) != 0) {
+        fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+        return 1;
+    }
+    int json = strcmp(format, "json") == 0;
+    if (!apply) {
+        if (json) synapse_file_plan_print_json(&plan, "plan", NULL);
+        else synapse_file_plan_print_text(&plan, "plan", NULL);
+        synapse_file_plan_destroy(&plan);
+        return 0;
+    }
+    if (!confirmation || strcmp(confirmation, plan.confirmation) != 0) {
+        fprintf(stderr, "synapse-files: exact confirmation required: %s\n", plan.confirmation);
+        synapse_file_plan_destroy(&plan);
+        return 2;
+    }
+    synapse_file_result result;
+    if (synapse_file_plan_apply(&plan, &result, error, sizeof(error)) != 0) {
+        fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+        synapse_file_result_destroy(&result);
+        synapse_file_plan_destroy(&plan);
+        return 1;
+    }
+    if (json) synapse_file_plan_print_json(&plan, "apply", &result);
+    else synapse_file_plan_print_text(&plan, "apply", &result);
+    synapse_file_result_destroy(&result);
+    synapse_file_plan_destroy(&plan);
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        printf("synapse-files %s\n", SYNAPSE_FILES_VERSION);
+        return 0;
+    }
+    if (argc < 2 || strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
+        usage(argc < 2 ? stderr : stdout);
+        return argc < 2 ? 2 : 0;
+    }
+    if (strcmp(argv[1], "plan") == 0) return command_mutation(argc, argv, 0);
+    if (strcmp(argv[1], "apply") == 0) return command_mutation(argc, argv, 1);
+
+    const char *command = argv[1], *path = ".", *format = "text";
+    int hidden = 0, path_set = 0;
+    for (int index = 2; index < argc; index++) {
+        if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) format = argv[++index];
+        else if (strcmp(argv[index], "--json") == 0) format = "json";
+        else if (strcmp(argv[index], "--hidden") == 0) hidden = 1;
+        else if (!path_set) { path = argv[index]; path_set = 1; }
+        else { usage(stderr); return 2; }
+    }
+    if (!valid_format(format)) { fputs("synapse-files: format must be text or json\n", stderr); return 2; }
+    int json = strcmp(format, "json") == 0;
+    if (strcmp(command, "tui") == 0) return run_tui(path, hidden);
+    if (strcmp(command, "list") == 0) return command_list(path, json, hidden);
+    if (strcmp(command, "preview") == 0 && path_set) return command_preview(path, json);
+    if (strcmp(command, "archive-list") == 0 && path_set) {
+        char error[512] = "";
+        if (synapse_archive_list(path, json, error, sizeof(error)) != 0) {
+            fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+            return 1;
+        }
+        return 0;
+    }
+    if (strcmp(command, "trash-list") == 0 && !path_set) {
+        char error[512] = "";
+        if (synapse_file_trash_list(json, error, sizeof(error)) != 0) {
+            fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+            return 1;
+        }
+        return 0;
+    }
+    usage(stderr);
+    return 2;
+}

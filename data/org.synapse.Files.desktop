@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Synapse Files
+GenericName=File Manager
+Comment=Guarded CLI-first file manager
+Keywords=files;browser;archive;trash;
+Icon=folder
+Exec=foot --title="Synapse Files" synapse-files tui
+Terminal=false
+Categories=System;FileTools;FileManager;
+StartupNotify=false
