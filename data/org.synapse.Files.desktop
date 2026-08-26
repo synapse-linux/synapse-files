@@ -2,10 +2,15 @@
 Type=Application
 Name=Synapse Files
 GenericName=File Manager
-Comment=Guarded CLI-first file manager
+GenericName[it]=Gestore file
+Comment=Guarded graphical file manager
+Comment[it]=Gestore file grafico con operazioni protette
 Keywords=files;browser;archive;trash;
+Keywords[it]=file;cartelle;archivi;cestino;
 Icon=folder
-Exec=foot --title="Synapse Files" synapse-files tui
+TryExec=synapse-files-gui
+Exec=synapse-files-gui %f
+MimeType=inode/directory;
 Terminal=false
 Categories=System;FileTools;FileManager;
-StartupNotify=false
+StartupNotify=true

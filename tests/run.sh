@@ -3,26 +3,58 @@
 set -euo pipefail
 
 binary=${1:?synapse-files binary required}
+gui=${2:-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.1.0-alpha.1' ]]
+[[ $($binary --version) == 'synapse-files 0.1.0-alpha.2' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
+ln -s missing-target "$work/files/broken-link"
 "$binary" list "$work/files" --format json >"$work/files.json"
+"$binary" list "$work/files" --limit 1 --format json >"$work/files-limited.json"
+"$binary" places --format json >"$work/places.json"
 "$binary" preview "$work/files/readme.txt" --format json >"$work/preview.json"
-python - "$work/files.json" "$work/preview.json" <<'PY'
+python - "$work/files.json" "$work/files-limited.json" "$work/places.json" "$work/preview.json" <<'PY'
 import json,sys
 listing=json.load(open(sys.argv[1]))
-preview=json.load(open(sys.argv[2]))
+limited=json.load(open(sys.argv[2]))
+places=json.load(open(sys.argv[3]))
+preview=json.load(open(sys.argv[4]))
 assert listing['schema']=='synapse.files.list/v1'
+assert listing['returnedCount']==4 and listing['truncated'] is False
 assert listing['items'][0]['kind']=='directory'
-assert {item['name'] for item in listing['items']}=={'subdir','readme.txt','data.bin'}
+assert {item['name'] for item in listing['items']}=={'subdir','readme.txt','data.bin','broken-link'}
+assert all(isinstance(item['modifiedEpoch'],int) and isinstance(item['navigable'],bool) for item in listing['items'])
+assert limited['schema']=='synapse.files.list/v1' and limited['returnedCount']==1 and limited['truncated'] is True
+assert places['schema']=='synapse.files.places/v1'
+assert {'home','root','trash','temporary'} <= {item['id'] for item in places['items']}
+assert all(set(item)=={'id','path','icon','available'} for item in places['items'])
 assert preview['schema']=='synapse.files.preview/v1'
 assert preview['binary'] is False and preview['preview']=='hello\nworld\n'
 assert all(item['icon'] for item in listing['items'])
 PY
+if "$binary" open "$work/files/broken-link" --format json >"$work/open-broken.json" 2>/dev/null; then
+  echo 'broken link was reported as opened' >&2
+  exit 1
+fi
+python - "$work/open-broken.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1]))
+assert value=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.broken-link'}
+PY
+if "$binary" list "$work/files" --limit 0 >/dev/null 2>&1; then
+  echo 'zero list limit was accepted' >&2
+  exit 1
+fi
+if "$binary" list "$work/files" --limit 4097 >/dev/null 2>&1; then
+  echo 'oversized list limit was accepted' >&2
+  exit 1
+fi
+LC_ALL=C "$binary" list "$work/files" --format json >"$work/list-locale-c.json"
+LC_ALL=it_IT.UTF-8 "$binary" list "$work/files" --format json >"$work/list-locale-it.json"
+cmp "$work/list-locale-c.json" "$work/list-locale-it.json"
 
 export HOME="$work/home" XDG_DATA_HOME="$work/data"
 mkdir -p "$HOME" "$work/operations/source/nested" "$work/operations/destination"
@@ -172,6 +204,77 @@ SH
     TERM=xterm-256color script -qfec "'$binary' tui '$work/open-binary'" /dev/null >"$work/open-binary.log" 2>&1
   grep -aFq 'Nessuna applicazione associata' "$work/open-binary.log"
   ! grep -aFq 'stderr must stay out of ncurses' "$work/open-binary.log"
+fi
+
+if [[ -n $gui ]]; then
+  [[ $($gui --version) == 'synapse-files-gui 0.1.0-alpha.2' ]]
+  hostile="$work/gui;touch pwn"
+  mkdir -p "$hostile/subfolder"
+  printf 'graphical preview\n' >"$hostile/note.txt"
+  python - "$hostile/pixel.png" <<'PY'
+import base64,sys
+open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
+PY
+  for locale in it_IT en_US; do
+    (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
+      --test-ready-timeout 8000 --test-screenshot "$work/gui-$locale.png" \
+      >"$work/gui-$locale.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|is not a type|module .* is not installed' "$work/gui-$locale.log"; then
+      cat "$work/gui-$locale.log" >&2
+      exit 1
+    fi
+  done
+  (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --locale en_US --test-ready-timeout 8000 "$hostile" \
+    >"$work/gui-positional.log" 2>&1)
+  [[ -s $work/gui-it_IT.png && -s $work/gui-en_US.png ]]
+  [[ $(sha256sum "$work/gui-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/gui-en_US.png" | cut -d' ' -f1) ]]
+  [[ ! -e "$work/pwn" ]]
+
+  cat >"$work/invalid-backend" <<'SH'
+#!/bin/sh
+if [ "$1" = places ]; then
+  printf '%s\n' '{"schema":"synapse.files.places/v1","items":[]}'
+else
+  printf '%s\n' '{"schema":"synapse.files.list/v2","path":"/","returnedCount":0,"truncated":false,"items":[]}'
+fi
+SH
+  chmod 0700 "$work/invalid-backend"
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$work/invalid-backend" --start / --locale en_US \
+      --test-ready-timeout 5000 >/dev/null 2>&1; then
+    echo 'GUI accepted unknown list schema major' >&2
+    exit 1
+  fi
+
+  python - "$(dirname "$binary")/../gui/qml/Main.qml" \
+      "$(dirname "$binary")/../gui/i18n/synapse-files_en_US.ts" \
+      "$(dirname "$binary")/../gui/i18n/synapse-files_it_IT.ts" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+qml=open(sys.argv[1],encoding='utf-8').read()
+static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
+dynamic={
+  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','new-folder','new-file','rename','copy','cut','paste','trash','open')),
+  *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
+  *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
+  *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
+  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated')),
+  *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
+}
+required=static|dynamic
+catalogs=[]
+for path in sys.argv[2:]:
+    root=ET.parse(path).getroot()
+    messages=[m for m in root.findall('.//message') if 'id' in m.attrib]
+    ids={m.attrib['id'] for m in messages}
+    assert all(m.findtext('source')==m.attrib['id'] for m in messages), path
+    missing=required-ids
+    assert not missing, (path, sorted(missing))
+    catalogs.append(ids)
+assert catalogs[0]==catalogs[1]
+assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
+PY
 fi
 
 puts='synapse-files tests: PASS'

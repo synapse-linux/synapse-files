@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#ifndef SYNAPSE_FILES_GUI_BACKEND_H
+#define SYNAPSE_FILES_GUI_BACKEND_H
+
+#include <QAbstractListModel>
+#include <QJsonObject>
+#include <QObject>
+#include <QSet>
+#include <QStringList>
+#include <QUrl>
+#include <QVector>
+
+#include <functional>
+
+class ItemModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        KindRole,
+        IconNameRole,
+        SizeRole,
+        SizeBytesRole,
+        ModifiedEpochRole,
+        NavigableRole,
+        SelectedRole
+    };
+
+    struct Record {
+        QString name;
+        QString path;
+        QString kind;
+        QString iconName;
+        QString size;
+        qint64 sizeBytes = 0;
+        qint64 modifiedEpoch = 0;
+        bool navigable = false;
+    };
+
+    explicit ItemModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void replace(QVector<Record> records, bool truncated);
+    void setFilter(const QString &filter);
+    const Record *recordAt(int visibleRow) const;
+    QVector<Record> selectedRecords() const;
+    void select(int visibleRow, bool additive);
+    void clearSelection();
+    int selectedCount() const;
+    bool truncated() const;
+
+signals:
+    void selectionChanged();
+
+private:
+    void rebuildVisible();
+    void emitAllChanged();
+
+    QVector<Record> records_;
+    QVector<int> visible_;
+    QSet<QString> selectedPaths_;
+    QString filter_;
+    bool truncated_ = false;
+};
+
+class PlaceModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        LabelIdRole = Qt::UserRole + 1,
+        IconNameRole,
+        AvailableRole,
+        ActiveRole
+    };
+
+    struct Record {
+        QString id;
+        QString path;
+        QString iconName;
+        bool available = false;
+    };
+
+    explicit PlaceModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    void replace(QVector<Record> records);
+    const Record *recordAt(int row) const;
+    void setActivePath(const QString &path);
+
+private:
+    QVector<Record> records_;
+    QString activePath_;
+};
+
+class FilesBackend final : public QObject {
+    Q_OBJECT
+    Q_PROPERTY(QAbstractItemModel *items READ items CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *places READ places CONSTANT)
+    Q_PROPERTY(QString currentPath READ currentPath NOTIFY navigationChanged)
+    Q_PROPERTY(QString currentFolderName READ currentFolderName NOTIFY navigationChanged)
+    Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
+    Q_PROPERTY(bool showHidden READ showHidden NOTIFY showHiddenChanged)
+    Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    Q_PROPERTY(bool mutationBusy READ mutationBusy NOTIFY mutationBusyChanged)
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY navigationChanged)
+    Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY navigationChanged)
+    Q_PROPERTY(bool canGoUp READ canGoUp NOTIFY navigationChanged)
+    Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
+    Q_PROPERTY(QString statusMessageId READ statusMessageId NOTIFY statusChanged)
+    Q_PROPERTY(QString statusArgument READ statusArgument NOTIFY statusChanged)
+    Q_PROPERTY(QString previewName READ previewName NOTIFY previewChanged)
+    Q_PROPERTY(QString previewKind READ previewKind NOTIFY previewChanged)
+    Q_PROPERTY(QString previewSize READ previewSize NOTIFY previewChanged)
+    Q_PROPERTY(QString previewText READ previewText NOTIFY previewChanged)
+    Q_PROPERTY(QString previewIconName READ previewIconName NOTIFY previewChanged)
+    Q_PROPERTY(QUrl previewUrl READ previewUrl NOTIFY previewChanged)
+    Q_PROPERTY(bool planVisible READ planVisible NOTIFY planChanged)
+    Q_PROPERTY(QString planTitleId READ planTitleId NOTIFY planChanged)
+    Q_PROPERTY(QString planAction READ planAction NOTIFY planChanged)
+    Q_PROPERTY(QString planDestination READ planDestination NOTIFY planChanged)
+    Q_PROPERTY(QString planConfirmation READ planConfirmation NOTIFY planChanged)
+    Q_PROPERTY(int planCount READ planCount NOTIFY planChanged)
+    Q_PROPERTY(bool planDestructive READ planDestructive NOTIFY planChanged)
+
+public:
+    explicit FilesBackend(QString backendPath, QString initialPath, bool showHidden,
+                          QObject *parent = nullptr);
+
+    QAbstractItemModel *items();
+    QAbstractItemModel *places();
+    QString currentPath() const;
+    QString currentFolderName() const;
+    QString searchQuery() const;
+    bool showHidden() const;
+    bool busy() const;
+    bool mutationBusy() const;
+    bool canGoBack() const;
+    bool canGoForward() const;
+    bool canGoUp() const;
+    int selectedCount() const;
+    bool canPaste() const;
+    QString statusMessageId() const;
+    QString statusArgument() const;
+    QString previewName() const;
+    QString previewKind() const;
+    QString previewSize() const;
+    QString previewText() const;
+    QString previewIconName() const;
+    QUrl previewUrl() const;
+    bool planVisible() const;
+    QString planTitleId() const;
+    QString planAction() const;
+    QString planDestination() const;
+    QString planConfirmation() const;
+    int planCount() const;
+    bool planDestructive() const;
+
+    void start();
+
+    Q_INVOKABLE void refresh();
+    Q_INVOKABLE void goBack();
+    Q_INVOKABLE void goForward();
+    Q_INVOKABLE void goUp();
+    Q_INVOKABLE void navigatePlace(int row);
+    Q_INVOKABLE void selectItem(int row, bool additive);
+    Q_INVOKABLE void activateItem(int row);
+    Q_INVOKABLE void openSelected();
+    Q_INVOKABLE void setSearchQuery(const QString &query);
+    Q_INVOKABLE void toggleHidden();
+    Q_INVOKABLE void copySelected();
+    Q_INVOKABLE void cutSelected();
+    Q_INVOKABLE void pasteClipboard();
+    Q_INVOKABLE void requestCreateFolder(const QString &name);
+    Q_INVOKABLE void requestCreateFile(const QString &name);
+    Q_INVOKABLE void requestRename(const QString &name);
+    Q_INVOKABLE void requestTrash();
+    Q_INVOKABLE void applyPendingPlan(const QString &typedConfirmation);
+    Q_INVOKABLE void cancelPendingPlan();
+
+signals:
+    void navigationChanged();
+    void searchQueryChanged();
+    void showHiddenChanged();
+    void busyChanged();
+    void mutationBusyChanged();
+    void selectionChanged();
+    void clipboardChanged();
+    void statusChanged();
+    void previewChanged();
+    void planChanged();
+    void initialLoadFinished(bool success);
+
+private:
+    enum class HistoryMode { Initial, Push, Existing, Refresh };
+
+    struct PendingPlan {
+        bool valid = false;
+        QString action;
+        QStringList sources;
+        QString destinationArgument;
+        QString destinationDisplay;
+        QString confirmationToken;
+        QString typedConfirmation;
+        bool hasDestination = false;
+        bool destructive = false;
+        int count = 0;
+        bool clipboardMove = false;
+        quint64 contextRevision = 0;
+    };
+
+    using JsonCallback = std::function<void(int, const QJsonObject &, const QString &)>;
+
+    void runJson(const QStringList &arguments, int outputLimit, int timeoutMs,
+                 JsonCallback callback);
+    void loadPlaces();
+    void loadDirectory(const QString &path, HistoryMode mode, int historyIndex = -1);
+    void loadPreview(const ItemModel::Record &record);
+    void clearPreview();
+    void setStatus(const QString &messageId, const QString &argument = QString());
+    void setBusyDelta(int delta);
+    void setMutationBusy(bool busy);
+    bool parseListing(const QJsonObject &object, QVector<ItemModel::Record> *records,
+                      QString *canonicalPath, bool *truncated) const;
+    bool parsePlaces(const QJsonObject &object, QVector<PlaceModel::Record> *records) const;
+    bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
+    QVector<ItemModel::Record> selectedRecords() const;
+    bool validateLeafName(const QString &name) const;
+    void beginPlan(const QString &action, const QStringList &sources,
+                   const QString &destinationArgument, const QString &destinationDisplay,
+                   bool hasDestination, bool clipboardMove = false);
+    bool validatePlan(const QJsonObject &object, const PendingPlan &expected,
+                      PendingPlan *validated) const;
+    bool validateApply(const QJsonObject &object, const PendingPlan &expected) const;
+    void clearPlan();
+    QStringList planArguments(const PendingPlan &plan, bool apply) const;
+
+    QString backendPath_;
+    QString initialPath_;
+    ItemModel items_;
+    PlaceModel places_;
+    QString currentPath_;
+    QString searchQuery_;
+    bool showHidden_ = false;
+    int busyCount_ = 0;
+    bool mutationBusy_ = false;
+    QStringList history_;
+    int historyIndex_ = -1;
+    quint64 listRevision_ = 0;
+    quint64 previewRevision_ = 0;
+    bool initialFinished_ = false;
+    QString statusMessageId_;
+    QString statusArgument_;
+    QString previewName_;
+    QString previewKind_;
+    QString previewSize_;
+    QString previewText_;
+    QString previewIconName_;
+    QUrl previewUrl_;
+    QStringList clipboardPaths_;
+    bool clipboardMove_ = false;
+    PendingPlan pendingPlan_;
+};
+
+#endif

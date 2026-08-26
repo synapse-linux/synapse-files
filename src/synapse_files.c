@@ -26,9 +26,12 @@
 
 #define PREVIEW_LIMIT (64U * 1024U)
 #define FILTER_MAX 255
+#define DIRECTORY_SCAN_LIMIT 16384U
+#define LIST_DEFAULT_LIMIT 4096U
+#define LIST_MAX_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.1.0-alpha.1"
+#define SYNAPSE_FILES_VERSION "0.1.0-alpha.2"
 #endif
 
 typedef struct {
@@ -71,6 +74,7 @@ typedef struct {
     synapse_file_icon_style icon_style;
     char last_trash_id[256];
     const char *single_selection;
+    int directory_truncated;
 } browser;
 
 static void directory_clear(directory_model *model) {
@@ -119,15 +123,23 @@ static int contains_case(const char *text, const char *needle) {
     return !needle[0] || synapse_fuzzy_score(needle, text) > 0;
 }
 
-static int load_directory(directory_model *model, const char *path, const char *filter, int show_hidden) {
+static int load_directory(directory_model *model, const char *path, const char *filter,
+                          int show_hidden, size_t max_items, int *truncated) {
     DIR *stream = opendir(path);
     if (!stream) return -1;
     directory_model next = {0};
+    int was_truncated = 0;
+    size_t candidates = 0;
     struct dirent *dir_entry;
     while ((dir_entry = readdir(stream))) {
         if (strcmp(dir_entry->d_name, ".") == 0 || strcmp(dir_entry->d_name, "..") == 0) continue;
         if (!show_hidden && dir_entry->d_name[0] == '.') continue;
         if (filter && *filter && !contains_case(dir_entry->d_name, filter)) continue;
+        if (candidates >= max_items) {
+            was_truncated = 1;
+            break;
+        }
+        candidates++;
 
         char full_path[SYNAPSE_PATH_MAX];
         int written = snprintf(full_path, sizeof(full_path), "%s/%s", path, dir_entry->d_name);
@@ -144,6 +156,7 @@ static int load_directory(directory_model *model, const char *path, const char *
     if (next.count > 1) qsort(next.items, next.count, sizeof(*next.items), compare_entries);
     directory_clear(model);
     *model = next;
+    if (truncated) *truncated = was_truncated;
     return 0;
 }
 
@@ -178,26 +191,36 @@ static void print_entry_json(const file_entry *entry) {
     fputs(",\"kind\":", stdout); synapse_json_string(stdout, file_kind(entry->info.st_mode));
     fputs(",\"icon\":", stdout); synapse_json_string(stdout, synapse_file_semantic_icon(entry->name, entry->info.st_mode));
     fputs(",\"size\":", stdout); synapse_json_string(stdout, size);
-    fprintf(stdout, ",\"sizeBytes\":%lld}", (long long)entry->info.st_size);
+    struct stat target;
+    int navigable = S_ISDIR(entry->info.st_mode)
+        || (S_ISLNK(entry->info.st_mode) && stat(entry->path, &target) == 0 && S_ISDIR(target.st_mode));
+    fprintf(stdout, ",\"sizeBytes\":%lld,\"modifiedEpoch\":%lld,\"navigable\":%s}",
+            (long long)entry->info.st_size, (long long)entry->info.st_mtime,
+            navigable ? "true" : "false");
 }
 
-static int command_list(const char *path, int json, int show_hidden) {
+static int command_list(const char *path, int json, int show_hidden, size_t limit) {
     char resolved[SYNAPSE_PATH_MAX];
     if (!realpath(path, resolved)) {
         perror("synapse-files: path");
         return 1;
     }
     directory_model model = {0};
-    if (load_directory(&model, resolved, "", show_hidden) != 0) {
+    int scan_truncated = 0;
+    if (load_directory(&model, resolved, "", show_hidden, limit,
+                       &scan_truncated) != 0) {
         perror("synapse-files: list");
         return 1;
     }
+    size_t emitted = model.count < limit ? model.count : limit;
+    int truncated = scan_truncated || emitted < model.count;
     if (json) {
         fputs("{\"schema\":\"synapse.files.list/v1\",\"path\":", stdout);
         synapse_json_string(stdout, resolved);
-        fputs(",\"items\":[", stdout);
+        fprintf(stdout, ",\"returnedCount\":%zu,\"truncated\":%s,\"items\":[",
+                emitted, truncated ? "true" : "false");
     }
-    for (size_t i = 0; i < model.count; i++) {
+    for (size_t i = 0; i < emitted; i++) {
         if (json) {
             if (i) fputc(',', stdout);
             print_entry_json(&model.items[i]);
@@ -258,6 +281,79 @@ static int command_preview(const char *path, int json) {
     return 0;
 }
 
+static const char *effective_home_directory(void) {
+    const char *home = getenv("HOME");
+    if (home && home[0] == '/') return home;
+    struct passwd *account = getpwuid(getuid());
+    return account && account->pw_dir && account->pw_dir[0] == '/' ? account->pw_dir : NULL;
+}
+
+static int directory_available(const char *path) {
+    struct stat info;
+    return path && stat(path, &info) == 0 && S_ISDIR(info.st_mode);
+}
+
+static void print_place_contract(const char *id, const char *path, const char *icon,
+                                 int json, int *first) {
+    int available = directory_available(path);
+    if (json) {
+        if (!*first) fputc(',', stdout);
+        *first = 0;
+        fputs("{\"id\":", stdout); synapse_json_string(stdout, id);
+        fputs(",\"path\":", stdout); synapse_json_string(stdout, path);
+        fputs(",\"icon\":", stdout); synapse_json_string(stdout, icon);
+        fprintf(stdout, ",\"available\":%s}", available ? "true" : "false");
+    } else {
+        printf("%s\t%s\t%s\n", id, available ? "available" : "unavailable", path);
+    }
+}
+
+static int command_places(int json) {
+    const char *home = effective_home_directory();
+    char desktop[SYNAPSE_PATH_MAX] = "";
+    char documents[SYNAPSE_PATH_MAX] = "";
+    char downloads[SYNAPSE_PATH_MAX] = "";
+    char pictures[SYNAPSE_PATH_MAX] = "";
+    char trash[SYNAPSE_PATH_MAX] = "";
+    if (home) {
+        int values[] = {
+            snprintf(desktop, sizeof(desktop), "%s/Desktop", home),
+            snprintf(documents, sizeof(documents), "%s/Documents", home),
+            snprintf(downloads, sizeof(downloads), "%s/Downloads", home),
+            snprintf(pictures, sizeof(pictures), "%s/Pictures", home)
+        };
+        for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++) {
+            if (values[i] < 0 || (size_t)values[i] >= SYNAPSE_PATH_MAX) {
+                errno = ENAMETOOLONG;
+                return 1;
+            }
+        }
+        const char *data = getenv("XDG_DATA_HOME");
+        int written = data && data[0] == '/'
+            ? snprintf(trash, sizeof(trash), "%s/Trash/files", data)
+            : snprintf(trash, sizeof(trash), "%s/.local/share/Trash/files", home);
+        if (written < 0 || (size_t)written >= sizeof(trash)) {
+            errno = ENAMETOOLONG;
+            return 1;
+        }
+    }
+
+    int first = 1;
+    if (json) fputs("{\"schema\":\"synapse.files.places/v1\",\"items\":[", stdout);
+    if (home) {
+        print_place_contract("home", home, "user-home", json, &first);
+        print_place_contract("desktop", desktop, "user-desktop", json, &first);
+        print_place_contract("documents", documents, "folder-documents", json, &first);
+        print_place_contract("downloads", downloads, "folder-download", json, &first);
+        print_place_contract("pictures", pictures, "folder-pictures", json, &first);
+    }
+    print_place_contract("root", "/", "drive-harddisk", json, &first);
+    if (home) print_place_contract("trash", trash, "user-trash", json, &first);
+    print_place_contract("temporary", "/tmp", "folder", json, &first);
+    if (json) fputs("]}\n", stdout);
+    return 0;
+}
+
 static void add_place(browser *state, const char *label, const char *unicode_icon,
                       const char *nerd_icon, const char *path) {
     if (!path || state->place_count >= sizeof(state->places) / sizeof(state->places[0])) return;
@@ -291,10 +387,13 @@ static void initialize_places(browser *state) {
 }
 
 static int browser_reload(browser *state) {
-    if (load_directory(&state->directory, state->cwd, state->filter, state->show_hidden) != 0) {
+    if (load_directory(&state->directory, state->cwd, state->filter, state->show_hidden,
+                       DIRECTORY_SCAN_LIMIT, &state->directory_truncated) != 0) {
         snprintf(state->message, sizeof(state->message), "Errore: %s", strerror(errno));
         return -1;
     }
+    if (state->directory_truncated)
+        snprintf(state->message, sizeof(state->message), "Vista limitata a %u elementi", DIRECTORY_SCAN_LIMIT);
     if (state->selected >= state->directory.count) state->selected = state->directory.count ? state->directory.count - 1 : 0;
     if (state->scroll > state->selected) state->scroll = state->selected;
     return 0;
@@ -641,10 +740,12 @@ static int regular_file_is_text(const char *path) {
     return text;
 }
 
-static int open_external(file_entry *entry, char *message, size_t message_size) {
+static int open_external(file_entry *entry, char *message, size_t message_size,
+                         const char **message_id) {
     struct stat target = entry->info;
     if (S_ISLNK(target.st_mode) && stat(entry->path, &target) != 0) {
         snprintf(message, message_size, "Collegamento non valido");
+        if (message_id) *message_id = "synapse.files.open.broken-link";
         return -1;
     }
     const char *semantic = synapse_file_semantic_icon(entry->name, target.st_mode);
@@ -654,20 +755,77 @@ static int open_external(file_entry *entry, char *message, size_t message_size) 
         char *arguments[] = {"foot", "--title=Synapse Editor", "nano", "--", entry->path, NULL};
         if (spawn_detached(arguments) == 0) {
             snprintf(message, message_size, "Aperto in Nano");
+            if (message_id) *message_id = "synapse.files.open.editor";
             return 0;
         }
         snprintf(message, message_size, "Editor non disponibile: %s", strerror(errno));
+        if (message_id) *message_id = "synapse.files.open.editor-unavailable";
         return -1;
     }
     char *arguments[] = {"xdg-open", entry->path, NULL};
     int result = spawn_wait_bounded(arguments, 3000);
     if (result == 0) {
         snprintf(message, message_size, "Apertura richiesta");
+        if (message_id) *message_id = "synapse.files.open.requested";
         return 0;
     }
     snprintf(message, message_size, result < 0 && errno == ETIMEDOUT
              ? "Apertura scaduta" : "Nessuna applicazione associata");
+    if (message_id) *message_id = result < 0 && errno == ETIMEDOUT
+        ? "synapse.files.open.timeout" : "synapse.files.open.unassociated";
     return -1;
+}
+
+static int command_open(const char *path, int json) {
+    struct stat original;
+    if (lstat(path, &original) != 0) {
+        perror("synapse-files: path");
+        return 1;
+    }
+    char resolved[SYNAPSE_PATH_MAX];
+    struct stat target;
+    int broken_symlink = S_ISLNK(original.st_mode) && stat(path, &target) != 0;
+    if (broken_symlink) {
+        if (path[0] == '/') {
+            if (snprintf(resolved, sizeof(resolved), "%s", path) < 0
+                || strlen(path) >= sizeof(resolved)) {
+                errno = ENAMETOOLONG;
+                return 1;
+            }
+        } else {
+            char current[SYNAPSE_PATH_MAX];
+            if (!getcwd(current, sizeof(current))) return 1;
+            int written = snprintf(resolved, sizeof(resolved), "%s/%s", current, path);
+            if (written < 0 || (size_t)written >= sizeof(resolved)) {
+                errno = ENAMETOOLONG;
+                return 1;
+            }
+        }
+    } else if (!realpath(path, resolved)) {
+        perror("synapse-files: path");
+        return 1;
+    }
+    file_entry entry = {0};
+    const char *base = strrchr(resolved, '/');
+    entry.name = (char *)(base && base[1] ? base + 1 : resolved);
+    if (snprintf(entry.path, sizeof(entry.path), "%s", resolved) < 0
+        || strlen(resolved) >= sizeof(entry.path)) {
+        errno = ENAMETOOLONG;
+        return 1;
+    }
+    entry.info = original;
+    char message[256] = "";
+    const char *message_id = "synapse.files.open.failed";
+    int result = open_external(&entry, message, sizeof(message), &message_id);
+    if (json) {
+        fputs("{\"schema\":\"synapse.files.open/v1\",\"ok\":", stdout);
+        fputs(result == 0 ? "true" : "false", stdout);
+        fputs(",\"messageId\":", stdout); synapse_json_string(stdout, message_id);
+        fputs("}\n", stdout);
+    } else {
+        fprintf(result == 0 ? stdout : stderr, "%s\n", message);
+    }
+    return result == 0 ? 0 : 1;
 }
 
 static int change_directory(browser *state, const char *path) {
@@ -699,7 +857,7 @@ static void enter_selected(browser *state) {
         (void)change_directory(state, entry->path);
         return;
     }
-    (void)open_external(entry, state->message, sizeof(state->message));
+    (void)open_external(entry, state->message, sizeof(state->message), NULL);
 }
 
 static void parent_directory(browser *state) {
@@ -1123,8 +1281,10 @@ static int run_tui(const char *initial_path, int initial_hidden) {
 static void usage(FILE *out) {
     fputs("Usage:\n"
           "  synapse-files tui [PATH] [--hidden]\n"
-          "  synapse-files list [PATH] [--format text|json] [--hidden]\n"
+          "  synapse-files list [PATH] [--format text|json] [--hidden] [--limit 1..4096]\n"
+          "  synapse-files places [--format text|json]\n"
           "  synapse-files preview PATH [--format text|json]\n"
+          "  synapse-files open PATH [--format text|json]\n"
           "  synapse-files archive-list PATH [--format text|json]\n"
           "  synapse-files trash-list [--format text|json]\n"
           "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
@@ -1134,6 +1294,16 @@ static void usage(FILE *out) {
 
 static int valid_format(const char *format) {
     return strcmp(format, "text") == 0 || strcmp(format, "json") == 0;
+}
+
+static int parse_list_limit(const char *value, size_t *limit) {
+    if (!value || !value[0]) return -1;
+    errno = 0;
+    char *end = NULL;
+    unsigned long parsed = strtoul(value, &end, 10);
+    if (errno || !end || *end || parsed == 0 || parsed > LIST_MAX_LIMIT) return -1;
+    *limit = (size_t)parsed;
+    return 0;
 }
 
 static int command_mutation(int argc, char **argv, int apply) {
@@ -1196,19 +1366,29 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "apply") == 0) return command_mutation(argc, argv, 1);
 
     const char *command = argv[1], *path = ".", *format = "text";
-    int hidden = 0, path_set = 0;
+    int hidden = 0, path_set = 0, limit_set = 0;
+    size_t list_limit = LIST_DEFAULT_LIMIT;
     for (int index = 2; index < argc; index++) {
         if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) format = argv[++index];
         else if (strcmp(argv[index], "--json") == 0) format = "json";
         else if (strcmp(argv[index], "--hidden") == 0) hidden = 1;
+        else if (strcmp(argv[index], "--limit") == 0 && index + 1 < argc) {
+            if (parse_list_limit(argv[++index], &list_limit) != 0) {
+                fputs("synapse-files: limit must be between 1 and 4096\n", stderr);
+                return 2;
+            }
+            limit_set = 1;
+        }
         else if (!path_set) { path = argv[index]; path_set = 1; }
         else { usage(stderr); return 2; }
     }
     if (!valid_format(format)) { fputs("synapse-files: format must be text or json\n", stderr); return 2; }
     int json = strcmp(format, "json") == 0;
-    if (strcmp(command, "tui") == 0) return run_tui(path, hidden);
-    if (strcmp(command, "list") == 0) return command_list(path, json, hidden);
-    if (strcmp(command, "preview") == 0 && path_set) return command_preview(path, json);
+    if (strcmp(command, "tui") == 0 && !limit_set) return run_tui(path, hidden);
+    if (strcmp(command, "list") == 0) return command_list(path, json, hidden, list_limit);
+    if (strcmp(command, "places") == 0 && !path_set && !hidden && !limit_set) return command_places(json);
+    if (strcmp(command, "preview") == 0 && path_set && !hidden && !limit_set) return command_preview(path, json);
+    if (strcmp(command, "open") == 0 && path_set && !hidden && !limit_set) return command_open(path, json);
     if (strcmp(command, "archive-list") == 0 && path_set) {
         char error[512] = "";
         if (synapse_archive_list(path, json, error, sizeof(error)) != 0) {

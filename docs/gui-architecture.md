@@ -1,0 +1,70 @@
+# Graphical architecture
+
+## Boundary
+
+The GUI is not a second file-operation implementation.
+
+```text
+Qt Quick/QML presentation
+        │ typed properties and opaque row indexes
+        ▼
+synapse-files-gui (unprivileged Qt host)
+        │ QProcess, direct argv, bounded JSON
+        ▼
+synapse-files (authoritative C11 CLI/core)
+        ▼
+filesystem / libarchive / Freedesktop Trash
+```
+
+QML cannot receive the backend executable path, raw confirmation token or an API
+that accepts arbitrary command argv. It asks the host to act on a model row or a
+validated leaf name. The host resolves row-to-path mappings from previously
+validated list JSON and constructs a fixed command family.
+
+## Process controls
+
+Each backend request has:
+
+- an absolute validated executable;
+- a fixed command and direct argument list;
+- `C.UTF-8` machine-contract environment;
+- a command-specific timeout;
+- a command-specific stdout cap and bounded discarded stderr;
+- exact JSON-object parsing and schema-major validation;
+- stale list/preview revision rejection.
+
+Directory output is capped at 4096 items/8 MiB for the GUI. Preview is capped at
+256 KiB transport and 64 KiB text. Plan/apply output is capped at 1 MiB.
+
+## Mutation flow
+
+1. QML passes an opaque selected row or a candidate leaf name.
+2. The host validates the name or resolves selected host records.
+3. The C CLI emits `synapse.files.plan/v1`.
+4. The host checks action, sources, destination, destructive flag and token.
+5. QML displays localized consequences but never receives the backend token.
+6. Destructive plans require the exact displayed action/count phrase.
+7. The host invokes apply with the retained token and verifies
+   `synapse.files.apply/v1` before refreshing.
+
+No shell is involved. Permanent delete is intentionally absent from Alpha 2 GUI.
+
+## Presentation and localization
+
+`Main.qml` provides one adaptive three-region window: Places, grid/list browser
+and Preview. Icons come from a bounded semantic theme-image provider. Local image
+preview is decoded by the host from an explicit raster-format allowlist with
+input, pixel, allocation, dimension and encoded-output limits, scaled to at most
+1024×1024 and exposed as an in-memory image URL. QML never receives the source
+image path and never converts paths into commands.
+
+All prose uses `qsTrId`. Signed packages carry complete `it_IT` and `en_US`
+catalogs, and the engine can retranslate live. Machine contracts do not change
+with UI locale.
+
+## Failure behavior
+
+Unknown schemas, malformed fields, oversized output, timeouts, source/destination
+mismatch and stale responses fail closed with a generic localized status. The
+CLI/TUI remains available if Qt, Wayland or graphical acceleration is absent.
+Software-rendered offscreen startup is a required image gate.

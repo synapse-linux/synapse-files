@@ -1,17 +1,47 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 CC ?= cc
+CXX ?= c++
 PREFIX ?= /usr
 BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.1.0-alpha.1
+VERSION := 0.1.0-alpha.2
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
+CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
 LDFLAGS ?= -Wl,-z,relro,-z,now -pie
+REPRO_FLAGS := -ffile-prefix-map=$(abspath $(BUILD_DIR))=build \
+	-fdebug-prefix-map=$(abspath $(BUILD_DIR))=build \
+	-fmacro-prefix-map=$(abspath $(BUILD_DIR))=build \
+	-ffile-prefix-map=$(CURDIR)=. -fdebug-prefix-map=$(CURDIR)=. -fmacro-prefix-map=$(CURDIR)=.
 PKG_CONFIG ?= pkg-config
 CORE_ROOT ?=
+BUILD_GUI ?= auto
 PACKAGES := ncursesw libarchive
+GUI_PACKAGES := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2
+GUI_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Test
+GUI_CXX_COMPAT := $(if $(findstring clang,$(shell $(CXX) --version 2>/dev/null)),-Wno-c++26-extensions,)
+GUI_TEST_COMPAT := $(if $(findstring GCC,$(shell $(CXX) --version 2>/dev/null)),-Wno-sfinae-incomplete,)
+QMAKE6 ?= qmake6
+QT6_LIBEXECS := $(shell $(QMAKE6) -query QT_HOST_LIBEXECS 2>/dev/null)
+MOC6 ?= $(QT6_LIBEXECS)/moc
+RCC6 ?= $(QT6_LIBEXECS)/rcc
+LRELEASE6 ?= lrelease6
+GUI_DEPS_AVAILABLE := $(shell $(PKG_CONFIG) --exists $(GUI_PACKAGES) >/dev/null 2>&1 \
+	&& test -x "$(MOC6)" && test -x "$(RCC6)" && command -v "$(LRELEASE6)" >/dev/null 2>&1 \
+	&& echo 1 || echo 0)
+ifeq ($(BUILD_GUI),1)
+ifeq ($(GUI_DEPS_AVAILABLE),0)
+$(error BUILD_GUI=1 requires Qt 6 Core/Gui/Qml/Quick/QuickControls2 and Qt 6 moc/rcc/lrelease)
+endif
+GUI_ENABLED := 1
+else ifeq ($(BUILD_GUI),0)
+GUI_ENABLED := 0
+else
+GUI_ENABLED := $(GUI_DEPS_AVAILABLE)
+endif
+
 ifeq ($(strip $(CORE_ROOT)),)
 CORE_CFLAGS := $(shell $(PKG_CONFIG) --cflags synapse-core)
 CORE_LIBS := $(shell $(PKG_CONFIG) --libs synapse-core)
@@ -21,28 +51,93 @@ CORE_CFLAGS := -I$(CORE_ROOT)$(PREFIX)/include
 CORE_LIBS := -L$(CORE_ROOT)$(LIBDIR) -lsynapse-core
 TEST_ENV := LD_LIBRARY_PATH=$(CORE_ROOT)$(LIBDIR)
 endif
+
 SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h
 BINARY := $(BUILD_DIR)/synapse-files
+GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
+GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/localization.cpp
+GUI_HEADERS := gui/backend.h gui/localization.h
+GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_localization.cpp
+GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
+GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
+GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
+GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
+GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
+ALL_TARGETS := $(BINARY)
+ifeq ($(GUI_ENABLED),1)
+ALL_TARGETS += $(GUI_BINARY)
+endif
 
-.PHONY: all clean test install
-all: $(BINARY)
+.PHONY: all cli gui clean test install
+all: $(ALL_TARGETS)
+cli: $(BINARY)
+
+gui:
+ifeq ($(GUI_ENABLED),1)
+	$(MAKE) --no-print-directory "$(GUI_BINARY)" BUILD_GUI=1 CORE_ROOT="$(CORE_ROOT)"
+else
+	@echo "synapse-files: Qt 6 GUI SDK unavailable" >&2; exit 1
+endif
 
 $(BUILD_DIR):
 	install -d -m 0755 "$@"
 
 $(BINARY): $(SOURCES) $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CFLAGS) \
+	$(CC) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CFLAGS) $(REPRO_FLAGS) \
 		$(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" $(SOURCES) \
 		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
 
-test: $(BINARY)
-	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))"
+$(BUILD_DIR)/moc_backend.cpp: gui/backend.h | $(BUILD_DIR)
+	"$(MOC6)" -f backend.h -o "$@" "$<"
 
-install: $(BINARY)
+$(BUILD_DIR)/moc_localization.cpp: gui/localization.h | $(BUILD_DIR)
+	"$(MOC6)" -f localization.h -o "$@" "$<"
+
+$(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
+	install -d -m 0755 "$(BUILD_DIR)/i18n"
+	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
+
+$(GUI_QRC_FILE): gui/qml/Main.qml $(GUI_QM) | $(BUILD_DIR)
+	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
+		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
+		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
+		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
+		'</qresource></RCC>' >"$@"
+
+$(GUI_RCC): $(GUI_QRC_FILE) | $(BUILD_DIR)
+	"$(RCC6)" -o "$@" "$<"
+
+$(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) \
+		-Igui $$( $(PKG_CONFIG) --cflags $(GUI_PACKAGES) ) -o "$@" \
+		$(GUI_SOURCES) $(GUI_MOC) $(GUI_RCC) $(LDFLAGS) \
+		$$( $(PKG_CONFIG) --libs $(GUI_PACKAGES) )
+
+$(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
+	"$(MOC6)" -o "$@" "$<"
+
+$(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h \
+		$(BUILD_DIR)/moc_backend.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) -Igui -I$(BUILD_DIR) \
+		$$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
+		tests/test_gui_backend.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
+
+test: $(ALL_TARGETS) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
+	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \
+		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
+ifeq ($(GUI_ENABLED),1)
+	$(TEST_ENV) SYNAPSE_FILES_TEST_BACKEND="$(abspath $(BINARY))" "$(abspath $(GUI_TEST_BINARY))"
+endif
+
+install: $(ALL_TARGETS)
 	install -D -m 0755 "$(BINARY)" "$(DESTDIR)$(BINDIR)/synapse-files"
+ifeq ($(GUI_ENABLED),1)
+	install -D -m 0755 "$(GUI_BINARY)" "$(DESTDIR)$(BINDIR)/synapse-files-gui"
 	install -D -m 0644 data/org.synapse.Files.desktop \
 		"$(DESTDIR)$(DATADIR)/applications/org.synapse.Files.desktop"
+endif
 
 clean:
 	rm -rf "$(BUILD_DIR)"

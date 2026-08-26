@@ -299,8 +299,9 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     size_t unsafe_count = 0;
     uint64_t total = 0;
     int first = 1;
+    int limit_exceeded = 0;
     while (result == ARCHIVE_OK) {
-        if (count >= ARCHIVE_LIST_LIMIT) { errno = E2BIG; result = ARCHIVE_FATAL; break; }
+        if (count >= ARCHIVE_LIST_LIMIT) { limit_exceeded = 1; result = ARCHIVE_FATAL; break; }
         const char *raw = archive_entry_pathname(entry);
         char listed[SYNAPSE_PATH_MAX];
         size_t listed_length = raw ? strnlen(raw, sizeof(listed)) : 0;
@@ -341,8 +342,10 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     }
     if (result != ARCHIVE_EOF) {
         if (json) { fclose(output); free(document); }
-        if (errno == E2BIG) set_error(error, error_size, "archivio oltre il limite di %u elementi", ARCHIVE_LIST_LIMIT);
-        else archive_failure(error, error_size, reader, "lettura archivio");
+        if (limit_exceeded) {
+            set_error(error, error_size, "archivio oltre il limite di %u elementi", ARCHIVE_LIST_LIMIT);
+            errno = E2BIG;
+        } else archive_failure(error, error_size, reader, "lettura archivio");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
@@ -498,7 +501,7 @@ static int directory_names(const char *path, char ***items_out, size_t *count_ou
     int saved = errno;
     if (closedir(directory) != 0) { string_array_destroy(items, count); return -1; }
     errno = saved;
-    qsort(items, count, sizeof(*items), string_compare);
+    if (count > 1) qsort(items, count, sizeof(*items), string_compare);
     *items_out = items;
     *count_out = count;
     return 0;

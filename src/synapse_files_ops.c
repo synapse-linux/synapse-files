@@ -803,7 +803,7 @@ int synapse_file_trash_list(int json, char *error, size_t error_size) {
         }
     }
     closedir(stream);
-    qsort(model.items, model.count, sizeof(*model.items), compare_trash);
+    if (model.count > 1) qsort(model.items, model.count, sizeof(*model.items), compare_trash);
     if (json) fputs("{\"schema\":\"synapse.files.trash/v1\",\"items\":[", stdout);
     for (size_t i = 0; i < model.count; i++) {
         trash_item *item = &model.items[i];
