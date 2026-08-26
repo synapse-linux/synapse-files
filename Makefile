@@ -14,6 +14,9 @@ LDFLAGS ?= -Wl,-z,relro,-z,now -pie
 REPRO_FLAGS := -ffile-prefix-map=$(abspath $(BUILD_DIR))=build \
 	-fdebug-prefix-map=$(abspath $(BUILD_DIR))=build \
 	-fmacro-prefix-map=$(abspath $(BUILD_DIR))=build \
+	-ffile-prefix-map=$(BUILD_DIR)=build \
+	-fdebug-prefix-map=$(BUILD_DIR)=build \
+	-fmacro-prefix-map=$(BUILD_DIR)=build \
 	-ffile-prefix-map=$(CURDIR)=. -fdebug-prefix-map=$(CURDIR)=. -fmacro-prefix-map=$(CURDIR)=.
 PKG_CONFIG ?= pkg-config
 CORE_ROOT ?=
