@@ -44,7 +44,8 @@ The graphical Alpha 2 interface includes:
 - text and local image previews plus semantic theme icons;
 - direct safe opening through the C backend, including owned routing of
   Markdown/AsciiDoc/reStructuredText to Synapse Doc and `.synchart` bundles to
-  Synapse Chart when those providers are installed;
+  the browser-independent Synapse Chart TUI through fixed Foot argv when those
+  providers are installed;
 - complete Italian and English catalogs with live language switching;
 - keyboard shortcuts and an offscreen/software-rendering test path.
 

@@ -954,13 +954,14 @@ static int open_external(file_entry *entry, char *message, size_t message_size,
     if (S_ISREG(target.st_mode)) {
         const char *document_format = document_format_for_name(entry->name);
         if (document_format) {
-            char provider[SYNAPSE_PATH_MAX];
-            if (resolve_path_executable("synapse-doc", provider, sizeof(provider)) != 0) {
+            char provider[SYNAPSE_PATH_MAX], terminal[SYNAPSE_PATH_MAX];
+            if (resolve_path_executable("synapse-doc", provider, sizeof(provider)) != 0
+                || resolve_path_executable("foot", terminal, sizeof(terminal)) != 0) {
                 snprintf(message, message_size, "Lettore documenti non disponibile");
                 if (message_id) *message_id = "synapse.files.open.document-unavailable";
                 return -1;
             }
-            char *arguments[] = {"foot", "--title=Synapse Doc", provider, "tui",
+            char *arguments[] = {terminal, "--title=Synapse Doc", provider, "tui",
                                  entry->path, "--input", (char *)document_format, NULL};
             if (spawn_detached(arguments) == 0) {
                 snprintf(message, message_size, "Aperto in Synapse Doc");
@@ -972,13 +973,15 @@ static int open_external(file_entry *entry, char *message, size_t message_size,
             return -1;
         }
         if (name_is_synchart(entry->name)) {
-            char provider[SYNAPSE_PATH_MAX];
-            if (resolve_path_executable("synapse-chart", provider, sizeof(provider)) != 0) {
+            char provider[SYNAPSE_PATH_MAX], terminal[SYNAPSE_PATH_MAX];
+            if (resolve_path_executable("synapse-chart", provider, sizeof(provider)) != 0
+                || resolve_path_executable("foot", terminal, sizeof(terminal)) != 0) {
                 snprintf(message, message_size, "Visualizzatore grafici non disponibile");
                 if (message_id) *message_id = "synapse.files.open.chart-unavailable";
                 return -1;
             }
-            char *arguments[] = {provider, "view", entry->path, NULL};
+            char *arguments[] = {terminal, "--title=Synapse Chart", provider,
+                                 "tui", entry->path, NULL};
             if (spawn_detached(arguments) == 0) {
                 snprintf(message, message_size, "Aperto in Synapse Chart");
                 if (message_id) *message_id = "synapse.files.open.chart";

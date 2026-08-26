@@ -49,7 +49,11 @@ PY
 mkdir -p "$work/viewer-bin" "$work/viewers"
 cat >"$work/viewer-bin/foot" <<'SH'
 #!/usr/bin/env sh
-printf '%s\n' "$@" >"$SYNAPSE_TEST_DOC_LOG"
+case ${1-} in
+  '--title=Synapse Chart') output=$SYNAPSE_TEST_CHART_LOG ;;
+  *) output=$SYNAPSE_TEST_DOC_LOG ;;
+esac
+printf '%s\n' "$@" >"$output"
 SH
 cat >"$work/viewer-bin/synapse-doc" <<'SH'
 #!/usr/bin/env sh
@@ -57,7 +61,7 @@ exit 0
 SH
 cat >"$work/viewer-bin/synapse-chart" <<'SH'
 #!/usr/bin/env sh
-printf '%s\n' "$@" >"$SYNAPSE_TEST_CHART_LOG"
+exit 0
 SH
 chmod 0755 "$work/viewer-bin/foot" "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart"
 printf '# Document\n' >"$work/viewers/guide.md"
@@ -67,13 +71,15 @@ PATH="$work/viewer-bin:/usr/bin" SYNAPSE_TEST_DOC_LOG="$work/doc-open.log" \
 PATH="$work/viewer-bin:/usr/bin" SYNAPSE_TEST_CHART_LOG="$work/chart-open.log" \
   "$binary" open "$work/viewers/architecture.synchart" --format json >"$work/chart-open.json"
 for _ in $(seq 1 100); do [[ -s $work/doc-open.log && -s $work/chart-open.log ]] && break; sleep .02; done
-python - "$work/doc-open.json" "$work/chart-open.json" "$work/doc-open.log" "$work/chart-open.log" "$work/viewer-bin/synapse-doc" "$work/viewers/guide.md" "$work/viewers/architecture.synchart" <<'PY'
+python - "$work/doc-open.json" "$work/chart-open.json" "$work/doc-open.log" "$work/chart-open.log" \
+  "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart" \
+  "$work/viewers/guide.md" "$work/viewers/architecture.synchart" <<'PY'
 import json,os,sys
-doc,chart,doclog,chartlog,provider,docpath,chartpath=sys.argv[1:]
+doc,chart,doclog,chartlog,docprovider,chartprovider,docpath,chartpath=sys.argv[1:]
 assert json.load(open(doc))=={'schema':'synapse.files.open/v1','ok':True,'messageId':'synapse.files.open.document'}
 assert json.load(open(chart))=={'schema':'synapse.files.open/v1','ok':True,'messageId':'synapse.files.open.chart'}
-assert open(doclog).read().splitlines()==['--title=Synapse Doc',os.path.realpath(provider),'tui',os.path.realpath(docpath),'--input','markdown']
-assert open(chartlog).read().splitlines()==['view',os.path.realpath(chartpath)]
+assert open(doclog).read().splitlines()==['--title=Synapse Doc',os.path.realpath(docprovider),'tui',os.path.realpath(docpath),'--input','markdown']
+assert open(chartlog).read().splitlines()==['--title=Synapse Chart',os.path.realpath(chartprovider),'tui',os.path.realpath(chartpath)]
 PY
 mkdir -p "$work/unavailable-bin"
 if PATH="$work/unavailable-bin" "$binary" open "$work/viewers/guide.md" --format json >"$work/doc-unavailable.json" 2>/dev/null; then
@@ -83,6 +89,21 @@ python - "$work/doc-unavailable.json" <<'PY'
 import json,sys
 assert json.load(open(sys.argv[1]))=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.document-unavailable'}
 PY
+if PATH="$work/unavailable-bin" "$binary" open "$work/viewers/architecture.synchart" \
+     --format json >"$work/chart-unavailable.json" 2>/dev/null; then
+  echo 'opened a chart without Synapse Chart and Foot' >&2; exit 1
+fi
+python - "$work/chart-unavailable.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.chart-unavailable'}
+PY
+mkdir -p "$work/providers-without-terminal"
+cp "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart" \
+  "$work/providers-without-terminal/"
+if PATH="$work/providers-without-terminal" "$binary" open "$work/viewers/architecture.synchart" \
+     --format json >/dev/null 2>&1; then
+  echo 'opened a chart without the owned terminal launcher' >&2; exit 1
+fi
 
 if "$binary" list "$work/files" --limit 0 >/dev/null 2>&1; then
   echo 'zero list limit was accepted' >&2

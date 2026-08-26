@@ -71,8 +71,9 @@ opener finishes.
 families use stable outcomes `synapse.files.open.document`,
 `synapse.files.open.document-unavailable`, `synapse.files.open.chart` and
 `synapse.files.open.chart-unavailable`. Markdown, AsciiDoc and
-reStructuredText route to Synapse Doc; `.synchart` routes to Synapse Chart.
-Provider paths are resolved by the C authority and never enter QML.
+reStructuredText route to Synapse Doc; `.synchart` routes through fixed Foot
+arguments to the native Synapse Chart TUI. Provider and Foot paths are resolved and canonicalized by the C authority and
+never enter QML.
 
 ## Mutation contracts
 
