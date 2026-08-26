@@ -11,6 +11,8 @@
 - Add complete Italian and English ID-based catalogs with live switching.
 - Add exact schema validation, bounded direct-argv subprocesses, hostile-schema
   rejection, offscreen QML gates and GUI backend mutation tests.
+- Make the TUI Places pane keyboard-accessible with explicit focus, Tab/Shift+Tab
+  and Left transitions, safe focus-scoped shortcuts and a usable compact layout.
 
 ## 0.1.0-alpha.1
 

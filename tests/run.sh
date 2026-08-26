@@ -172,6 +172,23 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
   grep -aFq '.hidden-test' "$work/tui.log"
   grep -aFq '' "$work/tui.log"
 
+  mkdir -p "$work/tui-sidebar-start"
+  printf 'must remain\n' >"$work/tui-sidebar-start/selected.txt"
+  printf 'reached through Places\n' >"$work/tui-home/left-column.txt"
+  printf '\td\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
+    >"$work/tui-sidebar.log" 2>&1
+  [[ -f $work/tui-sidebar-start/selected.txt ]]
+  grep -aFq 'Luoghi]' "$work/tui-sidebar.log"
+  grep -aFq 'left-column.txt' "$work/tui-sidebar.log"
+  printf '\033OD\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
+    >"$work/tui-sidebar-left.log" 2>&1
+  grep -aFq 'Luoghi]' "$work/tui-sidebar-left.log"
+  grep -aFq 'left-column.txt' "$work/tui-sidebar-left.log"
+
   mkdir -p "$work/tui-create" "$work/tui-extract"
   printf 'payload\n' >"$work/tui-create/payload.txt"
   printf 'abundle.tar.zst\nARCHIVIA 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \

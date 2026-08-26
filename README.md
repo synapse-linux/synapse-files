@@ -19,6 +19,13 @@ build/synapse-files-gui --start "$HOME"
 CORE_ROOT=/path/to/staged/libsynapse-core make BUILD_GUI=0 all test
 ```
 
+The TUI starts with the File pane focused. `Tab`/`Shift+Tab` switch between
+**Places** and **Files**, and `Left` from Files also enters Places. Use
+`Up`/`Down` (or `j`/`k`) to choose a place and `Enter`/`Right` to open it;
+`Esc` returns to Files. File mutation shortcuts are inert while Places owns
+focus. On terminals narrower than 58 columns, the sidebar is hidden and `h` or
+Backspace remains the parent-directory shortcut.
+
 The graphical Alpha 2 interface includes:
 
 - Places, back/forward/up navigation and bounded directory loading;
