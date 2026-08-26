@@ -209,7 +209,7 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
 import sys
 value=open(sys.argv[1],'rb').read()
 for color in (33,37,70,127,172,160,35,30,136,99,162,244):
-    assert f'38;5;{color}m'.encode() in value, color
+    assert any(form.encode() in value for form in (f'38;5;{color}m',f'38:5:{color}m')), color
 PY
   printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
     LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii SYNAPSE_FILES_COLORS=ansi \
@@ -219,7 +219,7 @@ PY
   python - "$work/tui-ansi-colors.log" <<'PY'
 import sys
 value=open(sys.argv[1],'rb').read()
-assert b'38;5;' not in value
+assert b'38;5;' not in value and b'38:5:' not in value
 assert any(code in value for code in (b'\x1b[31m',b'\x1b[32m',b'\x1b[33m',b'\x1b[35m',b'\x1b[36m'))
 PY
   printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
@@ -230,7 +230,7 @@ PY
   python - "$work/tui-no-color.log" <<'PY'
 import re,sys
 value=open(sys.argv[1],'rb').read()
-assert b'38;5;' not in value
+assert b'38;5;' not in value and b'38:5:' not in value
 assert not re.search(rb'\x1b\[(?:3[0-7]|9[0-7])m',value)
 PY
 
