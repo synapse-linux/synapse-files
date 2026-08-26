@@ -13,6 +13,8 @@
   rejection, offscreen QML gates and GUI backend mutation tests.
 - Make the TUI Places pane keyboard-accessible with explicit focus, Tab/Shift+Tab
   and Left transitions, safe focus-scoped shortcuts and a usable compact layout.
+- Add a theme-safe semantic icon palette with vivid 256-color and portable ANSI
+  modes for folders, code, documents, media, archives and other data classes.
 
 ## 0.1.0-alpha.1
 

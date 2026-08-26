@@ -46,11 +46,38 @@ typedef struct {
     size_t capacity;
 } directory_model;
 
+typedef enum {
+    TUI_COLOR_FOLDER = 1,
+    TUI_COLOR_LINK,
+    TUI_COLOR_EXECUTABLE,
+    TUI_COLOR_IMAGE,
+    TUI_COLOR_ARCHIVE,
+    TUI_COLOR_VIDEO,
+    TUI_COLOR_CODE,
+    TUI_COLOR_CONFIG,
+    TUI_COLOR_DOCUMENT,
+    TUI_COLOR_AUDIO,
+    TUI_COLOR_DATABASE,
+    TUI_COLOR_FONT,
+    TUI_COLOR_PDF,
+    TUI_COLOR_TRASH,
+    TUI_COLOR_ACCENT,
+    TUI_COLOR_MUTED,
+    TUI_COLOR_MARKED
+} tui_color_pair;
+
+typedef enum {
+    TUI_PALETTE_NONE,
+    TUI_PALETTE_ANSI,
+    TUI_PALETTE_256
+} tui_palette;
+
 typedef struct {
     const char *label;
     const char *unicode_icon;
     const char *nerd_icon;
     char path[SYNAPSE_PATH_MAX];
+    tui_color_pair color_pair;
 } place;
 
 typedef enum {
@@ -80,6 +107,7 @@ typedef struct {
     size_t clipboard_count;
     int clipboard_move;
     synapse_file_icon_style icon_style;
+    tui_palette palette;
     char last_trash_id[256];
     const char *single_selection;
     int directory_truncated;
@@ -363,7 +391,7 @@ static int command_places(int json) {
 }
 
 static void add_place(browser *state, const char *label, const char *unicode_icon,
-                      const char *nerd_icon, const char *path) {
+                      const char *nerd_icon, tui_color_pair color_pair, const char *path) {
     if (!path || state->place_count >= sizeof(state->places) / sizeof(state->places[0])) return;
     struct stat info;
     if (stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return;
@@ -371,27 +399,28 @@ static void add_place(browser *state, const char *label, const char *unicode_ico
     item->label = label;
     item->unicode_icon = unicode_icon;
     item->nerd_icon = nerd_icon;
+    item->color_pair = color_pair;
     snprintf(item->path, sizeof(item->path), "%s", path);
 }
 
 static void initialize_places(browser *state) {
     const char *home = getenv("HOME");
     char path[SYNAPSE_PATH_MAX];
-    add_place(state, "Home", "⌂", "", home);
+    add_place(state, "Home", "⌂", "", TUI_COLOR_ACCENT, home);
     if (home) {
-        snprintf(path, sizeof(path), "%s/Desktop", home); add_place(state, "Desktop", "▦", "󰍹", path);
-        snprintf(path, sizeof(path), "%s/Documents", home); add_place(state, "Documenti", "≡", "󰲃", path);
-        snprintf(path, sizeof(path), "%s/Downloads", home); add_place(state, "Download", "↓", "󰉍", path);
-        snprintf(path, sizeof(path), "%s/Pictures", home); add_place(state, "Immagini", "▧", "󰉏", path);
+        snprintf(path, sizeof(path), "%s/Desktop", home); add_place(state, "Desktop", "▦", "󰍹", TUI_COLOR_FOLDER, path);
+        snprintf(path, sizeof(path), "%s/Documents", home); add_place(state, "Documenti", "≡", "󰲃", TUI_COLOR_DOCUMENT, path);
+        snprintf(path, sizeof(path), "%s/Downloads", home); add_place(state, "Download", "↓", "󰉍", TUI_COLOR_EXECUTABLE, path);
+        snprintf(path, sizeof(path), "%s/Pictures", home); add_place(state, "Immagini", "▧", "󰉏", TUI_COLOR_IMAGE, path);
     }
-    add_place(state, "Radice", "◆", "󰆍", "/");
+    add_place(state, "Radice", "◆", "󰆍", TUI_COLOR_FOLDER, "/");
     const char *data = getenv("XDG_DATA_HOME");
     if (data && data[0] == '/') snprintf(path, sizeof(path), "%s/Trash/files", data);
     else if (home) snprintf(path, sizeof(path), "%s/.local/share/Trash/files", home);
     else path[0] = '\0';
     if (path[0]) (void)synapse_mkdir_p(path, 0700);
-    add_place(state, "Cestino", "♲", "󰩺", path);
-    add_place(state, "Temporanei", "◇", "󰪺", "/tmp");
+    add_place(state, "Cestino", "♲", "󰩺", TUI_COLOR_TRASH, path);
+    add_place(state, "Temporanei", "◇", "󰪺", TUI_COLOR_CONFIG, "/tmp");
 }
 
 static void sync_place_selection(browser *state) {
@@ -481,11 +510,21 @@ static int selected_paths(browser *state, const char ***paths, size_t *count) {
     return 0;
 }
 
-static void panel_title(WINDOW *window, const char *title, int focused) {
+static int tui_pair_available(const browser *state, tui_color_pair pair) {
+    return state->palette != TUI_PALETTE_NONE && pair > 0 && (int)pair < COLOR_PAIRS;
+}
+
+static chtype tui_attributes(const browser *state, tui_color_pair pair, chtype attributes) {
+    return attributes | (tui_pair_available(state, pair) ? COLOR_PAIR(pair) : 0);
+}
+
+static void panel_title(WINDOW *window, const browser *state, const char *title,
+                        int focused, tui_color_pair pair) {
     box(window, 0, 0);
-    if (focused) wattron(window, A_BOLD | A_REVERSE);
+    chtype attributes = tui_attributes(state, pair, A_BOLD | (focused ? A_REVERSE : 0));
+    wattron(window, attributes);
     mvwprintw(window, 0, 2, " %s ", title);
-    if (focused) wattroff(window, A_BOLD | A_REVERSE);
+    wattroff(window, attributes);
 }
 
 static void truncate_text(char *text, int width) {
@@ -499,7 +538,8 @@ static void truncate_text(char *text, int width) {
 static void draw_places(WINDOW *window, browser *state) {
     int height, width;
     getmaxyx(window, height, width);
-    panel_title(window, "Luoghi", state->focus == TUI_FOCUS_PLACES);
+    panel_title(window, state, "Luoghi", state->focus == TUI_FOCUS_PLACES,
+                TUI_COLOR_ACCENT);
     int visible = height - 2;
     if (visible <= 0) return;
     if (state->place_selected < state->place_scroll) state->place_scroll = state->place_selected;
@@ -512,14 +552,26 @@ static void draw_places(WINDOW *window, browser *state) {
         const char *icon = state->icon_style == SYNAPSE_FILE_ICONS_NERD
             ? state->places[i].nerd_icon
             : (state->icon_style == SYNAPSE_FILE_ICONS_UNICODE ? state->places[i].unicode_icon : ">");
-        snprintf(label, sizeof(label), " %s %s", icon, state->places[i].label);
-        truncate_text(label, width - 3);
+        snprintf(label, sizeof(label), "%s", state->places[i].label);
+        truncate_text(label, width - 6);
         int selected = state->focus == TUI_FOCUS_PLACES && i == state->place_selected;
         int active = strcmp(state->cwd, state->places[i].path) == 0;
-        chtype attributes = selected ? (A_BOLD | A_REVERSE) : (active ? (A_BOLD | A_UNDERLINE) : 0);
-        if (attributes) wattron(window, attributes);
-        mvwaddnstr(window, row + 1, 1, label, width - 2);
-        if (attributes) wattroff(window, attributes);
+        const char *marker = active
+            ? (state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "*" : "•") : " ";
+        chtype marker_attributes = tui_attributes(state, TUI_COLOR_MARKED, A_BOLD);
+        wattron(window, marker_attributes);
+        mvwaddstr(window, row + 1, 1, marker);
+        wattroff(window, marker_attributes);
+        chtype icon_attributes = tui_attributes(state, state->places[i].color_pair,
+                                                 A_BOLD | (selected ? A_UNDERLINE : 0));
+        wattron(window, icon_attributes);
+        mvwaddstr(window, row + 1, 3, icon);
+        wattroff(window, icon_attributes);
+        chtype label_attributes = selected ? (A_BOLD | A_REVERSE)
+            : (active ? (A_BOLD | A_UNDERLINE) : A_NORMAL);
+        wattron(window, label_attributes);
+        mvwaddnstr(window, row + 1, 5, label, width - 6);
+        wattroff(window, label_attributes);
     }
 }
 
@@ -530,22 +582,48 @@ static int extension_in(const char *name, const char *const *extensions, size_t 
     return 0;
 }
 
-static int entry_color_pair(const file_entry *entry) {
-    if (S_ISDIR(entry->info.st_mode)) return 1;
-    if (S_ISLNK(entry->info.st_mode)) return 2;
-    if (S_ISREG(entry->info.st_mode) && (entry->info.st_mode & 0111)) return 3;
-    const char *icon = synapse_file_semantic_icon(entry->name, entry->info.st_mode);
-    if (strcmp(icon, "image-x-generic") == 0) return 4;
-    if (strcmp(icon, "package-x-generic") == 0) return 5;
-    if (strcmp(icon, "audio-x-generic") == 0) return 2;
-    if (strcmp(icon, "video-x-generic") == 0) return 6;
+static tui_color_pair entry_color_pair(const file_entry *entry) {
+    if (S_ISDIR(entry->info.st_mode)) {
+        if (synapse_ascii_casecmp(entry->name, "Pictures") == 0
+            || synapse_ascii_casecmp(entry->name, "Immagini") == 0) return TUI_COLOR_IMAGE;
+        if (synapse_ascii_casecmp(entry->name, "Music") == 0
+            || synapse_ascii_casecmp(entry->name, "Musica") == 0) return TUI_COLOR_AUDIO;
+        if (synapse_ascii_casecmp(entry->name, "Videos") == 0
+            || synapse_ascii_casecmp(entry->name, "Video") == 0) return TUI_COLOR_VIDEO;
+        if (synapse_ascii_casecmp(entry->name, "Documents") == 0
+            || synapse_ascii_casecmp(entry->name, "Documenti") == 0) return TUI_COLOR_DOCUMENT;
+        if (synapse_ascii_casecmp(entry->name, "Downloads") == 0
+            || synapse_ascii_casecmp(entry->name, "Download") == 0) return TUI_COLOR_EXECUTABLE;
+        if (strcmp(entry->name, ".config") == 0) return TUI_COLOR_CONFIG;
+        if (strcmp(entry->name, ".git") == 0 || synapse_ascii_casecmp(entry->name, "src") == 0)
+            return TUI_COLOR_CODE;
+        return TUI_COLOR_FOLDER;
+    }
+    if (S_ISLNK(entry->info.st_mode)) return TUI_COLOR_LINK;
+    if (!S_ISREG(entry->info.st_mode)) return TUI_COLOR_MUTED;
+    if (entry->info.st_mode & 0111) return TUI_COLOR_EXECUTABLE;
+
+    const char *semantic = synapse_file_semantic_icon(entry->name, entry->info.st_mode);
+    if (strcmp(semantic, "image-x-generic") == 0) return TUI_COLOR_IMAGE;
+    if (strcmp(semantic, "package-x-generic") == 0) return TUI_COLOR_ARCHIVE;
+    if (strcmp(semantic, "audio-x-generic") == 0) return TUI_COLOR_AUDIO;
+    if (strcmp(semantic, "video-x-generic") == 0) return TUI_COLOR_VIDEO;
+
     static const char *const code[] = {"c", "h", "cpp", "cc", "hpp", "rs", "go", "py", "js", "mjs", "ts", "tsx", "jsx", "qml", "sh", "bash", "zsh", "html", "htm", "css"};
-    static const char *const config[] = {"json", "jsonc", "toml", "yaml", "yml", "ini", "conf"};
-    static const char *const documents[] = {"md", "markdown", "pdf", "epub", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx"};
-    if (extension_in(entry->name, code, sizeof(code) / sizeof(code[0]))) return 3;
-    if (extension_in(entry->name, config, sizeof(config) / sizeof(config[0]))) return 2;
-    if (extension_in(entry->name, documents, sizeof(documents) / sizeof(documents[0]))) return 5;
-    return 0;
+    static const char *const config[] = {"json", "jsonc", "toml", "yaml", "yml", "ini", "conf", "lock"};
+    static const char *const documents[] = {"txt", "md", "markdown", "epub", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx"};
+    static const char *const databases[] = {"db", "sqlite", "sqlite3", "sql"};
+    static const char *const fonts[] = {"ttf", "otf", "woff", "woff2"};
+    static const char *const pdf[] = {"pdf"};
+    if (extension_in(entry->name, code, sizeof(code) / sizeof(code[0]))
+        || synapse_ascii_casecmp(entry->name, "Makefile") == 0
+        || synapse_ascii_casecmp(entry->name, "Dockerfile") == 0) return TUI_COLOR_CODE;
+    if (extension_in(entry->name, config, sizeof(config) / sizeof(config[0]))) return TUI_COLOR_CONFIG;
+    if (extension_in(entry->name, pdf, sizeof(pdf) / sizeof(pdf[0]))) return TUI_COLOR_PDF;
+    if (extension_in(entry->name, databases, sizeof(databases) / sizeof(databases[0]))) return TUI_COLOR_DATABASE;
+    if (extension_in(entry->name, fonts, sizeof(fonts) / sizeof(fonts[0]))) return TUI_COLOR_FONT;
+    if (extension_in(entry->name, documents, sizeof(documents) / sizeof(documents[0]))) return TUI_COLOR_DOCUMENT;
+    return TUI_COLOR_MUTED;
 }
 
 static void draw_files(WINDOW *window, browser *state) {
@@ -555,7 +633,8 @@ static void draw_files(WINDOW *window, browser *state) {
     const char *base = strrchr(state->cwd, '/');
     snprintf(title, sizeof(title), "%.220s%s", base && base[1] ? base + 1 : state->cwd,
              state->filter[0] ? " · ricerca" : "");
-    panel_title(window, title, state->focus == TUI_FOCUS_FILES);
+    panel_title(window, state, title, state->focus == TUI_FOCUS_FILES,
+                TUI_COLOR_ACCENT);
     int visible = height - 2;
     if (visible <= 0) return;
     if (!state->directory.count) {
@@ -575,21 +654,46 @@ static void draw_files(WINDOW *window, browser *state) {
         char size_text[32];
         human_size(entry->info.st_size, size_text, sizeof(size_text));
         const char *icon = synapse_file_tui_icon(entry->name, entry->info.st_mode, state->icon_style);
-        const char *mark = path_index(state->marked, state->marked_count, entry->path) >= 0
+        int marked = path_index(state->marked, state->marked_count, entry->path) >= 0;
+        const char *mark = marked
             ? (state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "+" : "✓") : " ";
-        char line[SYNAPSE_PATH_MAX + 64];
-        snprintf(line, sizeof(line), "%s %s %s", mark, icon, entry->name);
-        truncate_text(line, width > 13 ? width - 13 : width - 2);
-        int pair = entry_color_pair(entry);
-        chtype selection_attributes = state->focus == TUI_FOCUS_FILES
-            ? (A_REVERSE | A_BOLD) : A_BOLD;
-        if (index == state->selected) wattron(window, selection_attributes);
-        else if (pair && has_colors()) wattron(window, COLOR_PAIR(pair));
-        mvwaddnstr(window, row + 1, 1, line, width - 2);
-        if (!S_ISDIR(entry->info.st_mode) && width > 14)
+        int selected = index == state->selected;
+        int show_size = !S_ISDIR(entry->info.st_mode) && width > 24;
+        int name_capacity = show_size ? width - 16 : width - 6;
+        if (name_capacity < 1) name_capacity = 1;
+        char name[SYNAPSE_PATH_MAX + 1];
+        snprintf(name, sizeof(name), "%s", entry->name);
+        truncate_text(name, name_capacity);
+
+        chtype mark_attributes = tui_attributes(state,
+            marked ? TUI_COLOR_MARKED : TUI_COLOR_MUTED, marked ? A_BOLD : A_NORMAL);
+        wattron(window, mark_attributes);
+        mvwaddstr(window, row + 1, 1, mark);
+        wattroff(window, mark_attributes);
+
+        tui_color_pair pair = entry_color_pair(entry);
+        chtype icon_attributes = tui_attributes(state, pair,
+            A_BOLD | (selected ? A_UNDERLINE : 0));
+        wattron(window, icon_attributes);
+        mvwaddstr(window, row + 1, 3, icon);
+        wattroff(window, icon_attributes);
+
+        chtype name_attributes = selected
+            ? (state->focus == TUI_FOCUS_FILES ? (A_REVERSE | A_BOLD) : A_BOLD)
+            : A_NORMAL;
+        wattron(window, name_attributes);
+        if (selected && state->focus == TUI_FOCUS_FILES)
+            mvwhline(window, row + 1, 5, ' ', name_capacity);
+        mvwaddnstr(window, row + 1, 5, name, name_capacity);
+        wattroff(window, name_attributes);
+
+        if (show_size) {
+            chtype size_attributes = selected && state->focus == TUI_FOCUS_FILES
+                ? (A_REVERSE | A_BOLD) : A_DIM;
+            wattron(window, size_attributes);
             mvwaddnstr(window, row + 1, width - 10, size_text, 9);
-        if (index == state->selected) wattroff(window, selection_attributes);
-        else if (pair && has_colors()) wattroff(window, COLOR_PAIR(pair));
+            wattroff(window, size_attributes);
+        }
     }
 }
 
@@ -611,7 +715,7 @@ static void permission_text(mode_t mode, char output[10]) {
 static void draw_preview(WINDOW *window, const browser *state) {
     int height, width;
     getmaxyx(window, height, width);
-    panel_title(window, "Anteprima", 0);
+    panel_title(window, state, "Anteprima", 0, TUI_COLOR_IMAGE);
     if (!state->directory.count || state->selected >= state->directory.count) {
         preview_line(window, 2, width, "", "Nessun elemento selezionato");
         return;
@@ -621,7 +725,15 @@ static void draw_preview(WINDOW *window, const browser *state) {
     human_size(entry->info.st_size, size_text, sizeof(size_text));
     preview_line(window, 1, width, "Nome: ", entry->name);
     preview_line(window, 2, width, "Tipo: ", file_kind(entry->info.st_mode));
-    preview_line(window, 3, width, "Icona: ", synapse_file_semantic_icon(entry->name, entry->info.st_mode));
+    mvwaddnstr(window, 3, 1, "Icona:", width - 2);
+    const char *preview_icon = synapse_file_tui_icon(entry->name, entry->info.st_mode,
+                                                      state->icon_style);
+    chtype preview_icon_attributes = tui_attributes(state, entry_color_pair(entry), A_BOLD);
+    wattron(window, preview_icon_attributes);
+    mvwaddstr(window, 3, 8, preview_icon);
+    wattroff(window, preview_icon_attributes);
+    mvwaddnstr(window, 3, 10, synapse_file_semantic_icon(entry->name, entry->info.st_mode),
+                width > 11 ? width - 11 : 0);
     preview_line(window, 4, width, "Dimensione: ", size_text);
     char permissions[10];
     permission_text(entry->info.st_mode, permissions);
@@ -686,8 +798,12 @@ static void draw_footer(const browser *state) {
     if (state->filtering) {
         printw(" Cerca: %s_", state->filter);
     } else {
-        printw(" [%s] %zu/%zu  selez:%zu  %s  [Tab] pannello  [?] aiuto  [Spazio] marca  [q] esci",
-               state->focus == TUI_FOCUS_PLACES ? "Luoghi" : "File",
+        addstr(" [");
+        chtype focus_attributes = tui_attributes(state, TUI_COLOR_ACCENT, A_BOLD);
+        attron(focus_attributes);
+        addstr(state->focus == TUI_FOCUS_PLACES ? "Luoghi" : "File");
+        attroff(focus_attributes);
+        printw("] %zu/%zu  selez:%zu  %s  [Tab] pannello  [?] aiuto  [Spazio] marca  [q] esci",
                state->directory.count ? state->selected + 1 : 0, state->directory.count,
                state->marked_count, state->message[0] ? state->message : state->cwd);
     }
@@ -1112,13 +1228,15 @@ static void show_help(const browser *state) {
         "", "NAVIGAZIONE", " j/k o frecce   selezione", " Invio / →        attiva luogo o apre", " h / Backspace    cartella superiore", " /                ricerca nei File", " .                file nascosti",
         "", "SELEZIONE E FILE", " Spazio           marca", " A                marca tutti", " c / F5           copia", " x / F6           sposta", " p                incolla",
         " r / F2           rinomina", " n / F7           nuova cartella", " N                nuovo file", " a                crea archivio", " e                estrai archivio", " d / F8           sposta nel cestino", " D / Shift+Del    elimina definitivamente", " u                ripristina dal cestino", " o / Invio        apri file",
-        "", "ICONE", "@ICON1@", "@ICON2@", "", " q / Esc          chiudi aiuto"
+        "", "ICONE E COLORI", "@ICON1@", "@ICON2@", " colori per tipo  cartelle, codice, immagini, media, archivi", " SYNAPSE_FILES_COLORS=never disabilita i colori", "", " q / Esc          chiudi aiuto"
     };
     int height = (int)(sizeof(lines) / sizeof(lines[0])) + 2;
     if (height > LINES - 2) height = LINES - 2;
     int width = COLS > 68 ? 66 : COLS - 2;
     WINDOW *window = newwin(height, width, (LINES - height) / 2, (COLS - width) / 2);
-    panel_title(window, state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "Aiuto - Synapse Files" : "Aiuto · Synapse Files", 1);
+    panel_title(window, state,
+                state->icon_style == SYNAPSE_FILE_ICONS_ASCII ? "Aiuto - Synapse Files" : "Aiuto · Synapse Files",
+                1, TUI_COLOR_ACCENT);
     const char *icon_line1 = state->icon_style == SYNAPSE_FILE_ICONS_NERD
         ? " 󰉋 cartella   testo  󰋩 immagine   archivio"
         : " ▸ cartella  ≡ testo  ▧ immagine  ▣ archivio";
@@ -1153,6 +1271,48 @@ static synapse_file_icon_style detect_icon_style(void) {
     return SYNAPSE_FILE_ICONS_UNICODE;
 }
 
+static tui_palette initialize_tui_palette(void) {
+    const char *setting = getenv("SYNAPSE_FILES_COLORS");
+    if ((setting && strcmp(setting, "never") == 0)
+        || ((!setting || !setting[0]) && getenv("NO_COLOR"))) return TUI_PALETTE_NONE;
+    if (!has_colors()) return TUI_PALETTE_NONE;
+
+    if (start_color() != OK) return TUI_PALETTE_NONE;
+    short background = use_default_colors() == OK ? -1 : COLOR_BLACK;
+    int force_ansi = setting && strcmp(setting, "ansi") == 0;
+    int use_256 = !force_ansi && COLORS >= 256;
+    tui_palette palette = use_256 ? TUI_PALETTE_256 : TUI_PALETTE_ANSI;
+    static const struct {
+        tui_color_pair pair;
+        short ansi;
+        short extended;
+    } definitions[] = {
+        {TUI_COLOR_FOLDER, COLOR_CYAN, 33},
+        {TUI_COLOR_LINK, COLOR_CYAN, 37},
+        {TUI_COLOR_EXECUTABLE, COLOR_GREEN, 70},
+        {TUI_COLOR_IMAGE, COLOR_MAGENTA, 127},
+        {TUI_COLOR_ARCHIVE, COLOR_YELLOW, 172},
+        {TUI_COLOR_VIDEO, COLOR_RED, 160},
+        {TUI_COLOR_CODE, COLOR_GREEN, 35},
+        {TUI_COLOR_CONFIG, COLOR_CYAN, 30},
+        {TUI_COLOR_DOCUMENT, COLOR_YELLOW, 136},
+        {TUI_COLOR_AUDIO, COLOR_MAGENTA, 99},
+        {TUI_COLOR_DATABASE, COLOR_CYAN, 33},
+        {TUI_COLOR_FONT, COLOR_MAGENTA, 162},
+        {TUI_COLOR_PDF, COLOR_RED, 160},
+        {TUI_COLOR_TRASH, COLOR_RED, 160},
+        {TUI_COLOR_ACCENT, COLOR_CYAN, 33},
+        {TUI_COLOR_MUTED, COLOR_WHITE, 244},
+        {TUI_COLOR_MARKED, COLOR_GREEN, 70}
+    };
+    for (size_t i = 0; i < sizeof(definitions) / sizeof(definitions[0]); i++) {
+        if ((int)definitions[i].pair >= COLOR_PAIRS) continue;
+        short foreground = use_256 ? definitions[i].extended : definitions[i].ansi;
+        (void)init_pair((short)definitions[i].pair, foreground, background);
+    }
+    return palette;
+}
+
 static int run_tui(const char *initial_path, int initial_hidden) {
     setlocale(LC_ALL, "");
     browser state = {0};
@@ -1176,16 +1336,7 @@ static int run_tui(const char *initial_path, int initial_hidden) {
     curs_set(0);
     mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
     set_escdelay(25);
-    if (has_colors()) {
-        start_color();
-        use_default_colors();
-        init_pair(1, COLOR_CYAN, -1);
-        init_pair(2, COLOR_MAGENTA, -1);
-        init_pair(3, COLOR_GREEN, -1);
-        init_pair(4, COLOR_BLUE, -1);
-        init_pair(5, COLOR_YELLOW, -1);
-        init_pair(6, COLOR_RED, -1);
-    }
+    state.palette = initialize_tui_palette();
 
     int running = 1;
     while (running) {

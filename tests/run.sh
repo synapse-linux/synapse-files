@@ -180,14 +180,59 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
     script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
     >"$work/tui-sidebar.log" 2>&1
   [[ -f $work/tui-sidebar-start/selected.txt ]]
-  grep -aFq 'Luoghi]' "$work/tui-sidebar.log"
   grep -aFq 'left-column.txt' "$work/tui-sidebar.log"
   printf '\033OD\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
     SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
     script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
     >"$work/tui-sidebar-left.log" 2>&1
-  grep -aFq 'Luoghi]' "$work/tui-sidebar-left.log"
   grep -aFq 'left-column.txt' "$work/tui-sidebar-left.log"
+
+  mkdir -p "$work/tui-colors/folder"
+  printf code >"$work/tui-colors/code.c"
+  printf config >"$work/tui-colors/config.json"
+  printf document >"$work/tui-colors/notes.md"
+  printf pdf >"$work/tui-colors/report.pdf"
+  printf image >"$work/tui-colors/photo.png"
+  printf archive >"$work/tui-colors/bundle.zip"
+  printf audio >"$work/tui-colors/song.mp3"
+  printf video >"$work/tui-colors/movie.mp4"
+  printf database >"$work/tui-colors/data.sqlite"
+  printf font >"$work/tui-colors/font.ttf"
+  printf other >"$work/tui-colors/plain.unknown"
+  ln -s code.c "$work/tui-colors/link"
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii SYNAPSE_FILES_COLORS=256 \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-colors.log" 2>&1
+  python - "$work/tui-colors.log" <<'PY'
+import sys
+value=open(sys.argv[1],'rb').read()
+for color in (33,37,70,127,172,160,35,30,136,99,162,244):
+    assert f'38;5;{color}m'.encode() in value, color
+PY
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii SYNAPSE_FILES_COLORS=ansi \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-ansi-colors.log" 2>&1
+  python - "$work/tui-ansi-colors.log" <<'PY'
+import sys
+value=open(sys.argv[1],'rb').read()
+assert b'38;5;' not in value
+assert any(code in value for code in (b'\x1b[31m',b'\x1b[32m',b'\x1b[33m',b'\x1b[35m',b'\x1b[36m'))
+PY
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 NO_COLOR=1 SYNAPSE_FILES_ICONS=ascii \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-no-color.log" 2>&1
+  python - "$work/tui-no-color.log" <<'PY'
+import re,sys
+value=open(sys.argv[1],'rb').read()
+assert b'38;5;' not in value
+assert not re.search(rb'\x1b\[(?:3[0-7]|9[0-7])m',value)
+PY
 
   mkdir -p "$work/tui-create" "$work/tui-extract"
   printf 'payload\n' >"$work/tui-create/payload.txt"

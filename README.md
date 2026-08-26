@@ -26,6 +26,15 @@ The TUI starts with the File pane focused. `Tab`/`Shift+Tab` switch between
 focus. On terminals narrower than 58 columns, the sidebar is hidden and `h` or
 Backspace remains the parent-directory shortcut.
 
+On 256-color terminals the TUI gives each icon a vivid semantic color while
+keeping filenames neutral and readable: folders, links, executables, code,
+configuration, documents, PDF, images, archives, audio, video, databases and
+fonts use distinct classes. Places and preview icons use the same palette.
+Eight-color terminals receive an ANSI fallback. `NO_COLOR` or
+`SYNAPSE_FILES_COLORS=never` disables color; `SYNAPSE_FILES_COLORS=ansi`
+forces the portable palette and `SYNAPSE_FILES_COLORS=256` requests the vivid
+palette when supported. These settings affect presentation only.
+
 The graphical Alpha 2 interface includes:
 
 - Places, back/forward/up navigation and bounded directory loading;
