@@ -81,6 +81,10 @@
   <message id="synapse.files.status.apply-failed"><source>synapse.files.status.apply-failed</source><translation>The operation was not applied.</translation></message>
   <message id="synapse.files.status.confirmation-mismatch"><source>synapse.files.status.confirmation-mismatch</source><translation>The confirmation does not match the plan.</translation></message>
   <message id="synapse.files.open.editor"><source>synapse.files.open.editor</source><translation>Opened in the text editor</translation></message>
+  <message id="synapse.files.open.document"><source>synapse.files.open.document</source><translation>Opened in Synapse Doc</translation></message>
+  <message id="synapse.files.open.document-unavailable"><source>synapse.files.open.document-unavailable</source><translation>Synapse Doc is unavailable.</translation></message>
+  <message id="synapse.files.open.chart"><source>synapse.files.open.chart</source><translation>Opened in Synapse Chart</translation></message>
+  <message id="synapse.files.open.chart-unavailable"><source>synapse.files.open.chart-unavailable</source><translation>Synapse Chart is unavailable.</translation></message>
   <message id="synapse.files.open.requested"><source>synapse.files.open.requested</source><translation>Opening with the associated application</translation></message>
   <message id="synapse.files.open.broken-link"><source>synapse.files.open.broken-link</source><translation>This symbolic link is broken.</translation></message>
   <message id="synapse.files.open.editor-unavailable"><source>synapse.files.open.editor-unavailable</source><translation>The text editor is unavailable.</translation></message>

@@ -81,6 +81,10 @@
   <message id="synapse.files.status.apply-failed"><source>synapse.files.status.apply-failed</source><translation>L'operazione non è stata applicata.</translation></message>
   <message id="synapse.files.status.confirmation-mismatch"><source>synapse.files.status.confirmation-mismatch</source><translation>La conferma non corrisponde al piano.</translation></message>
   <message id="synapse.files.open.editor"><source>synapse.files.open.editor</source><translation>Aperto nell'editor di testo</translation></message>
+  <message id="synapse.files.open.document"><source>synapse.files.open.document</source><translation>Aperto in Synapse Doc</translation></message>
+  <message id="synapse.files.open.document-unavailable"><source>synapse.files.open.document-unavailable</source><translation>Synapse Doc non è disponibile.</translation></message>
+  <message id="synapse.files.open.chart"><source>synapse.files.open.chart</source><translation>Aperto in Synapse Chart</translation></message>
+  <message id="synapse.files.open.chart-unavailable"><source>synapse.files.open.chart-unavailable</source><translation>Synapse Chart non è disponibile.</translation></message>
   <message id="synapse.files.open.requested"><source>synapse.files.open.requested</source><translation>Apertura con l'applicazione associata</translation></message>
   <message id="synapse.files.open.broken-link"><source>synapse.files.open.broken-link</source><translation>Il collegamento simbolico non è valido.</translation></message>
   <message id="synapse.files.open.editor-unavailable"><source>synapse.files.open.editor-unavailable</source><translation>L'editor di testo non è disponibile.</translation></message>

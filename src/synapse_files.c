@@ -889,6 +889,60 @@ static int regular_file_is_text(const char *path) {
     return text;
 }
 
+static const char *document_format_for_name(const char *name) {
+    const char *dot = strrchr(name, '.');
+    if (!dot) return NULL;
+    if (synapse_ascii_casecmp(dot, ".md") == 0
+        || synapse_ascii_casecmp(dot, ".markdown") == 0
+        || synapse_ascii_casecmp(dot, ".mdown") == 0) return "markdown";
+    if (synapse_ascii_casecmp(dot, ".adoc") == 0
+        || synapse_ascii_casecmp(dot, ".asciidoc") == 0) return "asciidoc";
+    if (synapse_ascii_casecmp(dot, ".rst") == 0
+        || synapse_ascii_casecmp(dot, ".rest") == 0) return "rst";
+    return NULL;
+}
+
+static int name_is_synchart(const char *name) {
+    const char *dot = strrchr(name, '.');
+    return dot && synapse_ascii_casecmp(dot, ".synchart") == 0;
+}
+
+static int resolve_path_executable(const char *name, char *resolved, size_t resolved_size) {
+    const char *path = getenv("PATH");
+    if (!path || strlen(path) > 16384) {
+        errno = ENOENT;
+        return -1;
+    }
+    const char *cursor = path;
+    while (1) {
+        const char *separator = strchr(cursor, ':');
+        size_t directory_size = separator ? (size_t)(separator - cursor) : strlen(cursor);
+        if (directory_size > 0 && cursor[0] == '/' && directory_size < SYNAPSE_PATH_MAX / 2) {
+            char candidate[SYNAPSE_PATH_MAX];
+            int written = snprintf(candidate, sizeof(candidate), "%.*s/%s",
+                                   (int)directory_size, cursor, name);
+            if (written > 0 && (size_t)written < sizeof(candidate)) {
+                char canonical[SYNAPSE_PATH_MAX];
+                struct stat status;
+                if (realpath(candidate, canonical) && lstat(canonical, &status) == 0
+                    && S_ISREG(status.st_mode) && access(canonical, X_OK) == 0) {
+                    size_t length = strlen(canonical);
+                    if (length >= resolved_size) {
+                        errno = ENAMETOOLONG;
+                        return -1;
+                    }
+                    memcpy(resolved, canonical, length + 1);
+                    return 0;
+                }
+            }
+        }
+        if (!separator) break;
+        cursor = separator + 1;
+    }
+    errno = ENOENT;
+    return -1;
+}
+
 static int open_external(file_entry *entry, char *message, size_t message_size,
                          const char **message_id) {
     struct stat target = entry->info;
@@ -896,6 +950,44 @@ static int open_external(file_entry *entry, char *message, size_t message_size,
         snprintf(message, message_size, "Collegamento non valido");
         if (message_id) *message_id = "synapse.files.open.broken-link";
         return -1;
+    }
+    if (S_ISREG(target.st_mode)) {
+        const char *document_format = document_format_for_name(entry->name);
+        if (document_format) {
+            char provider[SYNAPSE_PATH_MAX];
+            if (resolve_path_executable("synapse-doc", provider, sizeof(provider)) != 0) {
+                snprintf(message, message_size, "Lettore documenti non disponibile");
+                if (message_id) *message_id = "synapse.files.open.document-unavailable";
+                return -1;
+            }
+            char *arguments[] = {"foot", "--title=Synapse Doc", provider, "tui",
+                                 entry->path, "--input", (char *)document_format, NULL};
+            if (spawn_detached(arguments) == 0) {
+                snprintf(message, message_size, "Aperto in Synapse Doc");
+                if (message_id) *message_id = "synapse.files.open.document";
+                return 0;
+            }
+            snprintf(message, message_size, "Lettore documenti non disponibile");
+            if (message_id) *message_id = "synapse.files.open.document-unavailable";
+            return -1;
+        }
+        if (name_is_synchart(entry->name)) {
+            char provider[SYNAPSE_PATH_MAX];
+            if (resolve_path_executable("synapse-chart", provider, sizeof(provider)) != 0) {
+                snprintf(message, message_size, "Visualizzatore grafici non disponibile");
+                if (message_id) *message_id = "synapse.files.open.chart-unavailable";
+                return -1;
+            }
+            char *arguments[] = {provider, "view", entry->path, NULL};
+            if (spawn_detached(arguments) == 0) {
+                snprintf(message, message_size, "Aperto in Synapse Chart");
+                if (message_id) *message_id = "synapse.files.open.chart";
+                return 0;
+            }
+            snprintf(message, message_size, "Visualizzatore grafici non disponibile");
+            if (message_id) *message_id = "synapse.files.open.chart-unavailable";
+            return -1;
+        }
     }
     const char *semantic = synapse_file_semantic_icon(entry->name, target.st_mode);
     int visual_media = strcmp(semantic, "image-x-generic") == 0

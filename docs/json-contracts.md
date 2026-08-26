@@ -67,7 +67,12 @@ opener finishes.
 }
 ```
 
-`messageId` is presentation data, not an action or command.
+`messageId` is presentation data, not an action or command. Owned viewer
+families use stable outcomes `synapse.files.open.document`,
+`synapse.files.open.document-unavailable`, `synapse.files.open.chart` and
+`synapse.files.open.chart-unavailable`. Markdown, AsciiDoc and
+reStructuredText route to Synapse Doc; `.synchart` routes to Synapse Chart.
+Provider paths are resolved by the C authority and never enter QML.
 
 ## Mutation contracts
 

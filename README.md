@@ -42,7 +42,9 @@ The graphical Alpha 2 interface includes:
 - multi-selection, copy/cut/paste, create, rename and Trash workflows;
 - guarded plan review with exact destructive confirmation;
 - text and local image previews plus semantic theme icons;
-- direct safe opening through the C backend;
+- direct safe opening through the C backend, including owned routing of
+  Markdown/AsciiDoc/reStructuredText to Synapse Doc and `.synchart` bundles to
+  Synapse Chart when those providers are installed;
 - complete Italian and English catalogs with live language switching;
 - keyboard shortcuts and an offscreen/software-rendering test path.
 

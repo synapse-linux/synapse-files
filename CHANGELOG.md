@@ -7,6 +7,8 @@
 - Add guarded graphical create, rename, copy, move and Trash plan/apply flows.
 - Add grid/list navigation, Places, bounded search, text and image previews,
   semantic theme icons and safe opening.
+- Route Markdown, AsciiDoc and reStructuredText to Synapse Doc and `.synchart`
+  bundles to Synapse Chart through fixed direct-argv viewer families.
 - Add locale-neutral `places`, bounded `list` and structured `open` contracts.
 - Add complete Italian and English ID-based catalogs with live switching.
 - Add exact schema validation, bounded direct-argv subprocesses, hostile-schema
