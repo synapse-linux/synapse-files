@@ -54,6 +54,9 @@ CORE_CFLAGS := -I$(CORE_ROOT)$(PREFIX)/include
 CORE_LIBS := -L$(CORE_ROOT)$(LIBDIR) -lsynapse-core
 TEST_ENV := LD_LIBRARY_PATH=$(CORE_ROOT)$(LIBDIR)
 endif
+CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE_ROOT))=core \
+	-fdebug-prefix-map=$(abspath $(CORE_ROOT))=core \
+	-fmacro-prefix-map=$(abspath $(CORE_ROOT))=core,)
 
 SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h
@@ -88,7 +91,7 @@ $(BUILD_DIR):
 
 $(BINARY): $(SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CFLAGS) $(REPRO_FLAGS) \
-		$(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" $(SOURCES) \
+		$(CORE_REPRO_FLAGS) $(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" $(SOURCES) \
 		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
 
 $(BUILD_DIR)/moc_backend.cpp: gui/backend.h | $(BUILD_DIR)
