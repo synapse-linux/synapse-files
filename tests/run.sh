@@ -48,6 +48,34 @@ assert preview['schema']=='synapse.files.preview/v1'
 assert preview['binary'] is False and preview['preview']=='hello\nworld\n'
 assert all(item['icon'] for item in listing['items'])
 PY
+
+mkdir -p "$work/occupation/big/sub" "$work/occupation/small"
+dd if=/dev/zero of="$work/occupation/big/sub/data.bin" bs=4096 count=1 status=none
+ln "$work/occupation/big/sub/data.bin" "$work/occupation/small/hardlink.bin"
+printf 'outside-data' >"$work/outside.bin"
+ln -s "$work/outside.bin" "$work/occupation/outside-link"
+printf 'hidden' >"$work/occupation/.hidden"
+LC_ALL=C.UTF-8 "$binary" occupation "$work/occupation" --format json >"$work/occupation-c.json"
+LC_ALL=it_IT.UTF-8 "$binary" occupation "$work/occupation" --format json >"$work/occupation-it.json"
+cmp "$work/occupation-c.json" "$work/occupation-it.json"
+LC_ALL=C.UTF-8 "$binary" occupation "$work/occupation" --format text >"$work/occupation-c.txt"
+LC_ALL=it_IT.UTF-8 "$binary" occupation "$work/occupation" --format text >"$work/occupation-it.txt"
+cmp "$work/occupation-c.txt" "$work/occupation-it.txt"
+"$binary" occupation "$work/occupation" --entry-limit 2 --format json >"$work/occupation-limited.json"
+"$binary" occupation "$work/occupation" --hidden --format json >"$work/occupation-hidden.json"
+python - "$work/occupation-c.json" "$work/occupation-limited.json" "$work/occupation-hidden.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1]));limited=json.load(open(sys.argv[2]));hidden=json.load(open(sys.argv[3]))
+assert value['schema']=='synapse.files.occupation/v1'
+assert value['logicalBytes']==4096, value
+assert value['fileCount']==2 and value['directoryCount']==3 and value['otherCount']==1
+assert value['entryLimitHit'] is False and value['deadlineHit'] is False
+assert [x['allocatedBytes'] for x in value['items']]==sorted((x['allocatedBytes'] for x in value['items']),reverse=True)
+assert all(set(x)=={'name','path','kind','logicalBytes','logicalSize','allocatedBytes','allocatedSize','fileCount','directoryCount','otherCount','unreadableCount','navigable','complete'} for x in value['items'])
+assert next(x for x in value['items'] if x['name']=='outside-link')['logicalBytes']==0
+assert limited['entryLimitHit'] is True and limited['scannedEntries']<=2
+assert hidden['logicalBytes']==4102 and any(x['name']=='.hidden' for x in hidden['items'])
+PY
 if "$binary" open "$work/files/broken-link" --format json >"$work/open-broken.json" 2>/dev/null; then
   echo 'broken link was reported as opened' >&2
   exit 1
@@ -527,7 +555,10 @@ if [[ -n $gui ]]; then
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
   grep -Fq 'Usage:' "$work/gui-help-c.txt"
-  ! grep -Fq 'Utilizzo:' "$work/gui-help-it.txt"
+  if grep -Fq 'Utilizzo:' "$work/gui-help-it.txt"; then
+    echo 'GUI help changed with the process locale' >&2
+    exit 1
+  fi
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   cp "$work/value.zip" "$hostile/archive.zip"
@@ -678,7 +709,7 @@ assert f'{width}x{height}'==expected,(width,height,expected)
 PY
     done
   done
-  for view_mode in grid list details columns tree miller; do
+  for view_mode in grid list details columns tree miller occupation; do
     mkdir -p "$work/config-view-$view_mode"
     (cd "$work" && XDG_CONFIG_HOME="$work/config-view-$view_mode" \
       QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -857,12 +888,12 @@ dynamic={
   *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
   *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash','restore','delete','archive','extract')),
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
-  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated','search-invalid','search-failed','search-results','search-truncated','archive-invalid','archive-list-failed')),
+  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated','search-invalid','search-failed','search-results','search-truncated','archive-invalid','archive-list-failed','occupation-failed','occupation-partial','occupation-complete')),
   *(f'synapse.files.batch-rename.rule.{x}' for x in ('prefix','suffix','replace')),
   *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','undo','redo','grid','list','hidden-toggle','open','copy','cut','paste','trash','delete','archive-list','clear-selection')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
   *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
-  *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller')),
+  *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller','occupation')),
   *(f'synapse.files.recursive-search.provider.{x}' for x in ('streaming','index')),
 }
 required=static|dynamic
@@ -916,13 +947,16 @@ for source in (legacy,workspace):
     assert 'function openReviewMoreMenu()' in source
 assert 'readonly property bool verticalSplit:' in workspace
 assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
-assert 'model: ["grid", "list", "details", "columns", "tree", "miller"]' in workspace
+assert 'model: ["grid", "list", "details", "columns", "tree", "miller", "occupation"]' in workspace
 assert 'pane.millerColumns' in workspace
 assert 'pane.selectMillerItem(' in workspace
 assert 'pane.openMillerItem(' in workspace
 assert 'pane.treeRows' in workspace
 assert 'pane.toggleTreeItem(' in workspace
 assert 'pane.activateTreeItem(' in workspace
+assert 'pane.occupationRows' in workspace
+assert 'pane.selectOccupationItem(' in workspace
+assert 'pane.activateOccupationItem(' in workspace
 assert 'source: window.iconSource("action-forward", 30)' not in workspace
 assert workspace.count('target: null') == 2
 assert 'enabled: pane && pane.viewMode === "grid"' in workspace

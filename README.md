@@ -16,6 +16,7 @@ CORE_ROOT=/path/to/staged/libsynapse-core make clean all test
 
 build/synapse-files --version
 build/synapse-files tui "$HOME"
+build/synapse-files occupation "$HOME" --format json
 build/synapse-files-gui --start "$HOME"
 
 # Development preview against an explicit trusted theme provider.
@@ -168,8 +169,12 @@ horizontally reachable typed table that includes type, logical and allocated
 size, modification time, permissions, numeric owner, hard-link count and inode.
 Internal drag no longer moves a delegate; drag sources and pane drop targets are
 restricted to Grid and List so Details, Columns, Tree and Miller retain their own
-selection/navigation behavior. Folder Occupation is being added as a separate
-bounded first-party view before the next physical candidate.
+selection/navigation behavior. Folder Occupation is a seventh, separate typed
+view: a bounded C scanner compares logical and allocated bytes per direct child,
+accounts hard links once, exposes descendant counts and explicit partial status,
+and never follows symlinks or crosses the root device. QML receives only per-mille
+shares and display roles for its proportional band and bars; selection reconciles
+into the ordinary Inspector without exposing paths.
 
 ## Architecture
 

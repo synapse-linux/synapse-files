@@ -291,6 +291,57 @@ private:
     QVector<Record> records_;
 };
 
+class OccupationModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        KindRole,
+        IconNameRole,
+        LogicalSizeRole,
+        AllocatedSizeRole,
+        LogicalBytesRole,
+        AllocatedBytesRole,
+        FileCountRole,
+        DirectoryCountRole,
+        OtherCountRole,
+        UnreadableCountRole,
+        SharePermilleRole,
+        NavigableRole,
+        CompleteRole
+    };
+
+    struct Record {
+        QString name;
+        QString path;
+        QString kind;
+        QString iconName;
+        QString logicalSize;
+        QString allocatedSize;
+        qint64 logicalBytes = 0;
+        qint64 allocatedBytes = 0;
+        int fileCount = 0;
+        int directoryCount = 0;
+        int otherCount = 0;
+        int unreadableCount = 0;
+        int sharePermille = 0;
+        bool navigable = false;
+        bool complete = false;
+    };
+
+    explicit OccupationModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    void clear();
+    const Record *recordAt(int row) const;
+
+private:
+    QVector<Record> records_;
+};
+
 class ArchiveEntryModel final : public QAbstractListModel {
     Q_OBJECT
 
@@ -356,6 +407,14 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QAbstractItemModel *treeRows READ treeRows CONSTANT)
     Q_PROPERTY(int treeCurrentRow READ treeCurrentRow NOTIFY treeProjectionChanged)
     Q_PROPERTY(QAbstractItemModel *recursiveResults READ recursiveResults CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *occupationRows READ occupationRows CONSTANT)
+    Q_PROPERTY(bool occupationBusy READ occupationBusy NOTIFY occupationChanged)
+    Q_PROPERTY(QString occupationAllocatedSize READ occupationAllocatedSize NOTIFY occupationChanged)
+    Q_PROPERTY(QString occupationLogicalSize READ occupationLogicalSize NOTIFY occupationChanged)
+    Q_PROPERTY(int occupationScannedEntries READ occupationScannedEntries NOTIFY occupationChanged)
+    Q_PROPERTY(int occupationFileCount READ occupationFileCount NOTIFY occupationChanged)
+    Q_PROPERTY(int occupationDirectoryCount READ occupationDirectoryCount NOTIFY occupationChanged)
+    Q_PROPERTY(bool occupationPartial READ occupationPartial NOTIFY occupationChanged)
     Q_PROPERTY(QAbstractItemModel *archiveEntries READ archiveEntries CONSTANT)
     Q_PROPERTY(bool archiveVisible READ archiveVisible NOTIFY archiveChanged)
     Q_PROPERTY(QString archiveName READ archiveName NOTIFY archiveChanged)
@@ -420,6 +479,14 @@ public:
     QAbstractItemModel *treeRows();
     int treeCurrentRow() const;
     QAbstractItemModel *recursiveResults();
+    QAbstractItemModel *occupationRows();
+    bool occupationBusy() const;
+    QString occupationAllocatedSize() const;
+    QString occupationLogicalSize() const;
+    int occupationScannedEntries() const;
+    int occupationFileCount() const;
+    int occupationDirectoryCount() const;
+    bool occupationPartial() const;
     QAbstractItemModel *archiveEntries();
     bool archiveVisible() const;
     QString archiveName() const;
@@ -499,6 +566,9 @@ public:
     Q_INVOKABLE void openMillerItem(int column, int row);
     Q_INVOKABLE void toggleTreeItem(int row);
     Q_INVOKABLE void activateTreeItem(int row);
+    Q_INVOKABLE void refreshOccupation();
+    Q_INVOKABLE void selectOccupationItem(int row);
+    Q_INVOKABLE void activateOccupationItem(int row);
     Q_INVOKABLE void requestRecursiveSearch(const QString &query, const QString &type,
                                             const QString &extension);
     Q_INVOKABLE void cancelRecursiveSearch();
@@ -550,6 +620,7 @@ signals:
     void journalChanged();
     void recursiveSearchChanged();
     void treeProjectionChanged();
+    void occupationChanged();
     void initialLoadFinished(bool success);
 
 private:
@@ -613,6 +684,8 @@ private:
     void rebuildMillerColumns();
     void loadMillerColumn(int column, const QString &path, quint64 revision);
     void rebuildTreeProjection();
+    void runOccupation();
+    void cancelOccupation();
     void setStatus(const QString &messageId, const QString &argument = QString());
     void setBusyDelta(int delta);
     void setMutationBusy(bool busy);
@@ -631,6 +704,11 @@ private:
     bool parseRecursiveSearch(const QJsonObject &object, const QString &query,
                               QVector<SearchResultModel::Record> *records,
                               QString *provider, bool *truncated) const;
+    bool parseOccupation(const QJsonObject &object, const QString &expectedRoot,
+                         QVector<OccupationModel::Record> *records,
+                         QString *allocatedSize, QString *logicalSize,
+                         int *scannedEntries, int *fileCount, int *directoryCount,
+                         bool *partial) const;
     QVector<ItemModel::Record> selectedRecords() const;
     bool validateLeafName(const QString &name) const;
     bool rejectReadOnlyMutation();
@@ -666,6 +744,7 @@ private:
     MillerColumnModel millerColumns_;
     TreeRowModel treeRows_;
     SearchResultModel recursiveResults_;
+    OccupationModel occupationRows_;
     ArchiveEntryModel archiveEntries_;
     BatchRenameModel batchRenameRows_;
     LocationCompletionModel locationCompletions_;
@@ -695,6 +774,15 @@ private:
     QString recursiveSearchQuery_;
     QString recursiveSearchProvider_;
     bool recursiveSearchTruncated_ = false;
+    quint64 occupationRevision_ = 0;
+    QObject *occupationCommand_ = nullptr;
+    bool occupationBusy_ = false;
+    QString occupationAllocatedSize_;
+    QString occupationLogicalSize_;
+    int occupationScannedEntries_ = 0;
+    int occupationFileCount_ = 0;
+    int occupationDirectoryCount_ = 0;
+    bool occupationPartial_ = false;
     quint64 completionRevision_ = 0;
     bool completionInFlight_ = false;
     bool completionPending_ = false;

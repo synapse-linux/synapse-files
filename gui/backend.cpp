@@ -116,7 +116,8 @@ bool validIconName(const QString &icon) {
 bool validViewMode(const QString &mode) {
     static const QSet<QString> modes = {
         QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
-        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller"),
+        QStringLiteral("occupation")};
     return modes.contains(mode);
 }
 
@@ -201,6 +202,8 @@ public:
         timer_.start(timeoutMs);
         process_.start();
     }
+
+    void cancel() { fail(QStringLiteral("cancelled")); }
 
     ~JsonCommand() override {
         finished_ = true;
@@ -492,6 +495,61 @@ int TreeRowModel::currentRow() const {
         if (records_.at(row).current) return row;
     }
     return -1;
+}
+
+OccupationModel::OccupationModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int OccupationModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant OccupationModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case NameRole: return record->name;
+    case KindRole: return record->kind;
+    case IconNameRole: return record->iconName;
+    case LogicalSizeRole: return record->logicalSize;
+    case AllocatedSizeRole: return record->allocatedSize;
+    case LogicalBytesRole: return record->logicalBytes;
+    case AllocatedBytesRole: return record->allocatedBytes;
+    case FileCountRole: return record->fileCount;
+    case DirectoryCountRole: return record->directoryCount;
+    case OtherCountRole: return record->otherCount;
+    case UnreadableCountRole: return record->unreadableCount;
+    case SharePermilleRole: return record->sharePermille;
+    case NavigableRole: return record->navigable;
+    case CompleteRole: return record->complete;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> OccupationModel::roleNames() const {
+    return {{NameRole, "name"}, {KindRole, "kind"}, {IconNameRole, "iconName"},
+            {LogicalSizeRole, "logicalSize"}, {AllocatedSizeRole, "allocatedSize"},
+            {LogicalBytesRole, "logicalBytes"}, {AllocatedBytesRole, "allocatedBytes"},
+            {FileCountRole, "fileCount"}, {DirectoryCountRole, "directoryCount"},
+            {OtherCountRole, "otherCount"}, {UnreadableCountRole, "unreadableCount"},
+            {SharePermilleRole, "sharePermille"}, {NavigableRole, "navigable"},
+            {CompleteRole, "complete"}};
+}
+
+void OccupationModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+void OccupationModel::clear() {
+    if (records_.isEmpty()) return;
+    beginResetModel();
+    records_.clear();
+    endResetModel();
+}
+
+const OccupationModel::Record *OccupationModel::recordAt(int row) const {
+    return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
 }
 
 ArchiveEntryModel::ArchiveEntryModel(QObject *parent) : QAbstractListModel(parent) {}
@@ -804,7 +862,7 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
     : QObject(parent), backendPath_(std::move(backendPath)),
       indexProviderPath_(std::move(indexProviderPath)), initialPath_(std::move(initialPath)),
       items_(this), places_(this), millerColumns_(this), treeRows_(this),
-      recursiveResults_(this), archiveEntries_(this), batchRenameRows_(this),
+      recursiveResults_(this), occupationRows_(this), archiveEntries_(this), batchRenameRows_(this),
       locationCompletions_(this), commands_(this),
       showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
@@ -843,6 +901,14 @@ QAbstractItemModel *FilesBackend::millerColumns() { return &millerColumns_; }
 QAbstractItemModel *FilesBackend::treeRows() { return &treeRows_; }
 int FilesBackend::treeCurrentRow() const { return treeRows_.currentRow(); }
 QAbstractItemModel *FilesBackend::recursiveResults() { return &recursiveResults_; }
+QAbstractItemModel *FilesBackend::occupationRows() { return &occupationRows_; }
+bool FilesBackend::occupationBusy() const { return occupationBusy_; }
+QString FilesBackend::occupationAllocatedSize() const { return occupationAllocatedSize_; }
+QString FilesBackend::occupationLogicalSize() const { return occupationLogicalSize_; }
+int FilesBackend::occupationScannedEntries() const { return occupationScannedEntries_; }
+int FilesBackend::occupationFileCount() const { return occupationFileCount_; }
+int FilesBackend::occupationDirectoryCount() const { return occupationDirectoryCount_; }
+bool FilesBackend::occupationPartial() const { return occupationPartial_; }
 QAbstractItemModel *FilesBackend::archiveEntries() { return &archiveEntries_; }
 bool FilesBackend::archiveVisible() const { return !archiveName_.isEmpty(); }
 QString FilesBackend::archiveName() const { return archiveName_; }
@@ -1077,6 +1143,7 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         emit navigationChanged();
         if (viewMode_ == QStringLiteral("tree") || viewMode_ == QStringLiteral("miller"))
             rebuildMillerColumns();
+        if (viewMode_ == QStringLiteral("occupation")) runOccupation();
         if (!initialFinished_) {
             initialFinished_ = true;
             emit initialLoadFinished(true);
@@ -1248,10 +1315,12 @@ void FilesBackend::setSearchQuery(const QString &query) {
 
 void FilesBackend::setViewMode(const QString &mode) {
     if (!validViewMode(mode) || viewMode_ == mode) return;
+    if (viewMode_ == QStringLiteral("occupation")) cancelOccupation();
     viewMode_ = mode;
     emit viewModeChanged();
     if (mode == QStringLiteral("tree") || mode == QStringLiteral("miller"))
         rebuildMillerColumns();
+    if (mode == QStringLiteral("occupation")) runOccupation();
 }
 
 void FilesBackend::rebuildMillerColumns() {
@@ -1419,6 +1488,96 @@ void FilesBackend::activateTreeItem(int row) {
         loadDirectory(path, HistoryMode::Push);
     else
         rebuildTreeProjection();
+}
+
+void FilesBackend::cancelOccupation() {
+    ++occupationRevision_;
+    QObject *command = occupationCommand_;
+    occupationCommand_ = nullptr;
+    if (command) static_cast<JsonCommand *>(command)->cancel();
+    if (occupationBusy_) {
+        occupationBusy_ = false;
+        emit occupationChanged();
+    }
+}
+
+void FilesBackend::runOccupation() {
+    cancelOccupation();
+    if (currentPath_.isEmpty() || viewMode_ != QStringLiteral("occupation")) return;
+    const quint64 revision = ++occupationRevision_;
+    const QString root = currentPath_;
+    QStringList arguments = {
+        QStringLiteral("occupation"), root,
+        QStringLiteral("--limit"), QStringLiteral("256"),
+        QStringLiteral("--entry-limit"), QStringLiteral("65536"),
+        QStringLiteral("--depth-limit"), QStringLiteral("64"),
+        QStringLiteral("--deadline-ms"), QStringLiteral("2500"),
+        QStringLiteral("--format"), QStringLiteral("json")};
+    if (showHidden_) arguments.append(QStringLiteral("--hidden"));
+    occupationBusy_ = true;
+    emit occupationChanged();
+    setBusyDelta(1);
+    occupationCommand_ = new JsonCommand(backendPath_, arguments, 8 * 1024 * 1024, 4000,
+        [this, revision, root](int exitCode, const QJsonObject &object,
+                               const QString &reason) {
+            setBusyDelta(-1);
+            if (revision != occupationRevision_) return;
+            occupationCommand_ = nullptr;
+            occupationBusy_ = false;
+            QVector<OccupationModel::Record> records;
+            QString allocatedSize;
+            QString logicalSize;
+            int scannedEntries = 0;
+            int fileCount = 0;
+            int directoryCount = 0;
+            bool partial = false;
+            if (!reason.isEmpty() || exitCode != 0
+                || !parseOccupation(object, root, &records, &allocatedSize,
+                                    &logicalSize, &scannedEntries, &fileCount,
+                                    &directoryCount, &partial)) {
+                occupationRows_.clear();
+                occupationAllocatedSize_.clear();
+                occupationLogicalSize_.clear();
+                occupationScannedEntries_ = 0;
+                occupationFileCount_ = 0;
+                occupationDirectoryCount_ = 0;
+                occupationPartial_ = true;
+                setStatus(QStringLiteral("synapse.files.status.occupation-failed"));
+            } else {
+                occupationRows_.replace(std::move(records));
+                occupationAllocatedSize_ = allocatedSize;
+                occupationLogicalSize_ = logicalSize;
+                occupationScannedEntries_ = scannedEntries;
+                occupationFileCount_ = fileCount;
+                occupationDirectoryCount_ = directoryCount;
+                occupationPartial_ = partial;
+                setStatus(partial ? QStringLiteral("synapse.files.status.occupation-partial")
+                                  : QStringLiteral("synapse.files.status.occupation-complete"),
+                          allocatedSize);
+            }
+            emit occupationChanged();
+        }, this);
+}
+
+void FilesBackend::refreshOccupation() {
+    if (viewMode_ == QStringLiteral("occupation")) runOccupation();
+}
+
+void FilesBackend::selectOccupationItem(int row) {
+    const OccupationModel::Record *record = occupationRows_.recordAt(row);
+    if (record) (void)items_.selectPath(record->path);
+}
+
+void FilesBackend::activateOccupationItem(int row) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const OccupationModel::Record *record = occupationRows_.recordAt(row);
+    if (!record) return;
+    const QString path = record->path;
+    if (record->navigable) {
+        loadDirectory(path, HistoryMode::Push);
+    } else if (items_.selectPath(path)) {
+        openSelected();
+    }
 }
 
 void FilesBackend::activateMillerColumn(int column) {
@@ -2641,6 +2800,129 @@ bool FilesBackend::parseRecursiveSearch(const QJsonObject &object, const QString
     *records = std::move(parsed);
     *provider = parsedProvider;
     *truncated = entryHit.toBool() || resultHit.toBool() || deadlineHit.toBool();
+    return true;
+}
+
+bool FilesBackend::parseOccupation(const QJsonObject &object, const QString &expectedRoot,
+                                   QVector<OccupationModel::Record> *records,
+                                   QString *allocatedSize, QString *logicalSize,
+                                   int *scannedEntries, int *fileCount,
+                                   int *directoryCount, bool *partial) const {
+    QString schema;
+    QString root;
+    QString parsedAllocatedSize;
+    QString parsedLogicalSize;
+    qint64 returned = 0, scanned = 0, logical = 0, allocated = 0;
+    qint64 files = 0, directories = 0, other = 0, unreadable = 0, skippedMounts = 0;
+    if (!boundedString(object, QStringLiteral("schema"), 96, &schema)
+        || schema != QStringLiteral("synapse.files.occupation/v1")
+        || !boundedString(object, QStringLiteral("root"), kMaximumPathBytes - 1, &root)
+        || !validNormalizedAbsolutePath(root) || root != expectedRoot
+        || !exactJsonInteger(object.value(QStringLiteral("returnedCount")), 0, 512, &returned)
+        || !exactJsonInteger(object.value(QStringLiteral("scannedEntries")), 0, 1000000, &scanned)
+        || !exactJsonInteger(object.value(QStringLiteral("logicalBytes")), 0,
+                             INT64_C(9007199254740991), &logical)
+        || !boundedString(object, QStringLiteral("logicalSize"), 64, &parsedLogicalSize)
+        || !exactJsonInteger(object.value(QStringLiteral("allocatedBytes")), 0,
+                             INT64_C(9007199254740991), &allocated)
+        || !boundedString(object, QStringLiteral("allocatedSize"), 64, &parsedAllocatedSize)
+        || !exactJsonInteger(object.value(QStringLiteral("fileCount")), 0, 1000000, &files)
+        || !exactJsonInteger(object.value(QStringLiteral("directoryCount")), 0, 1000000,
+                             &directories)
+        || !exactJsonInteger(object.value(QStringLiteral("otherCount")), 0, 1000000, &other)
+        || !exactJsonInteger(object.value(QStringLiteral("unreadableCount")), 0, 1000000,
+                             &unreadable)
+        || !exactJsonInteger(object.value(QStringLiteral("skippedMounts")), 0, 1000000,
+                             &skippedMounts)
+        || files + directories + other != scanned
+        || !object.value(QStringLiteral("entryLimitHit")).isBool()
+        || !object.value(QStringLiteral("resultLimitHit")).isBool()
+        || !object.value(QStringLiteral("depthLimitHit")).isBool()
+        || !object.value(QStringLiteral("deadlineHit")).isBool()
+        || !object.value(QStringLiteral("overflowHit")).isBool()
+        || !object.value(QStringLiteral("items")).isArray()) return false;
+    const QJsonArray values = object.value(QStringLiteral("items")).toArray();
+    if (values.size() != returned) return false;
+
+    QVector<OccupationModel::Record> parsed;
+    parsed.reserve(values.size());
+    QSet<QString> names;
+    static const QSet<QString> kinds = {QStringLiteral("directory"), QStringLiteral("file"),
+        QStringLiteral("symlink"), QStringLiteral("other")};
+    qint64 summedLogical = 0, summedAllocated = 0;
+    qint64 summedFiles = 0, summedDirectories = 0, summedOther = 0, summedUnreadable = 0;
+    qint64 previousAllocated = INT64_MAX;
+    bool incompleteItem = false;
+    for (const QJsonValue &value : values) {
+        if (!value.isObject()) return false;
+        const QJsonObject item = value.toObject();
+        OccupationModel::Record record;
+        qint64 itemFiles = 0, itemDirectories = 0, itemOther = 0, itemUnreadable = 0;
+        if (!boundedString(item, QStringLiteral("name"), kMaximumNameBytes, &record.name)
+            || !validLeafContract(record.name) || names.contains(record.name)
+            || !boundedString(item, QStringLiteral("path"), kMaximumPathBytes - 1, &record.path)
+            || !validNormalizedAbsolutePath(record.path)
+            || record.path != (root == QStringLiteral("/")
+                ? root + record.name : root + QLatin1Char('/') + record.name)
+            || !boundedString(item, QStringLiteral("kind"), 24, &record.kind)
+            || !kinds.contains(record.kind)
+            || !boundedString(item, QStringLiteral("logicalSize"), 64, &record.logicalSize)
+            || !boundedString(item, QStringLiteral("allocatedSize"), 64, &record.allocatedSize)
+            || !exactJsonInteger(item.value(QStringLiteral("logicalBytes")), 0,
+                                 INT64_C(9007199254740991), &record.logicalBytes)
+            || !exactJsonInteger(item.value(QStringLiteral("allocatedBytes")), 0,
+                                 INT64_C(9007199254740991), &record.allocatedBytes)
+            || !exactJsonInteger(item.value(QStringLiteral("fileCount")), 0, 1000000,
+                                 &itemFiles)
+            || !exactJsonInteger(item.value(QStringLiteral("directoryCount")), 0, 1000000,
+                                 &itemDirectories)
+            || !exactJsonInteger(item.value(QStringLiteral("otherCount")), 0, 1000000,
+                                 &itemOther)
+            || !exactJsonInteger(item.value(QStringLiteral("unreadableCount")), 0, 1000000,
+                                 &itemUnreadable)
+            || !item.value(QStringLiteral("navigable")).isBool()
+            || !item.value(QStringLiteral("complete")).isBool()
+            || record.allocatedBytes > previousAllocated) return false;
+        record.fileCount = static_cast<int>(itemFiles);
+        record.directoryCount = static_cast<int>(itemDirectories);
+        record.otherCount = static_cast<int>(itemOther);
+        record.unreadableCount = static_cast<int>(itemUnreadable);
+        record.navigable = item.value(QStringLiteral("navigable")).toBool();
+        record.complete = item.value(QStringLiteral("complete")).toBool();
+        if (record.navigable != (record.kind == QStringLiteral("directory"))) return false;
+        record.iconName = record.navigable ? QStringLiteral("file-folder")
+                                           : QStringLiteral("file-document");
+        record.sharePermille = allocated > 0
+            ? static_cast<int>((record.allocatedBytes * 1000) / allocated) : 0;
+        previousAllocated = record.allocatedBytes;
+        if (summedLogical > INT64_C(9007199254740991) - record.logicalBytes
+            || summedAllocated > INT64_C(9007199254740991) - record.allocatedBytes)
+            return false;
+        summedLogical += record.logicalBytes;
+        summedAllocated += record.allocatedBytes;
+        summedFiles += itemFiles;
+        summedDirectories += itemDirectories;
+        summedOther += itemOther;
+        summedUnreadable += itemUnreadable;
+        incompleteItem = incompleteItem || !record.complete;
+        names.insert(record.name);
+        parsed.append(std::move(record));
+    }
+    const bool overflow = object.value(QStringLiteral("overflowHit")).toBool();
+    if ((!overflow && (summedLogical != logical || summedAllocated != allocated))
+        || summedFiles != files || summedDirectories != directories
+        || summedOther != other || summedUnreadable != unreadable) return false;
+    *records = std::move(parsed);
+    *allocatedSize = parsedAllocatedSize;
+    *logicalSize = parsedLogicalSize;
+    *scannedEntries = static_cast<int>(scanned);
+    *fileCount = static_cast<int>(files);
+    *directoryCount = static_cast<int>(directories);
+    *partial = incompleteItem || unreadable > 0 || skippedMounts > 0 || overflow
+        || object.value(QStringLiteral("entryLimitHit")).toBool()
+        || object.value(QStringLiteral("resultLimitHit")).toBool()
+        || object.value(QStringLiteral("depthLimitHit")).toBool()
+        || object.value(QStringLiteral("deadlineHit")).toBool();
     return true;
 }
 

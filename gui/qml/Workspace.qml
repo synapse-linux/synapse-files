@@ -282,7 +282,7 @@ ApplicationWindow {
                         id: paneViewMenu
                         y: paneViewButton.height + 4
                         Repeater {
-                            model: ["grid", "list", "details", "columns", "tree", "miller"]
+                            model: ["grid", "list", "details", "columns", "tree", "miller", "occupation"]
                             MenuItem {
                                 required property string modelData
                                 text: qsTrId("synapse.files.view." + modelData)
@@ -305,7 +305,8 @@ ApplicationWindow {
                         : (pane.viewMode === "list" ? 1
                             : (pane.viewMode === "details" ? 2
                                 : (pane.viewMode === "columns" ? 3
-                                    : (pane.viewMode === "tree" ? 4 : 5))))
+                                    : (pane.viewMode === "tree" ? 4
+                                        : (pane.viewMode === "miller" ? 5 : 6)))))
 
                     GridView {
                     id: gridView
@@ -970,11 +971,224 @@ ApplicationWindow {
                             }
                         }
                     }
+
+                    ColumnLayout {
+                        id: occupationView
+                        spacing: 8
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: window.compactLayout ? 88 : 96
+                            radius: 11
+                            color: window.panel
+                            border.color: window.border
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: window.compactLayout ? 8 : 10
+                                spacing: window.compactLayout ? 3 : 6
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: qsTrId("synapse.files.occupation.title")
+                                        color: window.textPrimary
+                                        font.pixelSize: 14
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Rectangle {
+                                        Layout.preferredWidth: occupationState.implicitWidth + 14
+                                        Layout.preferredHeight: 24
+                                        radius: 12
+                                        color: pane && pane.occupationPartial
+                                            ? window.panelRaised : window.accentSoft
+                                        border.color: pane && pane.occupationPartial
+                                            ? window.border : window.accent
+                                        Text {
+                                            id: occupationState
+                                            anchors.centerIn: parent
+                                            text: pane && pane.occupationBusy
+                                                ? qsTrId("synapse.files.occupation.scanning")
+                                                : (pane && pane.occupationPartial
+                                                    ? qsTrId("synapse.files.occupation.partial")
+                                                    : qsTrId("synapse.files.occupation.complete"))
+                                            color: window.textSecondary
+                                            font.pixelSize: 10
+                                        }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 16
+                                    Column {
+                                        Layout.fillWidth: true
+                                        Text { text: qsTrId("synapse.files.occupation.allocated"); color: window.textSecondary; font.pixelSize: 10 }
+                                        Text { text: pane && pane.occupationAllocatedSize.length > 0 ? pane.occupationAllocatedSize : "-"; color: window.accent; font.pixelSize: 15; font.weight: Font.DemiBold }
+                                    }
+                                    Column {
+                                        Layout.fillWidth: true
+                                        Text { text: qsTrId("synapse.files.occupation.logical"); color: window.textSecondary; font.pixelSize: 10 }
+                                        Text { text: pane && pane.occupationLogicalSize.length > 0 ? pane.occupationLogicalSize : "-"; color: window.textPrimary; font.pixelSize: 13 }
+                                    }
+                                    Column {
+                                        Layout.fillWidth: true
+                                        Text { text: qsTrId("synapse.files.occupation.scanned"); color: window.textSecondary; font.pixelSize: 10 }
+                                        Text { text: pane ? pane.occupationScannedEntries : 0; color: window.textPrimary; font.pixelSize: 13 }
+                                    }
+                                }
+                            }
+                        }
+                        ListView {
+                            id: occupationBand
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: window.compactLayout ? 8 : 12
+                            orientation: ListView.Horizontal
+                            interactive: false
+                            clip: true
+                            spacing: 1
+                            model: pane ? pane.occupationRows : null
+                            delegate: Rectangle {
+                                required property int index
+                                required property int sharePermille
+                                width: Math.max(2, occupationBand.width * sharePermille / 1000)
+                                height: occupationBand.height
+                                radius: 3
+                                color: window.accent
+                                opacity: Math.max(0.28, 1.0 - index * 0.075)
+                            }
+                        }
+                        ListView {
+                            id: occupationRows
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            activeFocusOnTab: true
+                            keyNavigationEnabled: true
+                            spacing: 5
+                            model: pane ? pane.occupationRows : null
+                            boundsBehavior: Flickable.StopAtBounds
+                            Keys.onReturnPressed: if (currentIndex >= 0)
+                                pane.activateOccupationItem(currentIndex)
+                            Keys.onEnterPressed: if (currentIndex >= 0)
+                                pane.activateOccupationItem(currentIndex)
+                            onCurrentIndexChanged: if (activeFocus && currentIndex >= 0)
+                                pane.selectOccupationItem(currentIndex)
+                            ScrollBar.vertical: ScrollBar {}
+                            delegate: Rectangle {
+                                id: occupationRow
+                                required property int index
+                                required property string name
+                                required property string iconName
+                                required property string logicalSize
+                                required property string allocatedSize
+                                required property int fileCount
+                                required property int directoryCount
+                                required property int unreadableCount
+                                required property int sharePermille
+                                required property bool navigable
+                                required property bool complete
+                                width: ListView.view.width
+                                height: window.compactLayout ? 60 : 72
+                                radius: 10
+                                color: occupationMouse.containsMouse ? window.panelRaised : window.panel
+                                border.color: complete ? window.border : window.accent
+                                RowLayout {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    anchors.topMargin: 8
+                                    spacing: 9
+                                    Image {
+                                        Layout.preferredWidth: 28
+                                        Layout.preferredHeight: 28
+                                        source: window.iconSource(occupationRow.iconName, 56)
+                                        sourceSize: Qt.size(56, 56)
+                                    }
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text { Layout.fillWidth: true; text: occupationRow.name; color: window.textPrimary; elide: Text.ElideMiddle; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        Text { Layout.fillWidth: true; text: qsTrId("synapse.files.occupation.items").arg(occupationRow.fileCount).arg(occupationRow.directoryCount); color: window.textSecondary; elide: Text.ElideRight; font.pixelSize: 10 }
+                                    }
+                                    Column {
+                                        Layout.preferredWidth: window.compactLayout ? 76 : 94
+                                        Text { anchors.right: parent.right; text: occupationRow.allocatedSize; color: window.textPrimary; font.pixelSize: 12; font.weight: Font.DemiBold }
+                                        Text { anchors.right: parent.right; text: (occupationRow.sharePermille / 10).toLocaleString(Qt.locale(localization.currentLocale), "f", 1) + "%"; color: window.textSecondary; font.pixelSize: 10 }
+                                    }
+                                    Column {
+                                        visible: !window.compactLayout
+                                        Layout.preferredWidth: 84
+                                        Text { anchors.right: parent.right; text: qsTrId("synapse.files.occupation.logical-short"); color: window.textSecondary; font.pixelSize: 9 }
+                                        Text { anchors.right: parent.right; text: occupationRow.logicalSize; color: window.textSecondary; font.pixelSize: 10 }
+                                    }
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    anchors.bottomMargin: 7
+                                    height: 5
+                                    radius: 3
+                                    color: window.panelHover
+                                    Rectangle {
+                                        width: parent.width * occupationRow.sharePermille / 1000
+                                        height: parent.height
+                                        radius: parent.radius
+                                        color: window.accent
+                                        opacity: occupationRow.complete ? 0.86 : 0.42
+                                    }
+                                }
+                                MouseArea {
+                                    id: occupationMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        filesWorkspace.activatePane(paneRoot.slot)
+                                        occupationRows.currentIndex = occupationRow.index
+                                        occupationRows.forceActiveFocus()
+                                        pane.selectOccupationItem(occupationRow.index)
+                                    }
+                                    onDoubleClicked: pane.activateOccupationItem(occupationRow.index)
+                                }
+                            }
+                        }
+                        Item {
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            visible: pane && !pane.occupationBusy && occupationRows.count === 0
+                            Column {
+                                anchors.centerIn: parent
+                                spacing: 7
+                                Image {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    width: 52
+                                    height: 52
+                                    source: window.iconSource("file-folder-open", 80)
+                                    sourceSize: Qt.size(80, 80)
+                                }
+                                Text {
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    text: qsTrId("synapse.files.occupation.empty")
+                                    color: window.textSecondary
+                                    font.pixelSize: 12
+                                }
+                            }
+                        }
+                        BusyIndicator {
+                            Layout.alignment: Qt.AlignHCenter
+                            Layout.preferredWidth: 30
+                            Layout.preferredHeight: 30
+                            running: pane && pane.occupationBusy
+                            visible: running
+                        }
+                    }
                 }
 
                 Column {
                     anchors.centerIn: parent
-                    visible: pane && !pane.busy
+                    visible: pane && pane.viewMode !== "occupation" && !pane.busy
                         && (pane.viewMode === "grid" ? gridView.count : listView.count) === 0
                     spacing: 8
                     Image {

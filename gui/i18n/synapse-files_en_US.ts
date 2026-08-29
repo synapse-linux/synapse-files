@@ -22,6 +22,17 @@
   <message id="synapse.files.view.columns"><source>synapse.files.view.columns</source><translation>Columns</translation></message>
   <message id="synapse.files.view.tree"><source>synapse.files.view.tree</source><translation>Tree</translation></message>
   <message id="synapse.files.view.miller"><source>synapse.files.view.miller</source><translation>Miller Columns</translation></message>
+  <message id="synapse.files.view.occupation"><source>synapse.files.view.occupation</source><translation>Folder Occupation</translation></message>
+  <message id="synapse.files.occupation.title"><source>synapse.files.occupation.title</source><translation>Folder Occupation</translation></message>
+  <message id="synapse.files.occupation.complete"><source>synapse.files.occupation.complete</source><translation>Complete</translation></message>
+  <message id="synapse.files.occupation.partial"><source>synapse.files.occupation.partial</source><translation>Partial</translation></message>
+  <message id="synapse.files.occupation.scanning"><source>synapse.files.occupation.scanning</source><translation>Scanning</translation></message>
+  <message id="synapse.files.occupation.allocated"><source>synapse.files.occupation.allocated</source><translation>Allocated</translation></message>
+  <message id="synapse.files.occupation.logical"><source>synapse.files.occupation.logical</source><translation>Logical</translation></message>
+  <message id="synapse.files.occupation.logical-short"><source>synapse.files.occupation.logical-short</source><translation>Logical</translation></message>
+  <message id="synapse.files.occupation.scanned"><source>synapse.files.occupation.scanned</source><translation>Scanned entries</translation></message>
+  <message id="synapse.files.occupation.items"><source>synapse.files.occupation.items</source><translation>%1 files / %2 folders</translation></message>
+  <message id="synapse.files.occupation.empty"><source>synapse.files.occupation.empty</source><translation>No entries to measure</translation></message>
   <message id="synapse.files.context.title"><source>synapse.files.context.title</source><translation>File actions</translation></message>
   <message id="synapse.files.context.placeholder"><source>synapse.files.context.placeholder</source><translation>Search actions</translation></message>
   <message id="synapse.files.context.pin"><source>synapse.files.context.pin</source><translation>Pin</translation></message>
@@ -143,6 +154,9 @@
   <message id="synapse.files.status.applied"><source>synapse.files.status.applied</source><translation>Applied to %1 item(s)</translation></message>
   <message id="synapse.files.status.backend-error"><source>synapse.files.status.backend-error</source><translation>The file service did not respond safely.</translation></message>
   <message id="synapse.files.status.contract-error"><source>synapse.files.status.contract-error</source><translation>The file service returned an unsupported contract.</translation></message>
+  <message id="synapse.files.status.occupation-failed"><source>synapse.files.status.occupation-failed</source><translation>Folder occupation could not be measured safely.</translation></message>
+  <message id="synapse.files.status.occupation-partial"><source>synapse.files.status.occupation-partial</source><translation>Partial folder occupation: %1</translation></message>
+  <message id="synapse.files.status.occupation-complete"><source>synapse.files.status.occupation-complete</source><translation>Complete folder occupation: %1</translation></message>
   <message id="synapse.files.status.invalid-name"><source>synapse.files.status.invalid-name</source><translation>Choose a valid single file name.</translation></message>
   <message id="synapse.files.status.invalid-operation"><source>synapse.files.status.invalid-operation</source><translation>This operation is not available.</translation></message>
   <message id="synapse.files.status.plan-failed"><source>synapse.files.status.plan-failed</source><translation>The operation could not be planned safely.</translation></message>

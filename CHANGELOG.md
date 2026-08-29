@@ -7,7 +7,7 @@
 - Remove Miller navigation arrows in favor of a restrained selected-branch rail.
 - Give Details a horizontally reachable typed table for logical/allocated size, type, modification time, permissions, numeric owner, hard-link count and inode.
 - Stop drag handlers from moving delegates, disable drag sources outside Grid/List and disable pane drops outside Grid/List so view-specific interaction remains stable.
-- Add the bounded Folder Occupation work as a separate first-party capability before another physical candidate.
+- Add Folder Occupation as a seventh typed view: a cancellable C scanner compares logical and allocated bytes, deduplicates hard-linked extents, stays on one device, never follows symlinks, and projects proportional per-child bars with explicit partial status.
 
 ## 0.2.0-alpha.10 (advanced integration in progress)
 

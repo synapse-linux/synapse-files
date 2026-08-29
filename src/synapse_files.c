@@ -7,6 +7,7 @@
 #include "synapse_files_archive.h"
 #include "synapse_files_batch_rename.h"
 #include "synapse_files_search.h"
+#include "synapse_files_occupation.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -1970,6 +1971,9 @@ static void usage(FILE *out) {
           "                       [--depth-limit 0..64] [--deadline-ms 0..60000]\n"
           "                       [--type any|file|directory] [--extension EXT]\n"
           "                       [--hidden] [--format text|json]\n"
+          "  synapse-files occupation ROOT [--limit 1..512] [--entry-limit 1..1000000]\n"
+          "                           [--depth-limit 0..64] [--deadline-ms 0..60000]\n"
+          "                           [--hidden] [--format text|json]\n"
           "  synapse-files archive-list PATH [--format text|json]\n"
           "  synapse-files trash-list [--format text|json]\n"
           "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
@@ -2067,6 +2071,58 @@ static int command_search(int argc, char **argv) {
     if (strcmp(format, "json") == 0) synapse_files_search_print_json(&result);
     else synapse_files_search_print_text(&result);
     synapse_files_search_destroy(&result);
+    return 0;
+}
+
+static int command_occupation(int argc, char **argv) {
+    if (argc < 3) { usage(stderr); return 2; }
+    const char *root = argv[2];
+    const char *format = "text";
+    synapse_files_occupation_config config = {
+        .entry_limit = UINT64_C(65536),
+        .result_limit = 256,
+        .depth_limit = 64,
+        .deadline_ms = UINT64_C(2500),
+        .show_hidden = 0,
+    };
+    for (int index = 3; index < argc; ++index) {
+        uint64_t parsed = 0;
+        if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) {
+            format = argv[++index];
+        } else if (strcmp(argv[index], "--json") == 0) {
+            format = "json";
+        } else if (strcmp(argv[index], "--hidden") == 0) {
+            config.show_hidden = 1;
+        } else if (strcmp(argv[index], "--limit") == 0 && index + 1 < argc
+                   && parse_u64_range(argv[++index], 1, 512, &parsed) == 0) {
+            config.result_limit = (size_t)parsed;
+        } else if (strcmp(argv[index], "--entry-limit") == 0 && index + 1 < argc
+                   && parse_u64_range(argv[++index], 1, UINT64_C(1000000), &parsed) == 0) {
+            config.entry_limit = parsed;
+        } else if (strcmp(argv[index], "--depth-limit") == 0 && index + 1 < argc
+                   && parse_u64_range(argv[++index], 0, 64, &parsed) == 0) {
+            config.depth_limit = (unsigned)parsed;
+        } else if (strcmp(argv[index], "--deadline-ms") == 0 && index + 1 < argc
+                   && parse_u64_range(argv[++index], 0, UINT64_C(60000), &parsed) == 0) {
+            config.deadline_ms = parsed;
+        } else {
+            fputs("synapse-files: invalid bounded occupation option\n", stderr);
+            return 2;
+        }
+    }
+    if (!valid_format(format)) {
+        fputs("synapse-files: format must be text or json\n", stderr);
+        return 2;
+    }
+    synapse_files_occupation_result result;
+    char error[512] = "";
+    if (synapse_files_occupation_run(root, &config, &result, error, sizeof(error)) != 0) {
+        fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+        return errno == EINVAL ? 2 : 1;
+    }
+    if (strcmp(format, "json") == 0) synapse_files_occupation_print_json(&result);
+    else synapse_files_occupation_print_text(&result);
+    synapse_files_occupation_destroy(&result);
     return 0;
 }
 
@@ -2179,6 +2235,7 @@ int main(int argc, char **argv) {
     if (strcmp(argv[1], "plan") == 0) return command_mutation(argc, argv, 0);
     if (strcmp(argv[1], "apply") == 0) return command_mutation(argc, argv, 1);
     if (strcmp(argv[1], "search") == 0) return command_search(argc, argv);
+    if (strcmp(argv[1], "occupation") == 0) return command_occupation(argc, argv);
 
     const char *command = argv[1], *path = ".", *format = "text";
     int hidden = 0, path_set = 0, limit_set = 0;

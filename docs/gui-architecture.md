@@ -198,7 +198,7 @@ The opt-in `--workspace-preview` surface owns a bounded collection of host-side
 `FilesBackend` sessions: at most four tabs, two panes per tab and 32 history
 entries per pane. Every pane has an independent typed item model, canonical
 location, local filter, history, hidden-file state and exact
-`grid|list|details|columns|tree|miller` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
+`grid|list|details|columns|tree|miller|occupation` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
 swapping panes changes only host-owned references.
 
 Workspace panes use the same guarded mutation authority as the legacy GUI. A
@@ -259,6 +259,26 @@ handlers have no visual target and therefore never translate or displace a view
 delegate. Details, Columns, Tree and Miller preserve their own navigation and
 selection gestures. Tokens are cleared after drop, cancellation or any workspace
 structural change; raw paths never enter drag MIME data or QML.
+
+## Folder Occupation
+
+Folder Occupation is a separate typed per-pane view, not an Inspector shortcut.
+The C authority scans at most 65,536 metadata entries to depth 64 with a 2.5-second
+monotonic deadline, descriptor-relative traversal, no symlink following and no
+mount crossing. A bounded device/inode set prevents hard-linked file extents from
+being charged twice. Logical length and allocated `st_blocks` bytes remain
+separate, which makes sparse files visible rather than conflating apparent and
+physical usage.
+
+The host validates exact `synapse.files.occupation/v1`, retains each direct-child
+path privately and projects only names, semantic icons, formatted and numeric
+sizes, descendant counts, per-mille share, navigation and completeness. QML uses
+ordinary clipped Rectangles for a proportional band and per-row bars; it has no
+scan arguments or path roles. Selecting a row reconciles it into the ordinary
+item model/Inspector, while activation navigates through a fixed row invokable.
+Leaving the view kills the owned process and invalidates its revision. Entry,
+result, depth, deadline, unreadable, mount or overflow conditions are explicitly
+shown as partial.
 
 ## Persistent workspace and inspector lifecycle
 

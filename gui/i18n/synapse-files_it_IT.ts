@@ -22,6 +22,17 @@
   <message id="synapse.files.view.columns"><source>synapse.files.view.columns</source><translation>Colonne</translation></message>
   <message id="synapse.files.view.tree"><source>synapse.files.view.tree</source><translation>Albero</translation></message>
   <message id="synapse.files.view.miller"><source>synapse.files.view.miller</source><translation>Colonne Miller</translation></message>
+  <message id="synapse.files.view.occupation"><source>synapse.files.view.occupation</source><translation>Occupazione cartella</translation></message>
+  <message id="synapse.files.occupation.title"><source>synapse.files.occupation.title</source><translation>Occupazione cartella</translation></message>
+  <message id="synapse.files.occupation.complete"><source>synapse.files.occupation.complete</source><translation>Completa</translation></message>
+  <message id="synapse.files.occupation.partial"><source>synapse.files.occupation.partial</source><translation>Parziale</translation></message>
+  <message id="synapse.files.occupation.scanning"><source>synapse.files.occupation.scanning</source><translation>Analisi</translation></message>
+  <message id="synapse.files.occupation.allocated"><source>synapse.files.occupation.allocated</source><translation>Occupato</translation></message>
+  <message id="synapse.files.occupation.logical"><source>synapse.files.occupation.logical</source><translation>Logico</translation></message>
+  <message id="synapse.files.occupation.logical-short"><source>synapse.files.occupation.logical-short</source><translation>Logico</translation></message>
+  <message id="synapse.files.occupation.scanned"><source>synapse.files.occupation.scanned</source><translation>Elementi analizzati</translation></message>
+  <message id="synapse.files.occupation.items"><source>synapse.files.occupation.items</source><translation>%1 file / %2 cartelle</translation></message>
+  <message id="synapse.files.occupation.empty"><source>synapse.files.occupation.empty</source><translation>Nessun elemento da misurare</translation></message>
   <message id="synapse.files.context.title"><source>synapse.files.context.title</source><translation>Azioni file</translation></message>
   <message id="synapse.files.context.placeholder"><source>synapse.files.context.placeholder</source><translation>Cerca azioni</translation></message>
   <message id="synapse.files.context.pin"><source>synapse.files.context.pin</source><translation>Fissa</translation></message>
@@ -143,6 +154,9 @@
   <message id="synapse.files.status.applied"><source>synapse.files.status.applied</source><translation>Operazione applicata a %1 elementi</translation></message>
   <message id="synapse.files.status.backend-error"><source>synapse.files.status.backend-error</source><translation>Il servizio file non ha risposto in modo sicuro.</translation></message>
   <message id="synapse.files.status.contract-error"><source>synapse.files.status.contract-error</source><translation>Il servizio file ha restituito un contratto non supportato.</translation></message>
+  <message id="synapse.files.status.occupation-failed"><source>synapse.files.status.occupation-failed</source><translation>Impossibile misurare in sicurezza l'occupazione della cartella.</translation></message>
+  <message id="synapse.files.status.occupation-partial"><source>synapse.files.status.occupation-partial</source><translation>Occupazione parziale della cartella: %1</translation></message>
+  <message id="synapse.files.status.occupation-complete"><source>synapse.files.status.occupation-complete</source><translation>Occupazione completa della cartella: %1</translation></message>
   <message id="synapse.files.status.invalid-name"><source>synapse.files.status.invalid-name</source><translation>Scegli un nome file singolo valido.</translation></message>
   <message id="synapse.files.status.invalid-operation"><source>synapse.files.status.invalid-operation</source><translation>Questa operazione non è disponibile.</translation></message>
   <message id="synapse.files.status.plan-failed"><source>synapse.files.status.plan-failed</source><translation>Non è stato possibile pianificare l'operazione in sicurezza.</translation></message>

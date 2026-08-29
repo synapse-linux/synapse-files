@@ -356,7 +356,8 @@ int main(int argc, char **argv) {
     const QString testViewMode = parser.value(testViewModeOption);
     static const QSet<QString> testViewModes = {
         QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
-        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller"),
+        QStringLiteral("occupation")};
     if (!testViewMode.isEmpty() &&
         (!workspacePreview || testTimeout == 0 || !testViewModes.contains(testViewMode))) {
         qCritical("synapse-files-gui: test view mode requires a supported workspace test");

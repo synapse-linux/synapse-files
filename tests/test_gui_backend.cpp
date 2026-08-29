@@ -771,6 +771,94 @@ private slots:
         QCOMPARE(columns->roleNames().value(MillerColumnModel::ItemsRole), QByteArray("columnItems"));
     }
 
+    void folderOccupationIsTypedBoundedAndCancellable() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/large/nested")));
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/small")));
+        QFile large(root + QStringLiteral("/large/nested/data.bin"));
+        QVERIFY(large.open(QIODevice::WriteOnly));
+        QCOMPARE(large.write(QByteArray(32768, 'a')), qint64(32768));
+        large.close();
+        QFile small(root + QStringLiteral("/small/data.bin"));
+        QVERIFY(small.open(QIODevice::WriteOnly));
+        QCOMPARE(small.write(QByteArray(4096, 'b')), qint64(4096));
+        small.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        backend.setViewMode(QStringLiteral("occupation"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.occupationBusy(), 8000);
+        auto *occupation = qobject_cast<OccupationModel *>(backend.occupationRows());
+        QVERIFY(occupation);
+        QCOMPARE(occupation->rowCount(), 2);
+        QVERIFY(!occupation->roleNames().values().contains(QByteArray("path")));
+        QVERIFY(!backend.occupationAllocatedSize().isEmpty());
+        QVERIFY(!backend.occupationLogicalSize().isEmpty());
+        QVERIFY(backend.occupationScannedEntries() >= 5);
+        QVERIFY(!backend.occupationPartial());
+        const QModelIndex first = occupation->index(0, 0);
+        const QModelIndex second = occupation->index(1, 0);
+        QVERIFY(occupation->data(first, OccupationModel::AllocatedBytesRole).toLongLong()
+                >= occupation->data(second, OccupationModel::AllocatedBytesRole).toLongLong());
+        QVERIFY(occupation->data(first, OccupationModel::SharePermilleRole).toInt() > 0);
+        QCOMPARE(backend.metaObject()->indexOfProperty("occupationPath"), -1);
+        backend.selectOccupationItem(0);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.previewName(),
+            occupation->data(first, OccupationModel::NameRole).toString(), 5000);
+
+        const QString scriptPath = temporary.path() + QStringLiteral("/slow-backend.py");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray body = QByteArray(
+            "#!/usr/bin/python3\nimport json,sys,time\n"
+            "cmd=sys.argv[1]\n"
+            "if cmd=='places': print(json.dumps({'schema':'synapse.files.places/v1','items':[]}))\n"
+            "elif cmd=='list': print(json.dumps({'schema':'synapse.files.list/v1','path':sys.argv[2],"
+            "'returnedCount':0,'truncated':False,'items':[]}))\n"
+            "elif cmd=='occupation': time.sleep(10)\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+        FilesBackend slow(scriptPath, root, false);
+        QSignalSpy slowInitial(&slow, &FilesBackend::initialLoadFinished);
+        slow.start();
+        QTRY_COMPARE_WITH_TIMEOUT(slowInitial.size(), 1, 5000);
+        slow.setViewMode(QStringLiteral("occupation"));
+        QTRY_VERIFY_WITH_TIMEOUT(slow.occupationBusy(), 1000);
+        slow.setViewMode(QStringLiteral("list"));
+        QTRY_VERIFY_WITH_TIMEOUT(!slow.occupationBusy(), 1000);
+        QCOMPARE(slow.viewMode(), QStringLiteral("list"));
+
+        const QString hostilePath = temporary.path() + QStringLiteral("/hostile-backend.py");
+        QFile hostile(hostilePath);
+        QVERIFY(hostile.open(QIODevice::WriteOnly));
+        const QByteArray hostileBody = QByteArray(
+            "#!/usr/bin/python3\nimport json,sys\ncmd=sys.argv[1];root=sys.argv[2] if len(sys.argv)>2 else ''\n"
+            "if cmd=='places': print(json.dumps({'schema':'synapse.files.places/v1','items':[]}))\n"
+            "elif cmd=='list': print(json.dumps({'schema':'synapse.files.list/v1','path':root,'returnedCount':0,'truncated':False,'items':[]}))\n"
+            "elif cmd=='occupation': print(json.dumps({'schema':'synapse.files.occupation/v1','root':root,'returnedCount':1,'scannedEntries':1,'logicalBytes':1,'logicalSize':'1 B','allocatedBytes':1,'allocatedSize':'1 B','fileCount':1,'directoryCount':0,'otherCount':0,'unreadableCount':0,'skippedMounts':0,'entryLimitHit':False,'resultLimitHit':False,'depthLimitHit':False,'deadlineHit':False,'overflowHit':False,'items':[{'name':'escape','path':'/etc/passwd','kind':'file','logicalBytes':1,'logicalSize':'1 B','allocatedBytes':1,'allocatedSize':'1 B','fileCount':1,'directoryCount':0,'otherCount':0,'unreadableCount':0,'navigable':False,'complete':True}]}))\n");
+        QCOMPARE(hostile.write(hostileBody), qint64(hostileBody.size()));
+        hostile.close();
+        QVERIFY(QFile::setPermissions(hostilePath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+        FilesBackend rejected(hostilePath, root, false);
+        QSignalSpy rejectedInitial(&rejected, &FilesBackend::initialLoadFinished);
+        rejected.start();
+        QTRY_COMPARE_WITH_TIMEOUT(rejectedInitial.size(), 1, 5000);
+        rejected.setViewMode(QStringLiteral("occupation"));
+        QTRY_VERIFY_WITH_TIMEOUT(!rejected.occupationBusy(), 5000);
+        QCOMPARE(rejected.occupationRows()->rowCount(), 0);
+        QCOMPARE(rejected.statusMessageId(),
+                 QStringLiteral("synapse.files.status.occupation-failed"));
+    }
+
     void directoryInspectorAndWatcherStayBounded() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");

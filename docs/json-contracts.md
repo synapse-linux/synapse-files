@@ -252,6 +252,25 @@ directory/other counts, immediate regular-file byte total and formatted size,
 plus a truncation flag. It opens one canonical directory descriptor, uses
 `fstatat(..., AT_SYMLINK_NOFOLLOW)` and never descends.
 
+## Folder occupation contract
+
+`synapse-files occupation ROOT --format json` emits
+`synapse.files.occupation/v1`. The first-party C scanner resolves one canonical
+directory, opens it with `O_NOFOLLOW`, and accounts direct children recursively
+through directory descriptors. It never follows symlinks, never reads file
+content and never crosses the root device. Regular-file hard links are charged
+once through a bounded device/inode set.
+
+The root object reports logical and allocated bytes/sizes, scanned/file/directory/
+other/unreadable counts, skipped mounts and exact entry/result/depth/deadline/
+overflow flags. Each of at most 512 direct-child rows contains a private canonical
+path, kind, logical/allocated bytes and formatted sizes, descendant counts,
+`navigable` and `complete`. Rows sort by descending allocated bytes, then logical
+bytes and name. The GUI accepts at most 256 rows, removes paths from its QML
+projection and derives an integer per-mille share. Its fixed scan uses 65,536
+entries, depth 64 and a 2.5-second deadline; leaving the view cancels the owned
+process. Partial data is labeled rather than represented as exact.
+
 ## Workspace state contract
 
 `synapse.files.workspace-state/v1` is separate from layout geometry. It contains
@@ -293,7 +312,7 @@ carry action IDs, commands, confirmation tokens or arbitrary argv.
 A layout contains 1–4 tabs and 1–2 panes per tab. Each history contains 1–32
 normalized absolute paths and `history[historyIndex]` must equal `path`. Filters
 are limited to 255 UTF-8 bytes and `view` is exactly `grid`, `list`, `details`,
-`columns`, `tree` or `miller`. The whole
+`columns`, `tree`, `miller` or `occupation`. The whole
 file is capped at 256 KiB. Unknown schema majors and malformed or excessive
 values discard the entire layout and open one safe default pane. Saving uses an
 atomic no-fallback replacement and owner-only file permissions.

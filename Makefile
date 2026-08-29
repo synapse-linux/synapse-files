@@ -68,9 +68,11 @@ CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE
 	-fmacro-prefix-map=$(abspath $(CORE_ROOT))=core,)
 
 SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c \
-	src/synapse_files_batch_rename.c src/synapse_files_search.c
+	src/synapse_files_batch_rename.c src/synapse_files_search.c \
+	src/synapse_files_occupation.c
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h \
-	src/synapse_files_batch_rename.h src/synapse_files_search.h
+	src/synapse_files_batch_rename.h src/synapse_files_search.h \
+	src/synapse_files_occupation.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp

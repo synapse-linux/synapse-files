@@ -537,7 +537,8 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
                  definition.viewMode != QStringLiteral("details") &&
                  definition.viewMode != QStringLiteral("columns") &&
                  definition.viewMode != QStringLiteral("tree") &&
-                 definition.viewMode != QStringLiteral("miller")) ||
+                 definition.viewMode != QStringLiteral("miller") &&
+                 definition.viewMode != QStringLiteral("occupation")) ||
                 !pane.value(QStringLiteral("hidden")).isBool() ||
                 !pane.value(QStringLiteral("history")).isArray())
                 return false;
@@ -651,7 +652,8 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
                  pane.viewMode != QStringLiteral("details") &&
                  pane.viewMode != QStringLiteral("columns") &&
                  pane.viewMode != QStringLiteral("tree") &&
-                 pane.viewMode != QStringLiteral("miller")))
+                 pane.viewMode != QStringLiteral("miller") &&
+                 pane.viewMode != QStringLiteral("occupation")))
                 return false;
             pane.showHidden = object.value(QStringLiteral("hidden")).toBool();
             pane.history = {pane.path};
