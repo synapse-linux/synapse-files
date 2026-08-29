@@ -723,6 +723,8 @@ private slots:
         }
         backend.setViewMode(QStringLiteral("unsupported"));
         QCOMPARE(backend.viewMode(), QStringLiteral("miller"));
+        backend.setViewMode(QStringLiteral("occupation"));
+        QCOMPARE(backend.viewMode(), QStringLiteral("miller"));
 
         auto *items = qobject_cast<ItemModel *>(backend.items());
         QVERIFY(items);
@@ -792,7 +794,8 @@ private slots:
         QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
         backend.start();
         QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
-        backend.setViewMode(QStringLiteral("occupation"));
+        backend.setOccupationDetailsEnabled(true);
+        backend.setViewMode(QStringLiteral("details"));
         QTRY_VERIFY_WITH_TIMEOUT(!backend.occupationBusy(), 8000);
         auto *occupation = qobject_cast<OccupationModel *>(backend.occupationRows());
         QVERIFY(occupation);
@@ -808,9 +811,16 @@ private slots:
                 >= occupation->data(second, OccupationModel::AllocatedBytesRole).toLongLong());
         QVERIFY(occupation->data(first, OccupationModel::SharePermilleRole).toInt() > 0);
         QCOMPARE(backend.metaObject()->indexOfProperty("occupationPath"), -1);
-        backend.selectOccupationItem(0);
-        QTRY_COMPARE_WITH_TIMEOUT(backend.previewName(),
-            occupation->data(first, OccupationModel::NameRole).toString(), 5000);
+        auto *details = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(details);
+        const int largeRow = rowNamed(details, QStringLiteral("large"));
+        QVERIFY(largeRow >= 0);
+        const QModelIndex largeIndex = details->index(largeRow, 0);
+        QVERIFY(details->data(largeIndex, ItemModel::OccupationReadyRole).toBool());
+        QVERIFY(!details->data(largeIndex, ItemModel::OccupationAllocatedSizeRole)
+                     .toString().isEmpty());
+        QVERIFY(details->data(largeIndex, ItemModel::OccupationSharePermilleRole).toInt() > 0);
+        QVERIFY(!details->roleNames().values().contains(QByteArray("path")));
 
         const QString scriptPath = temporary.path() + QStringLiteral("/slow-backend.py");
         QFile script(scriptPath);
@@ -828,9 +838,10 @@ private slots:
             | QFileDevice::ExeOwner));
         FilesBackend slow(scriptPath, root, false);
         QSignalSpy slowInitial(&slow, &FilesBackend::initialLoadFinished);
+        slow.setOccupationDetailsEnabled(true);
         slow.start();
         QTRY_COMPARE_WITH_TIMEOUT(slowInitial.size(), 1, 5000);
-        slow.setViewMode(QStringLiteral("occupation"));
+        slow.setViewMode(QStringLiteral("details"));
         QTRY_VERIFY_WITH_TIMEOUT(slow.occupationBusy(), 1000);
         slow.setViewMode(QStringLiteral("list"));
         QTRY_VERIFY_WITH_TIMEOUT(!slow.occupationBusy(), 1000);
@@ -850,9 +861,10 @@ private slots:
             | QFileDevice::ExeOwner));
         FilesBackend rejected(hostilePath, root, false);
         QSignalSpy rejectedInitial(&rejected, &FilesBackend::initialLoadFinished);
+        rejected.setOccupationDetailsEnabled(true);
         rejected.start();
         QTRY_COMPARE_WITH_TIMEOUT(rejectedInitial.size(), 1, 5000);
-        rejected.setViewMode(QStringLiteral("occupation"));
+        rejected.setViewMode(QStringLiteral("details"));
         QTRY_VERIFY_WITH_TIMEOUT(!rejected.occupationBusy(), 5000);
         QCOMPARE(rejected.occupationRows()->rowCount(), 0);
         QCOMPARE(rejected.statusMessageId(),
@@ -927,6 +939,13 @@ private slots:
             QCOMPARE(workspace.tabCount(), 2);
             workspace.closeActiveTab();
             QVERIFY(workspace.canReopenClosedTab());
+            QVERIFY(workspace.detailColumnVisible(QStringLiteral("name")));
+            QVERIFY(!workspace.setDetailColumnVisible(QStringLiteral("name"), false));
+            QVERIFY(!workspace.setDetailColumnVisible(QStringLiteral("unknown"), true));
+            QVERIFY(workspace.setDetailColumnVisible(QStringLiteral("allocated"), false));
+            QVERIFY(workspace.setDetailColumnVisible(QStringLiteral("permissions"), true));
+            QVERIFY(workspace.setDetailColumnVisible(QStringLiteral("occupation"), true));
+            QVERIFY(workspace.setDetailColumnVisible(QStringLiteral("contents"), true));
         }
         const QString statePath = temporary.path()
             + QStringLiteral("/config/workspace-state-v1.json");
@@ -941,6 +960,11 @@ private slots:
         QVERIFY(document.isObject());
         QCOMPARE(document.object().value(QStringLiteral("schema")).toString(),
                  QStringLiteral("synapse.files.workspace-state/v1"));
+        const QJsonArray savedColumns =
+            document.object().value(QStringLiteral("detailColumns")).toArray();
+        QCOMPARE(savedColumns.size(), 7);
+        QCOMPARE(savedColumns.first().toString(), QStringLiteral("name"));
+        QCOMPARE(savedColumns.last().toString(), QStringLiteral("contents"));
 
         FilesWorkspace restored(backendPath, root, false, layout);
         QCOMPARE(restored.quickAccess()->rowCount(), 2);
@@ -950,6 +974,10 @@ private slots:
         QVERIFY(!quickModel->roleNames().values().contains(QByteArray("path")));
         QVERIFY(restored.recentLocations()->rowCount() >= 1);
         QVERIFY(restored.canReopenClosedTab());
+        QVERIFY(restored.detailColumnVisible(QStringLiteral("permissions")));
+        QVERIFY(restored.detailColumnVisible(QStringLiteral("occupation")));
+        QVERIFY(restored.detailColumnVisible(QStringLiteral("contents")));
+        QVERIFY(!restored.detailColumnVisible(QStringLiteral("allocated")));
         restored.start();
         restored.reopenClosedTab();
         QCOMPARE(restored.tabCount(), 2);
@@ -971,6 +999,24 @@ private slots:
         }
         QVERIFY(sentinel.open(QIODevice::ReadOnly));
         QCOMPARE(sentinel.readAll(), QByteArray("sentinel\n"));
+
+        const QString invalidConfig = temporary.path() + QStringLiteral("/invalid-columns");
+        QVERIFY(QDir().mkpath(invalidConfig));
+        QFile invalidState(invalidConfig + QStringLiteral("/workspace-state-v1.json"));
+        QVERIFY(invalidState.open(QIODevice::WriteOnly));
+        const QByteArray invalidBody =
+            "{\"schema\":\"synapse.files.workspace-state/v1\","
+            "\"quickAccess\":[{\"name\":\"favorites\",\"paths\":[]}],"
+            "\"recents\":[],\"closedTabs\":[],"
+            "\"detailColumns\":[\"name\",\"unknown\"]}";
+        QCOMPARE(invalidState.write(invalidBody), qint64(invalidBody.size()));
+        invalidState.close();
+        FilesWorkspace invalidColumns(backendPath, root, false,
+            invalidConfig + QStringLiteral("/layout-v1.json"));
+        QCOMPARE(invalidColumns.detailColumns(),
+                 QStringList({QStringLiteral("name"), QStringLiteral("type"),
+                              QStringLiteral("logical-size"), QStringLiteral("allocated"),
+                              QStringLiteral("modified")}));
     }
 
     void readOnlyPaneRejectsMutations() {

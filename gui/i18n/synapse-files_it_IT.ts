@@ -22,7 +22,6 @@
   <message id="synapse.files.view.columns"><source>synapse.files.view.columns</source><translation>Colonne</translation></message>
   <message id="synapse.files.view.tree"><source>synapse.files.view.tree</source><translation>Albero</translation></message>
   <message id="synapse.files.view.miller"><source>synapse.files.view.miller</source><translation>Colonne Miller</translation></message>
-  <message id="synapse.files.view.occupation"><source>synapse.files.view.occupation</source><translation>Occupazione cartella</translation></message>
   <message id="synapse.files.occupation.title"><source>synapse.files.occupation.title</source><translation>Occupazione cartella</translation></message>
   <message id="synapse.files.occupation.complete"><source>synapse.files.occupation.complete</source><translation>Completa</translation></message>
   <message id="synapse.files.occupation.partial"><source>synapse.files.occupation.partial</source><translation>Parziale</translation></message>
@@ -137,6 +136,12 @@
   <message id="synapse.files.details.owner"><source>synapse.files.details.owner</source><translation>Proprietario</translation></message>
   <message id="synapse.files.details.links"><source>synapse.files.details.links</source><translation>Link</translation></message>
   <message id="synapse.files.details.inode"><source>synapse.files.details.inode</source><translation>Inode</translation></message>
+  <message id="synapse.files.details.choose-fields"><source>synapse.files.details.choose-fields</source><translation>Scegli i campi Dettagli</translation></message>
+  <message id="synapse.files.details.reset-fields"><source>synapse.files.details.reset-fields</source><translation>Ripristina i campi standard</translation></message>
+  <message id="synapse.files.details.folder-occupation"><source>synapse.files.details.folder-occupation</source><translation>Occupazione cartella</translation></message>
+  <message id="synapse.files.details.contents"><source>synapse.files.details.contents</source><translation>Contenuto</translation></message>
+  <message id="synapse.files.details.contents-value"><source>synapse.files.details.contents-value</source><translation>%1 file / %2 cartelle</translation></message>
+  <message id="synapse.files.details.occupation-secondary"><source>synapse.files.details.occupation-secondary</source><translation>%1 logici · %2%</translation></message>
   <message id="synapse.files.kind.folder"><source>synapse.files.kind.folder</source><translation>Cartella</translation></message>
   <message id="synapse.files.kind.directory"><source>synapse.files.kind.directory</source><translation>Cartella</translation></message>
   <message id="synapse.files.kind.file"><source>synapse.files.kind.file</source><translation>File</translation></message>

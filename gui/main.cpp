@@ -26,7 +26,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.11"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.12"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {
@@ -191,6 +191,7 @@ static void printDeterministicHelp(const char *program) {
         "  --test-context-actions-preview        Open context-action test preview.\n"
         "  --test-recursive-search-preview       Open recursive-search test preview.\n"
         "  --test-inspector-preview              Open Inspector test preview.\n"
+        "  --test-details-fields-preview         Open Details field chooser preview.\n"
         "  --test-archive-preview                Open archive test preview.\n",
         program ? program : "synapse-files-gui");
 }
@@ -268,6 +269,9 @@ int main(int argc, char **argv) {
     const QCommandLineOption testInspectorOption(
         QStringLiteral("test-inspector-preview"),
         QStringLiteral("Select the first item for bounded inspector workspace testing."));
+    const QCommandLineOption testDetailsFieldsOption(
+        QStringLiteral("test-details-fields-preview"),
+        QStringLiteral("Open the bounded Details field chooser during workspace testing."));
     const QCommandLineOption testArchiveOption(
         QStringLiteral("test-archive-preview"),
         QStringLiteral("Inspect the first archive during bounded workspace testing."));
@@ -277,7 +281,7 @@ int main(int argc, char **argv) {
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
                        testPaletteOption, testMoreMenuOption, testViewModeOption,
                        testContextActionsOption, testRecursiveSearchOption,
-                       testInspectorOption, testArchiveOption});
+                       testInspectorOption, testDetailsFieldsOption, testArchiveOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -356,8 +360,7 @@ int main(int argc, char **argv) {
     const QString testViewMode = parser.value(testViewModeOption);
     static const QSet<QString> testViewModes = {
         QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
-        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller"),
-        QStringLiteral("occupation")};
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
     if (!testViewMode.isEmpty() &&
         (!workspacePreview || testTimeout == 0 || !testViewModes.contains(testViewMode))) {
         qCritical("synapse-files-gui: test view mode requires a supported workspace test");
@@ -431,17 +434,19 @@ int main(int argc, char **argv) {
     const bool testContextActions = parser.isSet(testContextActionsOption);
     const bool testRecursiveSearch = parser.isSet(testRecursiveSearchOption);
     const bool testInspector = parser.isSet(testInspectorOption);
+    const bool testDetailsFields = parser.isSet(testDetailsFieldsOption);
     const bool testArchive = parser.isSet(testArchiveOption);
     const int testOverlayCount = (testBatchRename ? 1 : 0) + (testGoTo ? 1 : 0)
         + (testPalette ? 1 : 0) + (testMoreMenu ? 1 : 0) + (testContextActions ? 1 : 0)
         + (testRecursiveSearch ? 1 : 0) + (testInspector ? 1 : 0)
-        + (testArchive ? 1 : 0);
+        + (testDetailsFields ? 1 : 0) + (testArchive ? 1 : 0);
     if (testOverlayCount > 0
         && (testOverlayCount != 1 || testTimeout == 0 || testScreenshot.isEmpty()
             || (workspacePreview && !testMoreMenu && !testContextActions
-                && !testRecursiveSearch && !testInspector && !testArchive)
+                && !testRecursiveSearch && !testInspector && !testDetailsFields
+                && !testArchive)
             || (!workspacePreview && (testContextActions || testRecursiveSearch
-                                      || testInspector || testArchive)))) {
+                                      || testInspector || testDetailsFields || testArchive)))) {
         qCritical("synapse-files-gui: overlay preview requires one compatible screenshot mode");
         return 2;
     }
@@ -467,7 +472,8 @@ int main(int argc, char **argv) {
             });
         };
         const auto openRootReviewSurface = [&engine, ready, testContextActions,
-                                            testRecursiveSearch, testInspector](bool success) {
+                                            testRecursiveSearch, testInspector,
+                                            testDetailsFields](bool success) {
             if (!success || engine.rootObjects().isEmpty()) {
                 ready(false);
                 return;
@@ -475,7 +481,9 @@ int main(int argc, char **argv) {
             QObject *root = engine.rootObjects().first();
             const char *method = testContextActions ? "openReviewContextActions"
                 : (testRecursiveSearch ? "openReviewRecursiveSearch"
-                   : (testInspector ? "openReviewInspector" : "openReviewMoreMenu"));
+                   : (testInspector ? "openReviewInspector"
+                      : (testDetailsFields ? "openReviewDetailsFields"
+                                           : "openReviewMoreMenu")));
             if (!QMetaObject::invokeMethod(root, method)) {
                 ready(false);
                 return;
@@ -498,7 +506,8 @@ int main(int argc, char **argv) {
                         ready(false);
                     }
                 });
-            } else if (testMoreMenu || testContextActions || testRecursiveSearch || testInspector) {
+            } else if (testMoreMenu || testContextActions || testRecursiveSearch
+                       || testInspector || testDetailsFields) {
                 QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
                                  &application, openRootReviewSurface);
             } else {

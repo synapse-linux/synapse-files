@@ -176,6 +176,19 @@ and never follows symlinks or crosses the root device. QML receives only per-mil
 shares and display roles for its proportional band and bars; selection reconciles
 into the ordinary Inspector without exposing paths.
 
+The 0.2.0-alpha.12 correction keeps the physically improved Details table but
+removes its arbitrary fixed projection. A field chooser controls ten reviewed
+optional IDs while Name remains mandatory; visibility is automatically persisted
+in the owner-only workspace state and unknown, duplicate, excessive or missing-Name
+sets fail closed. The standard reset selects Name, Type, logical size, allocated
+size and modification time. Folder Occupation is no longer a seventh view. It and
+recursive Contents are opt-in Details fields backed by the same bounded C11
+scanner. The host reconciles results to item rows by private canonical identity;
+QML receives only logical/allocated display sizes, per-mille share, descendant
+counts and complete/partial state. Scanning occurs only while Details and either
+occupation field are active and is cancelled on disable, navigation or view
+change.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus
@@ -189,8 +202,10 @@ QML receives no executable path and cannot construct shell commands or mutation
 argv. Item paths remain private to the host model; QML receives display roles and
 opaque row selection. Every mutation is planned by the C core and applied with
 the exact retained backend token. Unknown schema majors fail closed. Workspace
-state uses `synapse.files.layout/v1`, is limited to 256 KiB, and contains only
+layout uses `synapse.files.layout/v1`, is limited to 256 KiB, and contains only
 bounded paths, histories, filters and presentation enums; it is never executable.
+Owner-only `synapse.files.workspace-state/v1` additionally stores a bounded
+allow-listed Details field set alongside Quick Access, recents and closed tabs.
 
 User-visible QML text uses stable translation IDs. Machine JSON keys, enums,
 action IDs and error IDs are locale-neutral. `it_IT` is complete and `en_US` is

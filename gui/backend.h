@@ -31,6 +31,13 @@ public:
         AllocatedBytesRole,
         LinkCountRole,
         InodeRole,
+        OccupationLogicalSizeRole,
+        OccupationAllocatedSizeRole,
+        OccupationSharePermilleRole,
+        OccupationFileCountRole,
+        OccupationDirectoryCountRole,
+        OccupationReadyRole,
+        OccupationCompleteRole,
         NavigableRole,
         SelectedRole
     };
@@ -49,6 +56,13 @@ public:
         qint64 allocatedBytes = 0;
         qint64 linkCount = 0;
         QString inode;
+        QString occupationLogicalSize;
+        QString occupationAllocatedSize;
+        int occupationSharePermille = 0;
+        int occupationFileCount = 0;
+        int occupationDirectoryCount = 0;
+        bool occupationReady = false;
+        bool occupationComplete = false;
         bool navigable = false;
     };
 
@@ -57,7 +71,19 @@ public:
     QVariant data(const QModelIndex &index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
 
+    struct OccupationProjection {
+        QString path;
+        QString logicalSize;
+        QString allocatedSize;
+        int sharePermille = 0;
+        int fileCount = 0;
+        int directoryCount = 0;
+        bool complete = false;
+    };
+
     void replace(QVector<Record> records, bool truncated);
+    void replaceOccupation(const QVector<OccupationProjection> &records);
+    void clearOccupation();
     void setFilter(const QString &filter);
     const Record *recordAt(int visibleRow) const;
     QVector<Record> selectedRecords() const;
@@ -550,6 +576,7 @@ public:
     QStringList selectedPathsForWorkspace() const;
     void setSharedClipboard(const QStringList &paths, bool move);
     void setClipboardPublisher(ClipboardPublisher publisher);
+    void setOccupationDetailsEnabled(bool enabled);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void goBack();
@@ -783,6 +810,7 @@ private:
     int occupationFileCount_ = 0;
     int occupationDirectoryCount_ = 0;
     bool occupationPartial_ = false;
+    bool occupationDetailsEnabled_ = false;
     quint64 completionRevision_ = 0;
     bool completionInFlight_ = false;
     bool completionPending_ = false;

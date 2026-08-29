@@ -116,8 +116,7 @@ bool validIconName(const QString &icon) {
 bool validViewMode(const QString &mode) {
     static const QSet<QString> modes = {
         QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
-        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller"),
-        QStringLiteral("occupation")};
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
     return modes.contains(mode);
 }
 
@@ -265,6 +264,13 @@ QVariant ItemModel::data(const QModelIndex &index, int role) const {
     case AllocatedBytesRole: return record->allocatedBytes;
     case LinkCountRole: return record->linkCount;
     case InodeRole: return record->inode;
+    case OccupationLogicalSizeRole: return record->occupationLogicalSize;
+    case OccupationAllocatedSizeRole: return record->occupationAllocatedSize;
+    case OccupationSharePermilleRole: return record->occupationSharePermille;
+    case OccupationFileCountRole: return record->occupationFileCount;
+    case OccupationDirectoryCountRole: return record->occupationDirectoryCount;
+    case OccupationReadyRole: return record->occupationReady;
+    case OccupationCompleteRole: return record->occupationComplete;
     case NavigableRole: return record->navigable;
     case SelectedRole: return selectedPaths_.contains(record->path);
     default: return {};
@@ -278,7 +284,14 @@ QHash<int, QByteArray> ItemModel::roleNames() const {
         {ModifiedEpochRole, "modifiedEpoch"}, {PermissionsRole, "permissions"},
         {OwnerRole, "owner"}, {AllocatedSizeRole, "allocatedSize"},
         {AllocatedBytesRole, "allocatedBytes"}, {LinkCountRole, "linkCount"},
-        {InodeRole, "inode"}, {NavigableRole, "navigable"}, {SelectedRole, "selected"}
+        {InodeRole, "inode"}, {OccupationLogicalSizeRole, "occupationLogicalSize"},
+        {OccupationAllocatedSizeRole, "occupationAllocatedSize"},
+        {OccupationSharePermilleRole, "occupationSharePermille"},
+        {OccupationFileCountRole, "occupationFileCount"},
+        {OccupationDirectoryCountRole, "occupationDirectoryCount"},
+        {OccupationReadyRole, "occupationReady"},
+        {OccupationCompleteRole, "occupationComplete"},
+        {NavigableRole, "navigable"}, {SelectedRole, "selected"}
     };
 }
 
@@ -294,6 +307,44 @@ void ItemModel::replace(QVector<Record> records, bool truncated) {
     }
     endResetModel();
     emit selectionChanged();
+}
+
+void ItemModel::replaceOccupation(const QVector<OccupationProjection> &records) {
+    QHash<QString, OccupationProjection> byPath;
+    byPath.reserve(records.size());
+    for (const OccupationProjection &record : records)
+        byPath.insert(record.path, record);
+    for (Record &record : records_) {
+        const auto match = byPath.constFind(record.path);
+        if (match == byPath.cend()) {
+            record.occupationLogicalSize.clear();
+            record.occupationAllocatedSize.clear();
+            record.occupationSharePermille = 0;
+            record.occupationFileCount = 0;
+            record.occupationDirectoryCount = 0;
+            record.occupationReady = false;
+            record.occupationComplete = false;
+            continue;
+        }
+        record.occupationLogicalSize = match->logicalSize;
+        record.occupationAllocatedSize = match->allocatedSize;
+        record.occupationSharePermille = match->sharePermille;
+        record.occupationFileCount = match->fileCount;
+        record.occupationDirectoryCount = match->directoryCount;
+        record.occupationReady = true;
+        record.occupationComplete = match->complete;
+    }
+    if (!visible_.isEmpty()) {
+        emit dataChanged(index(0, 0), index(visible_.size() - 1, 0),
+                         {OccupationLogicalSizeRole, OccupationAllocatedSizeRole,
+                          OccupationSharePermilleRole, OccupationFileCountRole,
+                          OccupationDirectoryCountRole, OccupationReadyRole,
+                          OccupationCompleteRole});
+    }
+}
+
+void ItemModel::clearOccupation() {
+    replaceOccupation({});
 }
 
 void ItemModel::setFilter(const QString &filter) {
@@ -1027,6 +1078,25 @@ void FilesBackend::setClipboardPublisher(ClipboardPublisher publisher) {
     clipboardPublisher_ = std::move(publisher);
 }
 
+void FilesBackend::setOccupationDetailsEnabled(bool enabled) {
+    if (occupationDetailsEnabled_ == enabled) return;
+    occupationDetailsEnabled_ = enabled;
+    if (!enabled) {
+        cancelOccupation();
+        occupationRows_.clear();
+        items_.clearOccupation();
+        occupationAllocatedSize_.clear();
+        occupationLogicalSize_.clear();
+        occupationScannedEntries_ = 0;
+        occupationFileCount_ = 0;
+        occupationDirectoryCount_ = 0;
+        occupationPartial_ = false;
+        emit occupationChanged();
+    } else if (started_ && viewMode_ == QStringLiteral("details")) {
+        runOccupation();
+    }
+}
+
 void FilesBackend::runJson(const QStringList &arguments, int outputLimit, int timeoutMs,
                            JsonCallback callback) {
     setBusyDelta(1);
@@ -1065,6 +1135,7 @@ void FilesBackend::refreshDirectoryWatches() {
 void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int historyIndex) {
     if (recursiveSearchBusy_ || recursiveResults_.rowCount() > 0)
         cancelRecursiveSearch();
+    cancelOccupation();
     const quint64 revision = ++listRevision_;
     QStringList arguments = {QStringLiteral("list"), path, QStringLiteral("--format"),
                              QStringLiteral("json"), QStringLiteral("--limit"),
@@ -1143,7 +1214,8 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         emit navigationChanged();
         if (viewMode_ == QStringLiteral("tree") || viewMode_ == QStringLiteral("miller"))
             rebuildMillerColumns();
-        if (viewMode_ == QStringLiteral("occupation")) runOccupation();
+        if (viewMode_ == QStringLiteral("details") && occupationDetailsEnabled_)
+            runOccupation();
         if (!initialFinished_) {
             initialFinished_ = true;
             emit initialLoadFinished(true);
@@ -1315,12 +1387,16 @@ void FilesBackend::setSearchQuery(const QString &query) {
 
 void FilesBackend::setViewMode(const QString &mode) {
     if (!validViewMode(mode) || viewMode_ == mode) return;
-    if (viewMode_ == QStringLiteral("occupation")) cancelOccupation();
+    if (viewMode_ == QStringLiteral("details")) {
+        cancelOccupation();
+        items_.clearOccupation();
+    }
     viewMode_ = mode;
     emit viewModeChanged();
     if (mode == QStringLiteral("tree") || mode == QStringLiteral("miller"))
         rebuildMillerColumns();
-    if (mode == QStringLiteral("occupation")) runOccupation();
+    if (mode == QStringLiteral("details") && occupationDetailsEnabled_)
+        runOccupation();
 }
 
 void FilesBackend::rebuildMillerColumns() {
@@ -1503,7 +1579,10 @@ void FilesBackend::cancelOccupation() {
 
 void FilesBackend::runOccupation() {
     cancelOccupation();
-    if (currentPath_.isEmpty() || viewMode_ != QStringLiteral("occupation")) return;
+    if (currentPath_.isEmpty() || viewMode_ != QStringLiteral("details")
+        || !occupationDetailsEnabled_) return;
+    items_.clearOccupation();
+    occupationRows_.clear();
     const quint64 revision = ++occupationRevision_;
     const QString root = currentPath_;
     QStringList arguments = {
@@ -1536,6 +1615,7 @@ void FilesBackend::runOccupation() {
                                     &logicalSize, &scannedEntries, &fileCount,
                                     &directoryCount, &partial)) {
                 occupationRows_.clear();
+                items_.clearOccupation();
                 occupationAllocatedSize_.clear();
                 occupationLogicalSize_.clear();
                 occupationScannedEntries_ = 0;
@@ -1544,6 +1624,15 @@ void FilesBackend::runOccupation() {
                 occupationPartial_ = true;
                 setStatus(QStringLiteral("synapse.files.status.occupation-failed"));
             } else {
+                QVector<ItemModel::OccupationProjection> projection;
+                projection.reserve(records.size());
+                for (const OccupationModel::Record &record : std::as_const(records)) {
+                    projection.append(ItemModel::OccupationProjection{
+                        record.path, record.logicalSize, record.allocatedSize,
+                        record.sharePermille, record.fileCount, record.directoryCount,
+                        record.complete});
+                }
+                items_.replaceOccupation(projection);
                 occupationRows_.replace(std::move(records));
                 occupationAllocatedSize_ = allocatedSize;
                 occupationLogicalSize_ = logicalSize;
@@ -1560,7 +1649,8 @@ void FilesBackend::runOccupation() {
 }
 
 void FilesBackend::refreshOccupation() {
-    if (viewMode_ == QStringLiteral("occupation")) runOccupation();
+    if (viewMode_ == QStringLiteral("details") && occupationDetailsEnabled_)
+        runOccupation();
 }
 
 void FilesBackend::selectOccupationItem(int row) {

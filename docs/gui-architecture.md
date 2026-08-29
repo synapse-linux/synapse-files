@@ -198,7 +198,7 @@ The opt-in `--workspace-preview` surface owns a bounded collection of host-side
 `FilesBackend` sessions: at most four tabs, two panes per tab and 32 history
 entries per pane. Every pane has an independent typed item model, canonical
 location, local filter, history, hidden-file state and exact
-`grid|list|details|columns|tree|miller|occupation` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
+`grid|list|details|columns|tree|miller` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
 swapping panes changes only host-owned references.
 
 Workspace panes use the same guarded mutation authority as the legacy GUI. A
@@ -211,10 +211,13 @@ closed during that interval, while QML displays only typed plan fields and the
 host-derived confirmation phrase. The direct `FilesBackend` read-only constructor
 mode remains tested for callers that deliberately need a non-mutating session.
 
-Details is a horizontally reachable typed table over the current item model. In
-addition to name/type/time it exposes validated logical and allocated size,
-permission bits, numeric owner, hard-link count and inode; canonical paths remain
-private. Vertical Columns reuses the same typed item model. Tree is a connected,
+Details is a horizontally reachable typed table over the current item model.
+Name is mandatory; the user selects any subset of ten reviewed optional fields:
+type, logical size, allocated size, modified time, permissions, numeric owner,
+hard-link count, inode, Folder Occupation and recursive Contents. The host keeps a
+stable semantic order and accepts no arbitrary field ID. The chosen set persists
+owner-only and is shared across panes; canonical paths remain private. Vertical
+Columns reuses the same typed item model. Tree is a connected,
 flattened directory hierarchy with bounded depth, explicit host-owned expanded
 state, guide masks and plus/minus affordances. QML receives name/icon/depth/guide
 roles and row indexes, never a node path. Miller Columns owns
@@ -262,8 +265,8 @@ structural change; raw paths never enter drag MIME data or QML.
 
 ## Folder Occupation
 
-Folder Occupation is a separate typed per-pane view, not an Inspector shortcut.
-The C authority scans at most 65,536 metadata entries to depth 64 with a 2.5-second
+Folder Occupation is an opt-in Details field rather than a separate view or
+Inspector shortcut. The C authority scans at most 65,536 metadata entries to depth 64 with a 2.5-second
 monotonic deadline, descriptor-relative traversal, no symlink following and no
 mount crossing. A bounded device/inode set prevents hard-linked file extents from
 being charged twice. Logical length and allocated `st_blocks` bytes remain
@@ -271,22 +274,23 @@ separate, which makes sparse files visible rather than conflating apparent and
 physical usage.
 
 The host validates exact `synapse.files.occupation/v1`, retains each direct-child
-path privately and projects only names, semantic icons, formatted and numeric
-sizes, descendant counts, per-mille share, navigation and completeness. QML uses
-ordinary clipped Rectangles for a proportional band and per-row bars; it has no
-scan arguments or path roles. Selecting a row reconciles it into the ordinary
-item model/Inspector, while activation navigates through a fixed row invokable.
-Leaving the view kills the owned process and invalidates its revision. Entry,
-result, depth, deadline, unreadable, mount or overflow conditions are explicitly
-shown as partial.
+path privately and reconciles records into the ordinary item model by canonical
+identity. QML receives only formatted logical/allocated sizes, descendant counts,
+per-mille share and completeness. It uses an ordinary clipped Rectangle for the
+optional per-folder bar and has no scan arguments or path roles. The scan starts
+only when Details and either Occupation or Contents is selected. Disabling both,
+navigating or leaving Details kills the owned process and invalidates its
+revision. Entry, result, depth, deadline, unreadable, mount or overflow conditions
+are explicitly shown as partial.
 
 ## Persistent workspace and inspector lifecycle
 
 A separate `synapse.files.workspace-state/v1` persists bounded Quick Access
-groups, recent canonical locations and closed-tab pane snapshots. Paths are
-private `QuickAccessModel::Record` fields; roles expose only name, group and
-semantic icon. State parsing is all-or-nothing, and owner-only atomic save rejects
-symlink/file-type substitution.
+groups, recent canonical locations, closed-tab pane snapshots and the allow-listed
+Details field set. Name must be present; unknown, duplicate or excessive field
+IDs reject the whole state. Paths are private `QuickAccessModel::Record` fields;
+roles expose only name, group and semantic icon. State parsing is all-or-nothing,
+and owner-only atomic save rejects symlink/file-type substitution.
 
 Each backend watches at most its current canonical directory and parent. Events
 are debounced for 120 ms and reload through the ordinary exact-major list

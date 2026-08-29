@@ -67,6 +67,7 @@ class FilesWorkspace final : public QObject {
     Q_PROPERTY(bool canAddTab READ canAddTab NOTIFY workspaceChanged)
     Q_PROPERTY(bool canCloseTab READ canCloseTab NOTIFY workspaceChanged)
     Q_PROPERTY(bool layoutLoaded READ layoutLoaded CONSTANT)
+    Q_PROPERTY(QStringList detailColumns READ detailColumns NOTIFY detailColumnsChanged)
     Q_PROPERTY(QString layoutStatusMessageId READ layoutStatusMessageId NOTIFY layoutStatusChanged)
 
   public:
@@ -91,6 +92,7 @@ class FilesWorkspace final : public QObject {
     bool canAddTab() const;
     bool canCloseTab() const;
     bool layoutLoaded() const;
+    QStringList detailColumns() const;
     QString layoutStatusMessageId() const;
 
     void start();
@@ -112,6 +114,9 @@ class FilesWorkspace final : public QObject {
     Q_INVOKABLE QString beginInternalDrag(int slot);
     Q_INVOKABLE bool dropInternalDrag(const QString &token, int slot, bool move);
     Q_INVOKABLE void cancelInternalDrag(const QString &token);
+    Q_INVOKABLE bool detailColumnVisible(const QString &id) const;
+    Q_INVOKABLE bool setDetailColumnVisible(const QString &id, bool visible);
+    Q_INVOKABLE void resetDetailColumns();
     Q_INVOKABLE bool saveLayout();
 
   signals:
@@ -119,6 +124,7 @@ class FilesWorkspace final : public QObject {
     void activePaneChanged();
     void actionPaneChanged();
     void stateChanged();
+    void detailColumnsChanged();
     void layoutStatusChanged();
     void initialLoadFinished(bool success);
 
@@ -159,6 +165,7 @@ class FilesWorkspace final : public QObject {
     void createTab(const TabDefinition &definition);
     void connectPane(FilesBackend *pane);
     void propagateClipboard(const QStringList &paths, bool move);
+    void propagateDetailColumns();
     void refreshOperationOwner();
     void updateWorkspaceSignals();
     Tab *currentTab();
@@ -195,6 +202,7 @@ class FilesWorkspace final : public QObject {
     FilesBackend *operationPane_ = nullptr;
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
+    QStringList detailColumns_;
     QString dragToken_;
     QStringList dragPaths_;
     bool layoutLoaded_ = false;

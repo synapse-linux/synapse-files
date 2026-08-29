@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.11' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.12' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -550,7 +550,7 @@ fi
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.11' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.12' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
@@ -709,7 +709,7 @@ assert f'{width}x{height}'==expected,(width,height,expected)
 PY
     done
   done
-  for view_mode in grid list details columns tree miller occupation; do
+  for view_mode in grid list details columns tree miller; do
     mkdir -p "$work/config-view-$view_mode"
     (cd "$work" && XDG_CONFIG_HOME="$work/config-view-$view_mode" \
       QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -725,6 +725,37 @@ PY
     fi
     [[ -s "$work/view-$view_mode.png" ]]
   done
+  mkdir -p "$work/config-details-custom"
+  cat >"$work/config-details-custom/workspace-state-v1.json" <<'JSON'
+{"schema":"synapse.files.workspace-state/v1","quickAccess":[{"name":"favorites","paths":[]}],"recents":[],"closedTabs":[],"detailColumns":["name","type","logical-size","modified","occupation","contents"]}
+JSON
+  chmod 0600 "$work/config-details-custom/workspace-state-v1.json"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-details-custom" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-details-custom/layout-v1.json" \
+    --test-view-mode details --test-window-size 900x600 \
+    --test-ready-timeout 12000 --test-screenshot "$work/details-custom-fields.png" \
+    >"$work/details-custom-fields.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/details-custom-fields.log"; then
+    cat "$work/details-custom-fields.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/details-custom-fields.png" ]]
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-details-custom" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-details-custom/layout-v1.json" \
+    --test-details-fields-preview --test-window-size 900x600 \
+    --test-ready-timeout 12000 --test-screenshot "$work/details-field-chooser.png" \
+    >"$work/details-field-chooser.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/details-field-chooser.log"; then
+    cat "$work/details-field-chooser.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/details-field-chooser.png" ]]
   mkdir -p "$work/config-context-actions"
   (cd "$work" && XDG_CONFIG_HOME="$work/config-context-actions" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -893,7 +924,7 @@ dynamic={
   *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','undo','redo','grid','list','hidden-toggle','open','copy','cut','paste','trash','delete','archive-list','clear-selection')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
   *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
-  *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller','occupation')),
+  *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller')),
   *(f'synapse.files.recursive-search.provider.{x}' for x in ('streaming','index')),
 }
 required=static|dynamic
@@ -930,6 +961,7 @@ assert 'activateRecursiveResult(' in recursive
 assert 'function openReviewContextActions()' in workspace
 assert 'function openReviewRecursiveSearch()' in workspace
 assert 'function openReviewInspector()' in workspace
+assert 'function openReviewDetailsFields()' in workspace
 assert 'function openReviewArchive()' in workspace
 for source in (legacy,workspace):
     for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
@@ -947,16 +979,20 @@ for source in (legacy,workspace):
     assert 'function openReviewMoreMenu()' in source
 assert 'readonly property bool verticalSplit:' in workspace
 assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
-assert 'model: ["grid", "list", "details", "columns", "tree", "miller", "occupation"]' in workspace
+assert 'model: ["grid", "list", "details", "columns", "tree", "miller"]' in workspace
+assert 'model: ["grid", "list", "details", "columns", "tree", "miller", "occupation"]' not in workspace
+assert 'synapse.files.view.occupation' not in qml
 assert 'pane.millerColumns' in workspace
 assert 'pane.selectMillerItem(' in workspace
 assert 'pane.openMillerItem(' in workspace
 assert 'pane.treeRows' in workspace
 assert 'pane.toggleTreeItem(' in workspace
 assert 'pane.activateTreeItem(' in workspace
-assert 'pane.occupationRows' in workspace
-assert 'pane.selectOccupationItem(' in workspace
-assert 'pane.activateOccupationItem(' in workspace
+assert 'filesWorkspace.detailColumns.indexOf(' in workspace
+assert 'filesWorkspace.setDetailColumnVisible(' in workspace
+assert 'filesWorkspace.resetDetailColumns()' in workspace
+assert 'detailRow.occupationAllocatedSize' in workspace
+assert 'detailRow.occupationSharePermille' in workspace
 assert 'source: window.iconSource("action-forward", 30)' not in workspace
 assert workspace.count('target: null') == 2
 assert 'enabled: pane && pane.viewMode === "grid"' in workspace

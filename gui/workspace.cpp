@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSaveFile>
+#include <QSet>
 #include <QUuid>
 
 #include <algorithm>
@@ -18,6 +19,39 @@ namespace {
 
 constexpr int kMaximumPathBytes = 4096;
 constexpr int kMaximumFilterBytes = 255;
+
+const QStringList &supportedDetailColumns() {
+    static const QStringList columns = {
+        QStringLiteral("name"), QStringLiteral("type"), QStringLiteral("logical-size"),
+        QStringLiteral("allocated"), QStringLiteral("modified"),
+        QStringLiteral("permissions"), QStringLiteral("owner"),
+        QStringLiteral("links"), QStringLiteral("inode"),
+        QStringLiteral("occupation"), QStringLiteral("contents")};
+    return columns;
+}
+
+QStringList defaultDetailColumns() {
+    return {QStringLiteral("name"), QStringLiteral("type"),
+            QStringLiteral("logical-size"), QStringLiteral("allocated"),
+            QStringLiteral("modified")};
+}
+
+bool parseDetailColumns(const QJsonValue &value, QStringList *columns) {
+    if (!value.isArray() || !columns) return false;
+    const QJsonArray values = value.toArray();
+    if (values.isEmpty() || values.size() > supportedDetailColumns().size()) return false;
+    QSet<QString> selected;
+    for (const QJsonValue &entry : values) {
+        if (!entry.isString() || !supportedDetailColumns().contains(entry.toString())
+            || selected.contains(entry.toString())) return false;
+        selected.insert(entry.toString());
+    }
+    if (!selected.contains(QStringLiteral("name"))) return false;
+    columns->clear();
+    for (const QString &id : supportedDetailColumns())
+        if (selected.contains(id)) columns->append(id);
+    return true;
+}
 
 bool validLayoutPath(const QString &path) {
     return !path.isEmpty() && path.startsWith(QLatin1Char('/')) && !path.contains(QChar::Null) &&
@@ -121,6 +155,7 @@ FilesWorkspace::FilesWorkspace(QString backendPath, QString initialPath, bool sh
       initialShowHidden_(showHidden), layoutPath_(std::move(layoutPath)),
       statePath_(QFileInfo(layoutPath_).absolutePath() + QStringLiteral("/workspace-state-v1.json")),
       quickAccessModel_(this), recentModel_(this), tabModel_(this) {
+    detailColumns_ = defaultDetailColumns();
     stateSaveTimer_.setSingleShot(true);
     stateSaveTimer_.setInterval(150);
     connect(&stateSaveTimer_, &QTimer::timeout, this, [this]() { (void)writeState(); });
@@ -177,6 +212,7 @@ bool FilesWorkspace::split() const {
 bool FilesWorkspace::canAddTab() const { return tabs_.size() < kMaximumTabs; }
 bool FilesWorkspace::canCloseTab() const { return tabs_.size() > 1; }
 bool FilesWorkspace::layoutLoaded() const { return layoutLoaded_; }
+QStringList FilesWorkspace::detailColumns() const { return detailColumns_; }
 QString FilesWorkspace::layoutStatusMessageId() const { return layoutStatusMessageId_; }
 
 void FilesWorkspace::start() {
@@ -390,6 +426,37 @@ void FilesWorkspace::cancelInternalDrag(const QString &token) {
     dragPaths_.clear();
 }
 
+bool FilesWorkspace::detailColumnVisible(const QString &id) const {
+    return supportedDetailColumns().contains(id) && detailColumns_.contains(id);
+}
+
+bool FilesWorkspace::setDetailColumnVisible(const QString &id, bool visible) {
+    if (!supportedDetailColumns().contains(id) || id == QStringLiteral("name")) return false;
+    QSet<QString> selected(detailColumns_.cbegin(), detailColumns_.cend());
+    if (visible) selected.insert(id);
+    else selected.remove(id);
+    QStringList normalized;
+    for (const QString &candidate : supportedDetailColumns())
+        if (selected.contains(candidate)) normalized.append(candidate);
+    if (normalized == detailColumns_) return true;
+    detailColumns_ = std::move(normalized);
+    propagateDetailColumns();
+    scheduleStateSave();
+    emit detailColumnsChanged();
+    emit stateChanged();
+    return true;
+}
+
+void FilesWorkspace::resetDetailColumns() {
+    const QStringList defaults = defaultDetailColumns();
+    if (detailColumns_ == defaults) return;
+    detailColumns_ = defaults;
+    propagateDetailColumns();
+    scheduleStateSave();
+    emit detailColumnsChanged();
+    emit stateChanged();
+}
+
 bool FilesWorkspace::saveLayout() {
     if (operationLocked()) {
         setLayoutStatus(QStringLiteral("synapse.files.workspace.layout-unready"));
@@ -537,8 +604,7 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
                  definition.viewMode != QStringLiteral("details") &&
                  definition.viewMode != QStringLiteral("columns") &&
                  definition.viewMode != QStringLiteral("tree") &&
-                 definition.viewMode != QStringLiteral("miller") &&
-                 definition.viewMode != QStringLiteral("occupation")) ||
+                 definition.viewMode != QStringLiteral("miller")) ||
                 !pane.value(QStringLiteral("hidden")).isBool() ||
                 !pane.value(QStringLiteral("history")).isArray())
                 return false;
@@ -590,6 +656,11 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
         !root.value(QStringLiteral("quickAccess")).isArray() ||
         !root.value(QStringLiteral("recents")).isArray() ||
         !root.value(QStringLiteral("closedTabs")).isArray())
+        return false;
+
+    QStringList details = defaultDetailColumns();
+    if (root.contains(QStringLiteral("detailColumns"))
+        && !parseDetailColumns(root.value(QStringLiteral("detailColumns")), &details))
         return false;
 
     QVector<QuickGroup> groups;
@@ -652,8 +723,7 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
                  pane.viewMode != QStringLiteral("details") &&
                  pane.viewMode != QStringLiteral("columns") &&
                  pane.viewMode != QStringLiteral("tree") &&
-                 pane.viewMode != QStringLiteral("miller") &&
-                 pane.viewMode != QStringLiteral("occupation")))
+                 pane.viewMode != QStringLiteral("miller")))
                 return false;
             pane.showHidden = object.value(QStringLiteral("hidden")).toBool();
             pane.history = {pane.path};
@@ -665,6 +735,7 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
     quickGroups_ = std::move(groups);
     recents_ = std::move(recents);
     closedTabs_ = std::move(closed);
+    detailColumns_ = std::move(details);
     return true;
 }
 
@@ -679,6 +750,8 @@ bool FilesWorkspace::writeState() {
     }
     QJsonArray recentValues;
     for (const QString &path : recents_) recentValues.append(path);
+    QJsonArray detailValues;
+    for (const QString &column : detailColumns_) detailValues.append(column);
     QJsonArray closedValues;
     for (const TabDefinition &tab : std::as_const(closedTabs_)) {
         QJsonArray panes;
@@ -694,7 +767,8 @@ bool FilesWorkspace::writeState() {
                             QStringLiteral("synapse.files.workspace-state/v1")},
                            {QStringLiteral("quickAccess"), groupValues},
                            {QStringLiteral("recents"), recentValues},
-                           {QStringLiteral("closedTabs"), closedValues}};
+                           {QStringLiteral("closedTabs"), closedValues},
+                           {QStringLiteral("detailColumns"), detailValues}};
     QByteArray content = QJsonDocument(root).toJson(QJsonDocument::Compact);
     content.append('\n');
     if (content.size() > kMaximumStateBytes) return false;
@@ -772,6 +846,8 @@ FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
         Q_ASSERT(configured);
     }
     pane->setSharedClipboard(clipboardPaths_, clipboardMove_);
+    pane->setOccupationDetailsEnabled(detailColumns_.contains(QStringLiteral("occupation"))
+                                      || detailColumns_.contains(QStringLiteral("contents")));
     pane->setClipboardPublisher([this](const QStringList &paths, bool move) {
         propagateClipboard(paths, move);
     });
@@ -818,6 +894,15 @@ void FilesWorkspace::propagateClipboard(const QStringList &paths, bool move) {
     for (Tab &tab : tabs_) {
         for (FilesBackend *pane : tab.panes)
             pane->setSharedClipboard(clipboardPaths_, clipboardMove_);
+    }
+}
+
+void FilesWorkspace::propagateDetailColumns() {
+    const bool enabled = detailColumns_.contains(QStringLiteral("occupation"))
+        || detailColumns_.contains(QStringLiteral("contents"));
+    for (Tab &tab : tabs_) {
+        for (FilesBackend *pane : tab.panes)
+            pane->setOccupationDetailsEnabled(enabled);
     }
 }
 

@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.2.0-alpha.11 (hierarchy and occupation correction in progress)
+## 0.2.0-alpha.12 (selectable Details fields in progress)
+
+- Record scoped physical feedback that Alpha 11's richer Details columns are much better, while rejecting an arbitrary fixed field set and Folder Occupation as a separate view.
+- Replace the seventh view with a bounded Details field chooser; Name remains mandatory and ten reviewed optional fields can be shown or hidden without accepting arbitrary IDs.
+- Persist the selected field set in owner-only atomic `synapse.files.workspace-state/v1`; reject unknown, duplicate, missing-Name and excessive stored selections.
+- Keep a stable semantic column order while making visibility user-controlled and resettable to the standard Name, Type, logical size, allocated size and modified set.
+- Integrate Folder Occupation and recursive Contents as opt-in Details fields. The existing C11 scan runs only when Details plus either field is active and cancels on disable, navigation or view change.
+- Reconcile recursive allocation, logical size, proportional share and descendant counts into the host-owned item model by private path; QML receives only typed display roles and no canonical path.
+- Preserve the bounded occupation CLI contract and all symlink, mount, hard-link, entry, depth, deadline and partial-result safeguards.
+
+## 0.2.0-alpha.11 (physically superseded)
 
 - Record physical rejection of Alpha 10's flat pseudo-tree, intrusive Miller arrows, sparse Details table and view-agnostic drop target.
 - Replace the pseudo-tree with a host-owned connected directory hierarchy using explicit expanded/collapsed nodes, branch guides and plus/minus controls; paths remain private.

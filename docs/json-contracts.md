@@ -268,19 +268,24 @@ path, kind, logical/allocated bytes and formatted sizes, descendant counts,
 `navigable` and `complete`. Rows sort by descending allocated bytes, then logical
 bytes and name. The GUI accepts at most 256 rows, removes paths from its QML
 projection and derives an integer per-mille share. Its fixed scan uses 65,536
-entries, depth 64 and a 2.5-second deadline; leaving the view cancels the owned
-process. Partial data is labeled rather than represented as exact.
+entries, depth 64 and a 2.5-second deadline. It runs only when Details plus the
+allow-listed `occupation` or `contents` field is enabled; disabling both,
+navigating or leaving Details cancels the owned process. Partial data is labeled
+rather than represented as exact.
 
 ## Workspace state contract
 
 `synapse.files.workspace-state/v1` is separate from layout geometry. It contains
 1–8 Quick Access groups with at most 16 normalized paths each, up to 64 unique
 recent paths and up to eight closed tabs with one or two bounded pane snapshots.
-Quick Access models expose name/group/icon only; stored paths remain host-private.
-The whole state is capped at 256 KiB and written via owner-only `QSaveFile`
-without direct-write fallback. Unknown major, duplicate/invalid fields, excess
-counts, non-normalized paths and symlinked state reject the entire state and open
-a safe default Favorites group.
+An optional `detailColumns` array stores a unique subset, always including
+`name`, of `name|type|logical-size|allocated|modified|permissions|owner|links|inode|occupation|contents`.
+The host restores fields in that canonical semantic order. Quick Access models
+expose name/group/icon only; stored paths remain host-private. The whole state is
+capped at 256 KiB and written via owner-only `QSaveFile` without direct-write
+fallback. Unknown major, duplicate/invalid fields, excess counts, missing `name`,
+non-normalized paths and symlinked state reject the entire state and open safe
+defaults.
 
 ## Workspace layout contract
 
@@ -312,7 +317,7 @@ carry action IDs, commands, confirmation tokens or arbitrary argv.
 A layout contains 1–4 tabs and 1–2 panes per tab. Each history contains 1–32
 normalized absolute paths and `history[historyIndex]` must equal `path`. Filters
 are limited to 255 UTF-8 bytes and `view` is exactly `grid`, `list`, `details`,
-`columns`, `tree`, `miller` or `occupation`. The whole
+`columns`, `tree` or `miller`. The whole
 file is capped at 256 KiB. Unknown schema majors and malformed or excessive
 values discard the entire layout and open one safe default pane. Saving uses an
 atomic no-fallback replacement and owner-only file permissions.
