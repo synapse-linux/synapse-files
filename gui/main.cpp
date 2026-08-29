@@ -152,6 +152,10 @@ static QString defaultThemeProviderPath() {
     return QStringLiteral("/usr/bin/synapse-theme");
 }
 
+static QString defaultIndexProviderPath() {
+    return QStringLiteral("/usr/bin/synapse-files-index");
+}
+
 static QString validatedExecutable(const QString &candidate) {
     const QFileInfo information(candidate);
     if (!information.isAbsolute() || !information.exists() || !information.isFile()
@@ -176,6 +180,9 @@ int main(int argc, char **argv) {
         QStringLiteral("path"));
     const QCommandLineOption themeProviderOption(QStringLiteral("theme-provider"),
         QStringLiteral("Authoritative synapse-theme executable (development/testing only)."),
+        QStringLiteral("path"));
+    const QCommandLineOption indexProviderOption(QStringLiteral("index-provider"),
+        QStringLiteral("Optional Synapse Files index executable (development/testing only)."),
         QStringLiteral("path"));
     const QCommandLineOption startOption(QStringLiteral("start"),
         QStringLiteral("Initial directory."), QStringLiteral("path"));
@@ -213,7 +220,8 @@ int main(int argc, char **argv) {
     const QCommandLineOption testRecursiveSearchOption(
         QStringLiteral("test-recursive-search-preview"),
         QStringLiteral("Open a fixed bounded recursive search during workspace testing."));
-    parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
+    parser.addOptions({backendOption, themeProviderOption, indexProviderOption, startOption,
+                       hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
                        testPaletteOption, testMoreMenuOption, testViewModeOption,
@@ -240,6 +248,13 @@ int main(int argc, char **argv) {
     const QString themeProviderPath = validatedExecutable(requestedThemeProvider);
     if (parser.isSet(themeProviderOption) && themeProviderPath.isEmpty()) {
         qCritical("synapse-files-gui: authoritative theme provider is unavailable");
+        return 2;
+    }
+    const QString requestedIndexProvider = parser.isSet(indexProviderOption)
+        ? parser.value(indexProviderOption) : defaultIndexProviderPath();
+    const QString indexProviderPath = validatedExecutable(requestedIndexProvider);
+    if (parser.isSet(indexProviderOption) && indexProviderPath.isEmpty()) {
+        qCritical("synapse-files-gui: index provider is unavailable");
         return 2;
     }
 
@@ -300,7 +315,7 @@ int main(int argc, char **argv) {
     std::unique_ptr<FilesWorkspace> workspace;
     if (workspacePreview) {
         workspace = std::make_unique<FilesWorkspace>(backendPath, initialPath,
-            parser.isSet(hiddenOption), layoutPath);
+            parser.isSet(hiddenOption), layoutPath, indexProviderPath);
         if (!testViewMode.isEmpty()) {
             auto *pane = qobject_cast<FilesBackend *>(workspace->activePane());
             if (!pane) return 3;
@@ -308,7 +323,7 @@ int main(int argc, char **argv) {
         }
     } else {
         backend = std::make_unique<FilesBackend>(backendPath, initialPath,
-            parser.isSet(hiddenOption));
+            parser.isSet(hiddenOption), nullptr, false, indexProviderPath);
     }
     LocalizationManager localization;
     if (!localization.initialize(parser.value(localeOption))) {

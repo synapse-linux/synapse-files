@@ -538,6 +538,55 @@ private slots:
         QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.search-invalid"));
     }
 
+    void indexProviderIsPreferredAndStreamingRemainsFallback() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString target = root + QStringLiteral("/needle-folder");
+        QVERIFY(QDir().mkpath(target));
+        const QString providerPath = temporary.path() + QStringLiteral("/index-provider");
+        QFile provider(providerPath);
+        QVERIFY(provider.open(QIODevice::WriteOnly));
+        const QByteArray response = QByteArray("{\"schema\":\"synapse.files.search/v1\",\"provider\":\"index\",\"root\":\"")
+            + root.toUtf8()
+            + QByteArray("\",\"query\":\"needle\",\"returnedCount\":1,\"scannedEntries\":1,\"matchedEntries\":1,\"openedDirectories\":0,\"skippedDirectories\":0,\"maximumDepth\":0,\"entryLimitHit\":false,\"resultLimitHit\":false,\"deadlineHit\":false,\"items\":[{\"name\":\"needle-folder\",\"path\":\"")
+            + target.toUtf8()
+            + QByteArray("\",\"kind\":\"directory\",\"icon\":\"file-folder\",\"size\":\"0 B\",\"sizeBytes\":0,\"modifiedEpoch\":1,\"score\":20}]}\n");
+        const QByteArray script = QByteArray("#!/bin/sh\nprintf '%s' '") + response + QByteArray("'\n");
+        QCOMPARE(provider.write(script), qint64(script.size()));
+        provider.close();
+        QVERIFY(QFile::setPermissions(providerPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+
+        FilesBackend indexed(backendPath, root, false, nullptr, false, providerPath);
+        QSignalSpy initial(&indexed, &FilesBackend::initialLoadFinished);
+        indexed.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        indexed.requestRecursiveSearch(QStringLiteral("needle"), QStringLiteral("any"),
+                                       QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!indexed.recursiveSearchBusy(), 5000);
+        QCOMPARE(indexed.recursiveSearchProvider(), QStringLiteral("index"));
+        QCOMPARE(indexed.recursiveResults()->rowCount(), 1);
+
+        QVERIFY(provider.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QByteArray failing("#!/bin/sh\nexit 1\n");
+        QCOMPARE(provider.write(failing), qint64(failing.size()));
+        provider.close();
+        QVERIFY(QFile::setPermissions(providerPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+        FilesBackend fallback(backendPath, root, false, nullptr, false, providerPath);
+        QSignalSpy fallbackInitial(&fallback, &FilesBackend::initialLoadFinished);
+        fallback.start();
+        QTRY_COMPARE_WITH_TIMEOUT(fallbackInitial.size(), 1, 8000);
+        fallback.requestRecursiveSearch(QStringLiteral("needle"), QStringLiteral("any"),
+                                        QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!fallback.recursiveSearchBusy(), 8000);
+        QCOMPARE(fallback.recursiveSearchProvider(), QStringLiteral("streaming"));
+        QCOMPARE(fallback.recursiveResults()->rowCount(), 1);
+    }
+
     void tamperedRecursiveSearchFailsClosed() {
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());

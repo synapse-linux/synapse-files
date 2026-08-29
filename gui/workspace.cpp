@@ -76,8 +76,9 @@ void WorkspaceTabModel::tabChanged(int row) {
 }
 
 FilesWorkspace::FilesWorkspace(QString backendPath, QString initialPath, bool showHidden,
-                               QString layoutPath, QObject *parent)
+                               QString layoutPath, QString indexProviderPath, QObject *parent)
     : QObject(parent), backendPath_(std::move(backendPath)),
+      indexProviderPath_(std::move(indexProviderPath)),
       initialPath_(QDir::cleanPath(QFileInfo(initialPath).absoluteFilePath())),
       initialShowHidden_(showHidden), layoutPath_(std::move(layoutPath)), tabModel_(this) {
     QVector<TabDefinition> definitions;
@@ -438,11 +439,13 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
 }
 
 FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
-    auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this, false);
+    auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this,
+                                  false, indexProviderPath_);
     if (!pane->configureSession(definition.history, definition.historyIndex, definition.filter,
                                 definition.viewMode)) {
         delete pane;
-        pane = new FilesBackend(backendPath_, initialPath_, initialShowHidden_, this, false);
+        pane = new FilesBackend(backendPath_, initialPath_, initialShowHidden_, this, false,
+                                indexProviderPath_);
         const bool configured =
             pane->configureSession({initialPath_}, 0, QString(), QStringLiteral("grid"));
         Q_ASSERT(configured);

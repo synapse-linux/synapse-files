@@ -734,6 +734,12 @@ PY
     echo 'GUI accepted a relative theme provider' >&2
     exit 1
   fi
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --index-provider relative-provider --start "$hostile" \
+      --test-ready-timeout 2000 >/dev/null 2>&1; then
+    echo 'GUI accepted a relative index provider' >&2
+    exit 1
+  fi
   [[ $(sha256sum "$work/gui-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/gui-en_US.png" | cut -d' ' -f1) ]]
   [[ $(sha256sum "$work/batch-rename-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/batch-rename-en_US.png" | cut -d' ' -f1) ]]
   [[ $(sha256sum "$work/goto-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/goto-en_US.png" | cut -d' ' -f1) ]]

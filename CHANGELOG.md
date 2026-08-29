@@ -14,7 +14,9 @@
 - Add a cancellable recursive-search surface that exposes typed results but keeps executable selection and fixed argv in the host; retain `streaming`/`index` as the only provider enums.
 - Add a searchable/pinnable first-party context action surface over opaque host action IDs; no action ID, third-party handler or argv enters QML.
 - Add opaque UUID drag tokens for guarded intra-workspace copy/move planning. QML receives no source paths, and invalid/stale tokens fail closed.
-- Keep this candidate source-only while the format-neutral index provider, persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
+- Add fixed-argv preference for the independently released format-neutral `synapse-files-index` provider; accept only exact provider `index`, then fall back automatically to bounded streaming on absence, failure, timeout, malformed data or unsupported identity.
+- Validate integration against `synapse-files-index` commit `1282d60868c02656a016e89003ed2f143f40dd7e`; QML receives only the existing typed search model and provider enum.
+- Keep this candidate source-only while persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
 
 ## 0.2.0-alpha.9 (physical template correction)
 

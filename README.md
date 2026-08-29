@@ -144,8 +144,10 @@ returns only column/row indexes for navigation, selection and opening. Up to fou
 ancestor/current columns are loaded through the same capped list contract and
 scroll horizontally on narrow windows. The workspace now also provides a cancellable bounded recursive metadata search,
 a searchable/pinnable first-party context action surface and opaque-token
-internal drag planning. Streaming search stays the fallback contract; the
-format-neutral index provider remains a separate current-release leaf. This
+internal drag planning. Streaming search stays the fallback contract. When the independently installed
+absolute `/usr/bin/synapse-files-index` passes its exact query contract, the host
+prefers provider `index`; absence, timeout, nonzero exit, malformed fields,
+unknown identity or stale root falls back to streaming without involving QML. This
 remains offline source work: persistent state/provider leaves and physical
 functional acceptance are still required before packaging.
 
@@ -186,7 +188,8 @@ streaming as the current baseline and explicitly does not authorize an index.
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick
 Controls and requires the first-party `/usr/bin/synapse-theme` contract for
-managed theme integration. A GUI build must also pass `SEMANTIC_ICONS_ROOT` for
+managed theme integration. `/usr/bin/synapse-files-index` is an optional
+independent metadata provider; streaming remains functional without it. A GUI build must also pass `SEMANTIC_ICONS_ROOT` for
 the exact generated index pinned above; the build copies no source SVG and
 rejects any other generated pack. Packaging remains owned by
 `synapse-pkgbuilds/synapse-files`, but cannot be updated until GUI acceptance and

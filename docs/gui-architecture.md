@@ -224,7 +224,13 @@ hierarchy context.
 
 ## Recursive search, context actions and internal drag
 
-The C11 `search` command emits exact `synapse.files.search/v1`. Streaming walks
+The C11 `search` command and independent C17 index provider both emit exact
+`synapse.files.search/v1`. The host invokes only a validated absolute
+`synapse-files-index` executable with fixed `query`, root/query operands and
+fixed bound options. It accepts provider `index` only from that attempt. Any
+absence, timeout, nonzero exit, schema/provider mismatch or invalid item starts
+the fixed streaming request; raw provider errors and argv never enter QML.
+Streaming walks
 one canonical root through directory descriptors, never follows symlinks, does
 not cross mount devices by default, and enforces result, entry, depth and
 monotonic-deadline caps. It searches metadata names only, applies optional exact

@@ -320,7 +320,8 @@ class FilesBackend final : public QObject {
 
 public:
     explicit FilesBackend(QString backendPath, QString initialPath, bool showHidden,
-                          QObject *parent = nullptr, bool readOnly = false);
+                          QObject *parent = nullptr, bool readOnly = false,
+                          QString indexProviderPath = QString());
 
     QAbstractItemModel *items();
     QAbstractItemModel *places();
@@ -472,6 +473,8 @@ private:
     void loadDirectory(const QString &path, HistoryMode mode, int historyIndex = -1);
     void loadPreview(const ItemModel::Record &record);
     void clearPreview();
+    void runRecursiveSearch(quint64 revision, const QString &query, const QString &type,
+                            const QString &extension, bool tryIndex);
     void rebuildMillerColumns();
     void loadMillerColumn(int column, const QString &path, quint64 revision);
     void setStatus(const QString &messageId, const QString &argument = QString());
@@ -513,6 +516,7 @@ private:
     QStringList planArguments(const PendingPlan &plan, bool apply) const;
 
     QString backendPath_;
+    QString indexProviderPath_;
     QString initialPath_;
     ItemModel items_;
     PlaceModel places_;

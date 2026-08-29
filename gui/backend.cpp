@@ -686,8 +686,9 @@ void PlaceModel::setActivePath(const QString &path) {
 }
 
 FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
-                           bool readOnly)
-    : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
+                           bool readOnly, QString indexProviderPath)
+    : QObject(parent), backendPath_(std::move(backendPath)),
+      indexProviderPath_(std::move(indexProviderPath)), initialPath_(std::move(initialPath)),
       items_(this), places_(this), millerColumns_(this), recursiveResults_(this),
       batchRenameRows_(this), locationCompletions_(this), commands_(this),
       showHidden_(showHidden), readOnly_(readOnly) {
@@ -1222,27 +1223,53 @@ void FilesBackend::requestRecursiveSearch(const QString &query, const QString &t
     recursiveSearchTruncated_ = false;
     recursiveSearchBusy_ = true;
     emit recursiveSearchChanged();
-    QStringList arguments = {QStringLiteral("search"), currentPath_, query,
-                             QStringLiteral("--limit"), QStringLiteral("128"),
-                             QStringLiteral("--entry-limit"), QStringLiteral("65536"),
-                             QStringLiteral("--depth-limit"), QStringLiteral("64"),
-                             QStringLiteral("--deadline-ms"), QStringLiteral("2000"),
-                             QStringLiteral("--type"), type};
+    runRecursiveSearch(revision, query, type, extension, !indexProviderPath_.isEmpty());
+}
+
+void FilesBackend::runRecursiveSearch(quint64 revision, const QString &query,
+                                      const QString &type, const QString &extension,
+                                      bool tryIndex) {
+    QString program;
+    QStringList arguments;
+    int timeout = 3000;
+    if (tryIndex) {
+        program = indexProviderPath_;
+        arguments = {QStringLiteral("query"), currentPath_, query,
+                     QStringLiteral("--limit"), QStringLiteral("128"),
+                     QStringLiteral("--entry-limit"), QStringLiteral("1000000"),
+                     QStringLiteral("--deadline-ms"), QStringLiteral("1000"),
+                     QStringLiteral("--type"), type};
+        timeout = 1600;
+    } else {
+        program = backendPath_;
+        arguments = {QStringLiteral("search"), currentPath_, query,
+                     QStringLiteral("--limit"), QStringLiteral("128"),
+                     QStringLiteral("--entry-limit"), QStringLiteral("65536"),
+                     QStringLiteral("--depth-limit"), QStringLiteral("64"),
+                     QStringLiteral("--deadline-ms"), QStringLiteral("2000"),
+                     QStringLiteral("--type"), type};
+    }
     if (!extension.isEmpty()) arguments.append({QStringLiteral("--extension"), extension});
     if (showHidden_) arguments.append(QStringLiteral("--hidden"));
     arguments.append({QStringLiteral("--format"), QStringLiteral("json")});
     recursiveSearchCommand_ = new JsonCommand(
-        backendPath_, arguments, 8 * 1024 * 1024, 3000,
-        [this, revision, query](int exitCode, const QJsonObject &object,
-                                const QString &reason) {
+        program, arguments, 8 * 1024 * 1024, timeout,
+        [this, revision, query, type, extension, tryIndex](
+            int exitCode, const QJsonObject &object, const QString &reason) {
             if (revision != recursiveSearchRevision_) return;
             recursiveSearchCommand_ = nullptr;
-            recursiveSearchBusy_ = false;
             QVector<SearchResultModel::Record> records;
             QString provider;
             bool truncated = false;
-            if (!reason.isEmpty() || exitCode != 0 ||
-                !parseRecursiveSearch(object, query, &records, &provider, &truncated)) {
+            const bool valid = reason.isEmpty() && exitCode == 0 &&
+                parseRecursiveSearch(object, query, &records, &provider, &truncated) &&
+                provider == (tryIndex ? QStringLiteral("index") : QStringLiteral("streaming"));
+            if (!valid && tryIndex) {
+                runRecursiveSearch(revision, query, type, extension, false);
+                return;
+            }
+            recursiveSearchBusy_ = false;
+            if (!valid) {
                 recursiveResults_.clear();
                 recursiveSearchProvider_.clear();
                 recursiveSearchTruncated_ = false;

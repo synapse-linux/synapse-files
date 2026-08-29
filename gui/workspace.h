@@ -48,7 +48,8 @@ class FilesWorkspace final : public QObject {
 
   public:
     explicit FilesWorkspace(QString backendPath, QString initialPath, bool showHidden,
-                            QString layoutPath, QObject *parent = nullptr);
+                            QString layoutPath, QString indexProviderPath = QString(),
+                            QObject *parent = nullptr);
 
     QAbstractItemModel *tabs();
     int tabCount() const;
@@ -125,6 +126,7 @@ class FilesWorkspace final : public QObject {
     static constexpr int kMaximumLayoutBytes = 256 * 1024;
 
     QString backendPath_;
+    QString indexProviderPath_;
     QString initialPath_;
     bool initialShowHidden_ = false;
     QString layoutPath_;
