@@ -73,12 +73,15 @@ GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
 GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
 BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
+SEARCH_PROBE := $(BUILD_DIR)/bounded-search-probe
+BENCHMARK_OUTPUT ?= .work/bounded-search-benchmark
+BENCHMARK_REPETITIONS ?= 7
 ALL_TARGETS := $(BINARY)
 ifeq ($(GUI_ENABLED),1)
 ALL_TARGETS += $(GUI_BINARY)
 endif
 
-.PHONY: all cli gui clean test install
+.PHONY: all cli gui clean test benchmark-search install
 all: $(ALL_TARGETS)
 cli: $(BINARY)
 
@@ -130,6 +133,9 @@ $(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $
 		$(GUI_SOURCES) $(GUI_MOC) $(GUI_RCC) $(LDFLAGS) \
 		$$( $(PKG_CONFIG) --libs $(GUI_PACKAGES) )
 
+$(SEARCH_PROBE): tools/bounded-search-probe.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) -o "$@" "$<" $(LDFLAGS)
+
 $(BATCH_TEST_BINARY): tests/test_batch_rename.c src/synapse_files_batch_rename.c \
 		src/synapse_files_batch_rename.h src/synapse_files_ops.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
@@ -147,13 +153,18 @@ $(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui
 		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
-test: $(ALL_TARGETS) $(BATCH_TEST_BINARY) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
+test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
+	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
 	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \
 		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
 ifeq ($(GUI_ENABLED),1)
 	$(TEST_ENV) SYNAPSE_FILES_TEST_BACKEND="$(abspath $(BINARY))" "$(abspath $(GUI_TEST_BINARY))"
 endif
+
+benchmark-search: $(SEARCH_PROBE)
+	python3 tools/benchmark-bounded-search.py --probe "$(abspath $(SEARCH_PROBE))" \
+		--output "$(abspath $(BENCHMARK_OUTPUT))" --repetitions "$(BENCHMARK_REPETITIONS)"
 
 install: $(ALL_TARGETS)
 	install -D -m 0755 "$(BINARY)" "$(DESTDIR)$(BINDIR)/synapse-files"

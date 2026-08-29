@@ -1,6 +1,18 @@
 # Changelog
 
-## 0.2.0-alpha.3 (unreleased)
+## bounded-search-probe 0.1.0 (unreleased, uninstalled)
+
+- Add a C11 symlink-safe streaming metadata probe with explicit entry, result,
+  depth and monotonic-deadline bounds.
+- Add deterministic synthetic small/medium/large fixtures and seven-run
+  aggregation without storing result paths or creating an index.
+- Validate exact result-cap 64, entry-cap 500 and 1 ms cancellation behavior.
+- Record a 65,792-entry warm-cache p95 of 56,789 µs and peak process-local RSS of
+  2,104 KiB; keep indexing deferred pending physical cold-cache and privacy gates.
+- Reject the initial inherited `getrusage` RSS method and use post-exec
+  `/proc/self/status` `VmHWM` instead.
+
+## 0.2.0-alpha.3
 
 - Add the bounded C11 `complete` contract for absolute directory prefixes, with
   a 4,096-entry scan ceiling, 1–128 result cap, deterministic byte ordering and

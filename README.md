@@ -20,6 +20,9 @@ build/synapse-files-gui --workspace-preview --start "$HOME"
 
 # CLI-only systems and recovery media remain supported.
 CORE_ROOT=/path/to/staged/libsynapse-core make BUILD_GUI=0 all test
+
+# Generate the bounded, non-indexed synthetic search benchmark (not installed).
+CORE_ROOT=/path/to/staged/libsynapse-core make benchmark-search
 ```
 
 The TUI starts with the File pane focused. `Tab`/`Shift+Tab` switch between
@@ -105,6 +108,12 @@ multi-selection, copy/move/rename, create, Freedesktop Trash/restore, guarded
 deletion, deterministic revision-bound batch rename, bounded directory-prefix
 completion, rich icon fallbacks and bounded archive list/create/extract through
 libarchive.
+
+The uninstalled bounded-search probe and benchmark are documented in
+[`docs/bounded-search-benchmark.md`](docs/bounded-search-benchmark.md). The
+65,792-entry warm-cache baseline completed at 56,789 µs p95 with 2,104 KiB peak
+RSS; exact result/entry caps and a 1 ms deadline passed. This supports bounded
+streaming as the current baseline and explicitly does not authorize an index.
 
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick
