@@ -38,7 +38,9 @@ ApplicationWindow {
     readonly property color textPrimary: filesTheme.text
     readonly property color textSecondary: filesTheme.muted
     readonly property color border: filesTheme.border
+    readonly property color danger: filesTheme.urgent
     readonly property var activePane: filesWorkspace.activePane
+    readonly property var actionPane: filesWorkspace.actionPane
     readonly property string layoutMode: width < 760 ? "compact" : (width < 1180 ? "regular" : "wide")
     readonly property bool compactLayout: layoutMode === "compact"
     readonly property bool wideLayout: layoutMode === "wide"
@@ -63,6 +65,22 @@ ApplicationWindow {
 
     function openReviewMoreMenu() {
         moreMenu.open()
+    }
+
+    function openNameDialog(mode) {
+        if (!window.activePane || filesWorkspace.operationLocked)
+            return
+        nameDialog.backend = window.activePane
+        nameDialog.mode = mode
+        nameDialog.open()
+    }
+
+    function openBatchRenameDialog() {
+        if (!window.activePane || filesWorkspace.operationLocked
+                || window.activePane.selectedCount <= 0)
+            return
+        batchRenameRuleDialog.backend = window.activePane
+        batchRenameRuleDialog.open()
     }
 
     component ToolbarButton: ToolButton {
@@ -425,15 +443,23 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequences: [StandardKey.Refresh]; enabled: activePane; onActivated: activePane.refresh() }
-    Shortcut { sequences: [StandardKey.Find]; enabled: activePane; onActivated: paneFilterShortcut() }
-    Shortcut { sequence: "Ctrl+L"; enabled: activePane; onActivated: goToPopup.show() }
-    Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane; onActivated: commandPalette.show() }
-    Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab; onActivated: filesWorkspace.addTab() }
-    Shortcut { sequence: "Ctrl+W"; enabled: filesWorkspace.canCloseTab; onActivated: filesWorkspace.closeActiveTab() }
-    Shortcut { sequence: "Alt+Left"; enabled: activePane && activePane.canGoBack; onActivated: activePane.goBack() }
-    Shortcut { sequence: "Alt+Right"; enabled: activePane && activePane.canGoForward; onActivated: activePane.goForward() }
-    Shortcut { sequence: "Alt+Up"; enabled: activePane && activePane.canGoUp; onActivated: activePane.goUp() }
+    Shortcut { sequences: [StandardKey.Refresh]; enabled: activePane && !filesWorkspace.operationLocked; onActivated: activePane.refresh() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: activePane && !filesWorkspace.operationLocked; onActivated: paneFilterShortcut() }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.copySelected() }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.cutSelected() }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: activePane && !filesWorkspace.operationLocked && activePane.canPaste; onActivated: activePane.pasteClipboard() }
+    Shortcut { sequences: [StandardKey.Open]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: activePane.openSelected() }
+    Shortcut { sequence: "Ctrl+L"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: goToPopup.show() }
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: commandPalette.show() }
+    Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.addTab() }
+    Shortcut { sequence: "Ctrl+W"; enabled: filesWorkspace.canCloseTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.closeActiveTab() }
+    Shortcut { sequence: "Alt+Left"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoBack; onActivated: activePane.goBack() }
+    Shortcut { sequence: "Alt+Right"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoForward; onActivated: activePane.goForward() }
+    Shortcut { sequence: "Alt+Up"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoUp; onActivated: activePane.goUp() }
+    Shortcut { sequence: "F2"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: window.openNameDialog("rename") }
+    Shortcut { sequence: "Ctrl+Shift+N"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openNameDialog("folder") }
+    Shortcut { sequence: "Delete"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestTrash() }
+    Shortcut { sequence: "Ctrl+Shift+R"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: window.openBatchRenameDialog() }
 
     function paneFilterShortcut() {
         if (filesWorkspace.activePane === filesWorkspace.secondaryPane && filesWorkspace.split)
@@ -473,20 +499,6 @@ ApplicationWindow {
                 font.pixelSize: 17
                 font.weight: Font.DemiBold
             }
-            Rectangle {
-                Layout.preferredWidth: readOnlyLabel.implicitWidth + 18
-                Layout.preferredHeight: 27
-                radius: 9
-                color: window.accentSoft
-                Text {
-                    id: readOnlyLabel
-                    anchors.centerIn: parent
-                    text: qsTrId("synapse.files.workspace.read-only")
-                    color: window.textPrimary
-                    font.pixelSize: 11
-                    font.weight: Font.DemiBold
-                }
-            }
             Item { Layout.fillWidth: true }
             Text {
                 visible: window.wideLayout && filesWorkspace.layoutStatusMessageId.length > 0
@@ -500,33 +512,35 @@ ApplicationWindow {
                 visible: window.wideLayout
                 iconId: "action-swap-panes"
                 labelId: "synapse.files.workspace.swap-panes"
-                enabled: filesWorkspace.split
+                enabled: filesWorkspace.split && !filesWorkspace.operationLocked
                 onClicked: filesWorkspace.swapPanes()
             }
             ToolbarButton {
                 iconId: "action-split-pane"
                 labelId: filesWorkspace.split ? "synapse.files.workspace.unsplit"
                     : "synapse.files.workspace.split"
+                enabled: !filesWorkspace.operationLocked
                 onClicked: filesWorkspace.toggleSplit()
             }
             ToolbarButton {
                 visible: !window.compactLayout
                 iconId: "action-save-layout"
                 labelId: "synapse.files.workspace.save-layout"
+                enabled: !filesWorkspace.operationLocked
                 onClicked: filesWorkspace.saveLayout()
             }
             ToolbarButton {
                 visible: window.wideLayout
                 iconId: "action-go-to"
                 labelId: "synapse.files.action.goto"
-                enabled: window.activePane
+                enabled: window.activePane && !filesWorkspace.operationLocked
                 onClicked: goToPopup.show()
             }
             ToolbarButton {
                 visible: window.wideLayout
                 iconId: "action-command-palette"
                 labelId: "synapse.files.action.command-palette"
-                enabled: window.activePane
+                enabled: window.activePane && !filesWorkspace.operationLocked
                 onClicked: commandPalette.show()
             }
             ToolbarButton {
@@ -552,28 +566,74 @@ ApplicationWindow {
                     y: moreButton.height + 6
                     MenuItem {
                         text: qsTrId("synapse.files.workspace.swap-panes")
-                        enabled: filesWorkspace.split
+                        enabled: filesWorkspace.split && !filesWorkspace.operationLocked
                         onTriggered: filesWorkspace.swapPanes()
                     }
                     MenuItem {
                         text: filesWorkspace.split ? qsTrId("synapse.files.workspace.unsplit")
                             : qsTrId("synapse.files.workspace.split")
+                        enabled: !filesWorkspace.operationLocked
                         onTriggered: filesWorkspace.toggleSplit()
                     }
                     MenuItem {
                         text: qsTrId("synapse.files.workspace.save-layout")
+                        enabled: !filesWorkspace.operationLocked
                         onTriggered: filesWorkspace.saveLayout()
                     }
                     MenuSeparator {}
                     MenuItem {
                         text: qsTrId("synapse.files.action.goto")
-                        enabled: window.activePane
+                        enabled: window.activePane && !filesWorkspace.operationLocked
                         onTriggered: goToPopup.show()
                     }
                     MenuItem {
                         text: qsTrId("synapse.files.action.command-palette")
-                        enabled: window.activePane
+                        enabled: window.activePane && !filesWorkspace.operationLocked
                         onTriggered: commandPalette.show()
+                    }
+                    Menu {
+                        title: qsTrId("synapse.files.action.file-actions")
+                        enabled: window.activePane && !filesWorkspace.operationLocked
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.new-folder")
+                            onTriggered: window.openNameDialog("folder")
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.new-file")
+                            onTriggered: window.openNameDialog("file")
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.rename")
+                            enabled: window.activePane && window.activePane.selectedCount === 1
+                            onTriggered: window.openNameDialog("rename")
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.copy")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.activePane.copySelected()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.cut")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.activePane.cutSelected()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.paste")
+                            enabled: window.activePane && window.activePane.canPaste
+                            onTriggered: window.activePane.pasteClipboard()
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.trash")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.activePane.requestTrash()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.batch-rename")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.openBatchRenameDialog()
+                        }
                     }
                     MenuSeparator {}
                     MenuItem {
@@ -582,7 +642,7 @@ ApplicationWindow {
                             : qsTrId("synapse.files.action.show-hidden")
                         icon.source: window.iconSource(window.activePane && window.activePane.showHidden
                             ? "action-hidden-hide" : "action-hidden-show", 44)
-                        enabled: window.activePane
+                        enabled: window.activePane && !filesWorkspace.operationLocked
                         checkable: true
                         checked: window.activePane && window.activePane.showHidden
                         onTriggered: if (window.activePane) window.activePane.toggleHidden()
@@ -787,6 +847,416 @@ ApplicationWindow {
         borderColor: window.border
     }
 
+    Dialog {
+        id: nameDialog
+        property var backend: null
+        property string mode: "folder"
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(440, window.width - 24)
+        title: mode === "folder" ? qsTrId("synapse.files.dialog.new-folder")
+            : (mode === "file" ? qsTrId("synapse.files.dialog.new-file")
+                : qsTrId("synapse.files.dialog.rename"))
+        onOpened: {
+            nameField.text = ""
+            nameField.forceActiveFocus()
+        }
+        onClosed: backend = null
+        contentItem: ColumnLayout {
+            spacing: 14
+            Text {
+                Layout.fillWidth: true
+                text: nameDialog.mode === "rename"
+                    ? qsTrId("synapse.files.dialog.rename-description")
+                    : qsTrId("synapse.files.dialog.name-description")
+                color: window.textSecondary
+                wrapMode: Text.Wrap
+            }
+            TextField {
+                id: nameField
+                Layout.fillWidth: true
+                maximumLength: 255
+                color: window.textPrimary
+                selectByMouse: true
+                placeholderText: qsTrId("synapse.files.dialog.name-placeholder")
+                onAccepted: nameDialog.submit()
+                background: Rectangle {
+                    radius: 10
+                    color: window.panel
+                    border.color: nameField.activeFocus ? window.accent : window.border
+                    border.width: nameField.activeFocus ? 2 : 1
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.continue")
+                enabled: nameField.text.length > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onAccepted: nameDialog.submit()
+            onRejected: nameDialog.close()
+        }
+        function submit() {
+            if (!backend || nameField.text.length === 0)
+                return
+            if (mode === "folder") backend.requestCreateFolder(nameField.text)
+            else if (mode === "file") backend.requestCreateFile(nameField.text)
+            else backend.requestRename(nameField.text)
+            close()
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
+    }
+
+    Dialog {
+        id: batchRenameRuleDialog
+        property var backend: null
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(500, window.width - 24)
+        title: qsTrId("synapse.files.batch-rename.title")
+        onOpened: {
+            batchRule.currentIndex = 0
+            batchText.text = ""
+            batchMatch.text = ""
+            batchReplacement.text = ""
+            batchText.forceActiveFocus()
+        }
+        onClosed: backend = null
+        contentItem: ColumnLayout {
+            spacing: 13
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.batch-rename.description")
+                    .arg(batchRenameRuleDialog.backend
+                        ? batchRenameRuleDialog.backend.selectedCount : 0)
+                color: window.textSecondary
+                wrapMode: Text.Wrap
+            }
+            ComboBox {
+                id: batchRule
+                Layout.fillWidth: true
+                model: ["prefix", "suffix", "replace"]
+                delegate: ItemDelegate {
+                    required property int index
+                    required property string modelData
+                    width: ListView.view.width
+                    text: qsTrId("synapse.files.batch-rename.rule." + modelData)
+                    highlighted: batchRule.highlightedIndex === index
+                }
+                contentItem: Text {
+                    leftPadding: 12
+                    text: qsTrId("synapse.files.batch-rename.rule." + batchRule.currentText)
+                    color: window.textPrimary
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            TextField {
+                id: batchText
+                Layout.fillWidth: true
+                visible: batchRule.currentText !== "replace"
+                maximumLength: 128
+                placeholderText: batchRule.currentText === "suffix"
+                    ? qsTrId("synapse.files.batch-rename.suffix-placeholder")
+                    : qsTrId("synapse.files.batch-rename.prefix-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: window.panel
+                    border.color: batchText.activeFocus ? window.accent : window.border
+                    border.width: batchText.activeFocus ? 2 : 1
+                }
+            }
+            TextField {
+                id: batchMatch
+                Layout.fillWidth: true
+                visible: batchRule.currentText === "replace"
+                maximumLength: 128
+                placeholderText: qsTrId("synapse.files.batch-rename.match-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: window.panel
+                    border.color: batchMatch.activeFocus ? window.accent : window.border
+                    border.width: batchMatch.activeFocus ? 2 : 1
+                }
+            }
+            TextField {
+                id: batchReplacement
+                Layout.fillWidth: true
+                visible: batchRule.currentText === "replace"
+                maximumLength: 128
+                placeholderText: qsTrId("synapse.files.batch-rename.replacement-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: window.panel
+                    border.color: batchReplacement.activeFocus ? window.accent : window.border
+                    border.width: batchReplacement.activeFocus ? 2 : 1
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.continue")
+                enabled: batchRule.currentText === "replace"
+                    ? batchMatch.text.length > 0 : batchText.text.length > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: batchRenameRuleDialog.close()
+            onAccepted: {
+                const backend = batchRenameRuleDialog.backend
+                const rule = batchRule.currentText
+                if (backend) {
+                    backend.requestBatchRename(rule,
+                        rule === "replace" ? "" : batchText.text,
+                        rule === "replace" ? batchMatch.text : "",
+                        rule === "replace" ? batchReplacement.text : "")
+                }
+                batchRenameRuleDialog.close()
+            }
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
+    }
+
+    Dialog {
+        id: batchRenamePreviewDialog
+        property var backend: window.actionPane
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(620, window.width - 24)
+        height: Math.min(600, window.height - 24)
+        visible: backend && backend.batchRenameVisible
+        closePolicy: Popup.NoAutoClose
+        title: qsTrId("synapse.files.batch-rename.preview-title")
+        onVisibleChanged: if (visible) batchConfirmationField.text = ""
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.batch-rename.preview-description")
+                    .arg(batchRenamePreviewDialog.backend
+                        ? batchRenamePreviewDialog.backend.batchRenameCount : 0)
+                color: window.textPrimary
+                wrapMode: Text.Wrap
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(260, contentHeight)
+                Layout.minimumHeight: 54
+                clip: true
+                spacing: 4
+                model: batchRenamePreviewDialog.backend
+                    ? batchRenamePreviewDialog.backend.batchRenameRows : null
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    required property string sourceName
+                    required property string destinationName
+                    width: ListView.view.width
+                    height: 48
+                    radius: 9
+                    color: window.panel
+                    border.color: window.border
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+                        Text {
+                            Layout.fillWidth: true
+                            text: sourceName
+                            color: window.textSecondary
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 12
+                        }
+                        Image {
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            source: window.iconSource("action-forward", 36)
+                            sourceSize: Qt.size(36, 36)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: destinationName
+                            color: window.textPrimary
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: batchConfirmColumn.implicitHeight + 24
+                radius: 12
+                color: Qt.rgba(window.danger.r, window.danger.g, window.danger.b, 0.18)
+                border.color: window.danger
+                ColumnLayout {
+                    id: batchConfirmColumn
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTrId("synapse.files.plan.destructive").arg(
+                            batchRenamePreviewDialog.backend
+                                ? batchRenamePreviewDialog.backend.batchRenameConfirmation : "")
+                        color: window.textPrimary
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                    }
+                    TextField {
+                        id: batchConfirmationField
+                        Layout.fillWidth: true
+                        placeholderText: batchRenamePreviewDialog.backend
+                            ? batchRenamePreviewDialog.backend.batchRenameConfirmation : ""
+                        color: window.textPrimary
+                        background: Rectangle {
+                            color: window.panel
+                            radius: 9
+                            border.color: window.danger
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                enabled: batchRenamePreviewDialog.backend
+                    && !batchRenamePreviewDialog.backend.mutationBusy
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.apply")
+                enabled: batchRenamePreviewDialog.backend
+                    && !batchRenamePreviewDialog.backend.mutationBusy
+                    && batchConfirmationField.text
+                        === batchRenamePreviewDialog.backend.batchRenameConfirmation
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: if (batchRenamePreviewDialog.backend)
+                batchRenamePreviewDialog.backend.cancelPendingBatchRename()
+            onAccepted: if (batchRenamePreviewDialog.backend)
+                batchRenamePreviewDialog.backend.applyPendingBatchRename(
+                    batchConfirmationField.text)
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
+    }
+
+    Dialog {
+        id: planDialog
+        property var backend: window.actionPane
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(500, window.width - 24)
+        visible: backend && backend.planVisible
+        closePolicy: Popup.NoAutoClose
+        title: backend && backend.planTitleId.length > 0
+            ? qsTrId(backend.planTitleId) : ""
+        onVisibleChanged: if (visible) confirmationField.text = ""
+        contentItem: ColumnLayout {
+            spacing: 14
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.plan.summary").arg(
+                    planDialog.backend ? planDialog.backend.planCount : 0)
+                color: window.textPrimary
+                wrapMode: Text.Wrap
+                font.pixelSize: 15
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: planDialog.backend
+                    && planDialog.backend.planDestination.length > 0
+                text: qsTrId("synapse.files.plan.destination").arg(
+                    planDialog.backend ? planDialog.backend.planDestination : "")
+                color: window.textSecondary
+                wrapMode: Text.WrapAnywhere
+                font.pixelSize: 12
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: destructiveColumn.implicitHeight + 24
+                visible: planDialog.backend && planDialog.backend.planDestructive
+                radius: 12
+                color: Qt.rgba(window.danger.r, window.danger.g, window.danger.b, 0.18)
+                border.color: window.danger
+                ColumnLayout {
+                    id: destructiveColumn
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTrId("synapse.files.plan.destructive").arg(
+                            planDialog.backend ? planDialog.backend.planConfirmation : "")
+                        color: window.textPrimary
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                    }
+                    TextField {
+                        id: confirmationField
+                        Layout.fillWidth: true
+                        placeholderText: planDialog.backend
+                            ? planDialog.backend.planConfirmation : ""
+                        color: window.textPrimary
+                        background: Rectangle {
+                            color: window.panel
+                            radius: 9
+                            border.color: window.danger
+                        }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                enabled: planDialog.backend && !planDialog.backend.mutationBusy
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.apply")
+                enabled: planDialog.backend && !planDialog.backend.mutationBusy
+                    && (!planDialog.backend.planDestructive
+                        || confirmationField.text === planDialog.backend.planConfirmation)
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: if (planDialog.backend) planDialog.backend.cancelPendingPlan()
+            onAccepted: if (planDialog.backend)
+                planDialog.backend.applyPendingPlan(confirmationField.text)
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -854,7 +1324,7 @@ ApplicationWindow {
                     visible: !window.compactLayout
                     iconId: "action-previous-tab"
                     labelId: "synapse.files.workspace.move-tab-left"
-                    enabled: filesWorkspace.activeTab > 0
+                    enabled: !filesWorkspace.operationLocked && filesWorkspace.activeTab > 0
                     onClicked: filesWorkspace.moveTab(filesWorkspace.activeTab,
                                                        filesWorkspace.activeTab - 1)
                 }
@@ -862,20 +1332,21 @@ ApplicationWindow {
                     visible: !window.compactLayout
                     iconId: "action-next-tab"
                     labelId: "synapse.files.workspace.move-tab-right"
-                    enabled: filesWorkspace.activeTab + 1 < filesWorkspace.tabCount
+                    enabled: !filesWorkspace.operationLocked
+                        && filesWorkspace.activeTab + 1 < filesWorkspace.tabCount
                     onClicked: filesWorkspace.moveTab(filesWorkspace.activeTab,
                                                        filesWorkspace.activeTab + 1)
                 }
                 ToolbarButton {
                     iconId: "action-new-tab"
                     labelId: "synapse.files.workspace.new-tab"
-                    enabled: filesWorkspace.canAddTab
+                    enabled: filesWorkspace.canAddTab && !filesWorkspace.operationLocked
                     onClicked: filesWorkspace.addTab()
                 }
                 ToolbarButton {
                     iconId: "action-close"
                     labelId: "synapse.files.workspace.close-tab"
-                    enabled: filesWorkspace.canCloseTab
+                    enabled: filesWorkspace.canCloseTab && !filesWorkspace.operationLocked
                     onClicked: filesWorkspace.closeActiveTab()
                 }
                 ToolbarButton {
@@ -889,17 +1360,99 @@ ApplicationWindow {
                         y: tabMoreButton.height + 4
                         MenuItem {
                             text: qsTrId("synapse.files.workspace.move-tab-left")
-                            enabled: filesWorkspace.activeTab > 0
+                            enabled: !filesWorkspace.operationLocked && filesWorkspace.activeTab > 0
                             onTriggered: filesWorkspace.moveTab(filesWorkspace.activeTab,
                                                                  filesWorkspace.activeTab - 1)
                         }
                         MenuItem {
                             text: qsTrId("synapse.files.workspace.move-tab-right")
-                            enabled: filesWorkspace.activeTab + 1 < filesWorkspace.tabCount
+                            enabled: !filesWorkspace.operationLocked
+                                && filesWorkspace.activeTab + 1 < filesWorkspace.tabCount
                             onTriggered: filesWorkspace.moveTab(filesWorkspace.activeTab,
                                                                  filesWorkspace.activeTab + 1)
                         }
                     }
+                }
+            }
+        }
+
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 50
+            color: window.panel
+            border.color: window.border
+            border.width: 1
+            RowLayout {
+                anchors.fill: parent
+                anchors.leftMargin: window.compactLayout ? 7 : 13
+                anchors.rightMargin: window.compactLayout ? 7 : 13
+                spacing: 5
+                ToolbarButton {
+                    iconId: "action-new-folder"
+                    labelId: "synapse.files.action.new-folder"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                    onClicked: window.openNameDialog("folder")
+                }
+                ToolbarButton {
+                    visible: !window.compactLayout
+                    iconId: "action-new-file"
+                    labelId: "synapse.files.action.new-file"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                    onClicked: window.openNameDialog("file")
+                }
+                ToolbarButton {
+                    iconId: "action-rename"
+                    labelId: "synapse.files.action.rename"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.selectedCount === 1
+                    onClicked: window.openNameDialog("rename")
+                }
+                ToolbarButton {
+                    visible: !window.compactLayout
+                    iconId: "action-copy"
+                    labelId: "synapse.files.action.copy"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.selectedCount > 0
+                    onClicked: window.activePane.copySelected()
+                }
+                ToolbarButton {
+                    visible: !window.compactLayout
+                    iconId: "action-cut"
+                    labelId: "synapse.files.action.cut"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.selectedCount > 0
+                    onClicked: window.activePane.cutSelected()
+                }
+                ToolbarButton {
+                    visible: !window.compactLayout
+                    iconId: "action-paste"
+                    labelId: "synapse.files.action.paste"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.canPaste
+                    onClicked: window.activePane.pasteClipboard()
+                }
+                ToolbarButton {
+                    iconId: "action-trash"
+                    labelId: "synapse.files.action.trash"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.selectedCount > 0
+                    onClicked: window.activePane.requestTrash()
+                }
+                ToolbarButton {
+                    visible: !window.compactLayout
+                    iconId: "action-batch-rename"
+                    labelId: "synapse.files.action.batch-rename"
+                    enabled: window.activePane && !filesWorkspace.operationLocked
+                        && window.activePane.selectedCount > 0
+                    onClicked: window.openBatchRenameDialog()
+                }
+                Item { Layout.fillWidth: true }
+                Text {
+                    visible: window.activePane && window.activePane.selectedCount > 0
+                    text: qsTrId("synapse.files.status.selected")
+                        .arg(window.activePane ? window.activePane.selectedCount : 0)
+                    color: window.textSecondary
+                    font.pixelSize: 11
                 }
             }
         }

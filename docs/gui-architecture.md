@@ -177,12 +177,13 @@ menus are separately captured under dark and light typed palettes in the softwar
 scene graph. The application requests no floating state, and guarded physical
 previews must leave compositor tiling unchanged.
 
-The read-only workspace stacks two panes vertically below 980 px and restores a
-two-column split when space permits. Grid cell, search field, popup and dialog
-geometry adapts without changing item caps, path elision, confirmation text or
-read-only state. The read-only badge remains visible in every mode. Screenshot
-tests set only a bounded testing size and cover both graphical roots at
-`560×420`, `640×480`, `900×600` and `1280×720` under the software scene graph.
+The workspace stacks two panes vertically below 980 px and restores a two-column
+split when space permits. Grid cell, search field, popup and mutation-dialog
+geometry adapts without changing item caps, path elision or confirmation text.
+The action toolbar keeps essential operations visible and nests the remaining
+fixed actions inside the standard More menu; hidden visibility remains there.
+Screenshot tests set only a bounded testing size and cover both graphical roots
+at `560×420`, `640×480`, `900×600` and `1280×720` under the software scene graph.
 
 ## Failure behavior
 
@@ -191,7 +192,7 @@ mismatch and stale responses fail closed with a generic localized status. The
 CLI/TUI remains available if Qt, Wayland or graphical acceleration is absent.
 Software-rendered offscreen startup is a required image gate.
 
-## Read-only workspace preview
+## Guarded workspace
 
 The opt-in `--workspace-preview` surface owns a bounded collection of host-side
 `FilesBackend` sessions: at most four tabs, two panes per tab and 32 history
@@ -200,11 +201,15 @@ location, local filter, history, hidden-file state and `grid|list` presentation
 enum. The active pane alone feeds Places and the inspector. Reordering tabs or
 swapping panes changes only host-owned references.
 
-Preview backends are constructed with an immutable read-only flag. The host
-rejects create, rename, copy, cut, paste, Trash, planning and apply calls before
-constructing backend argv. File opening remains available through the existing
-fixed opener contract. `Workspace.qml` contains no mutation method calls, and a
-static gate enforces that boundary.
+Workspace panes use the same guarded mutation authority as the legacy GUI. A
+host-only clipboard publisher distributes at most 256 already validated absolute
+paths to peer backends; it is neither a QML property nor a Qt signal visible to
+presentation. Pasting always uses the destination pane's canonical host-owned
+path. One operation pane is retained while a backend request, plan or batch plan
+is active. Tab switching, reordering, split changes and layout persistence fail
+closed during that interval, while QML displays only typed plan fields and the
+host-derived confirmation phrase. The direct `FilesBackend` read-only constructor
+mode remains tested for callers that deliberately need a non-mutating session.
 
 Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
 direct-write fallback, then restricts the file to owner read/write permissions.

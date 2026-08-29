@@ -625,6 +625,22 @@ bool FilesBackend::configureSession(const QStringList &history, int historyIndex
 QStringList FilesBackend::historyForLayout() const { return history_; }
 int FilesBackend::historyIndexForLayout() const { return historyIndex_; }
 
+void FilesBackend::setSharedClipboard(const QStringList &paths, bool move) {
+    if (readOnly_ || paths.size() > kMaximumOperands) return;
+    for (const QString &path : paths) {
+        if (!validNormalizedAbsolutePath(path)) return;
+    }
+    const bool normalizedMove = move && !paths.isEmpty();
+    if (clipboardPaths_ == paths && clipboardMove_ == normalizedMove) return;
+    clipboardPaths_ = paths;
+    clipboardMove_ = normalizedMove;
+    emit clipboardChanged();
+}
+
+void FilesBackend::setClipboardPublisher(ClipboardPublisher publisher) {
+    clipboardPublisher_ = std::move(publisher);
+}
+
 void FilesBackend::runJson(const QStringList &arguments, int outputLimit, int timeoutMs,
                            JsonCallback callback) {
     setBusyDelta(1);
@@ -907,14 +923,18 @@ bool FilesBackend::rejectReadOnlyMutation() {
     return true;
 }
 
+void FilesBackend::publishClipboard() {
+    if (clipboardPublisher_) clipboardPublisher_(clipboardPaths_, clipboardMove_);
+}
+
 void FilesBackend::copySelected() {
     if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.isEmpty()) return;
-    clipboardPaths_.clear();
-    for (const ItemModel::Record &record : selected) clipboardPaths_.append(record.path);
-    clipboardMove_ = false;
-    emit clipboardChanged();
+    QStringList paths;
+    for (const ItemModel::Record &record : selected) paths.append(record.path);
+    setSharedClipboard(paths, false);
+    publishClipboard();
     setStatus(QStringLiteral("synapse.files.status.copied"), QString::number(selected.size()));
 }
 
@@ -922,10 +942,10 @@ void FilesBackend::cutSelected() {
     if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.isEmpty()) return;
-    clipboardPaths_.clear();
-    for (const ItemModel::Record &record : selected) clipboardPaths_.append(record.path);
-    clipboardMove_ = true;
-    emit clipboardChanged();
+    QStringList paths;
+    for (const ItemModel::Record &record : selected) paths.append(record.path);
+    setSharedClipboard(paths, true);
+    publishClipboard();
     setStatus(QStringLiteral("synapse.files.status.cut"), QString::number(selected.size()));
 }
 
@@ -1392,9 +1412,8 @@ void FilesBackend::applyPendingPlan(const QString &typedConfirmation) {
             return;
         }
         if (applying.clipboardMove) {
-            clipboardPaths_.clear();
-            clipboardMove_ = false;
-            emit clipboardChanged();
+            setSharedClipboard({}, false);
+            publishClipboard();
         }
         items_.clearSelection();
         setStatus(QStringLiteral("synapse.files.status.applied"), QString::number(applying.count));

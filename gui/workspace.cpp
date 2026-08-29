@@ -106,6 +106,10 @@ QObject *FilesWorkspace::activePane() const {
     FilesBackend *pane = paneAt(activePaneSlot_);
     return pane ? pane : paneAt(0);
 }
+QObject *FilesWorkspace::actionPane() const {
+    return operationPane_ ? operationPane_ : activePane();
+}
+bool FilesWorkspace::operationLocked() const { return operationPane_ != nullptr; }
 bool FilesWorkspace::split() const {
     const Tab *tab = currentTab();
     return tab && tab->panes.size() == 2;
@@ -126,7 +130,7 @@ void FilesWorkspace::start() {
 }
 
 void FilesWorkspace::addTab() {
-    if (!canAddTab())
+    if (operationLocked() || !canAddTab())
         return;
     PaneDefinition pane;
     FilesBackend *source = qobject_cast<FilesBackend *>(activePane());
@@ -142,7 +146,7 @@ void FilesWorkspace::addTab() {
 }
 
 void FilesWorkspace::closeActiveTab() {
-    if (!canCloseTab() || activeTab_ < 0 || activeTab_ >= tabs_.size())
+    if (operationLocked() || !canCloseTab() || activeTab_ < 0 || activeTab_ >= tabs_.size())
         return;
     Tab removed = tabs_.takeAt(activeTab_);
     for (FilesBackend *pane : removed.panes)
@@ -153,7 +157,7 @@ void FilesWorkspace::closeActiveTab() {
 }
 
 void FilesWorkspace::activateTab(int row) {
-    if (row < 0 || row >= tabs_.size() || row == activeTab_)
+    if (operationLocked() || row < 0 || row >= tabs_.size() || row == activeTab_)
         return;
     activeTab_ = row;
     activePaneSlot_ = 0;
@@ -161,7 +165,8 @@ void FilesWorkspace::activateTab(int row) {
 }
 
 void FilesWorkspace::moveTab(int from, int to) {
-    if (from < 0 || from >= tabs_.size() || to < 0 || to >= tabs_.size() || from == to)
+    if (operationLocked() || from < 0 || from >= tabs_.size() || to < 0 ||
+        to >= tabs_.size() || from == to)
         return;
     Tab moved = tabs_.takeAt(from);
     tabs_.insert(to, std::move(moved));
@@ -176,7 +181,7 @@ void FilesWorkspace::moveTab(int from, int to) {
 
 void FilesWorkspace::toggleSplit() {
     Tab *tab = currentTab();
-    if (!tab)
+    if (operationLocked() || !tab)
         return;
     if (tab->panes.size() == 2) {
         FilesBackend *removed = tab->panes.takeLast();
@@ -203,7 +208,7 @@ void FilesWorkspace::toggleSplit() {
 
 void FilesWorkspace::swapPanes() {
     Tab *tab = currentTab();
-    if (!tab || tab->panes.size() != 2)
+    if (operationLocked() || !tab || tab->panes.size() != 2)
         return;
     std::swap(tab->panes[0], tab->panes[1]);
     activePaneSlot_ = activePaneSlot_ == 0 ? 1 : 0;
@@ -212,19 +217,26 @@ void FilesWorkspace::swapPanes() {
 
 void FilesWorkspace::activatePane(int slot) {
     Tab *tab = currentTab();
-    if (!tab || slot < 0 || slot >= tab->panes.size() || slot == activePaneSlot_)
+    if (operationLocked() || !tab || slot < 0 || slot >= tab->panes.size() ||
+        slot == activePaneSlot_)
         return;
     activePaneSlot_ = slot;
     emit activePaneChanged();
+    emit actionPaneChanged();
 }
 
 void FilesWorkspace::navigateActivePlace(int row) {
+    if (operationLocked()) return;
     auto *pane = qobject_cast<FilesBackend *>(activePane());
     if (pane)
         pane->navigatePlace(row);
 }
 
 bool FilesWorkspace::saveLayout() {
+    if (operationLocked()) {
+        setLayoutStatus(QStringLiteral("synapse.files.workspace.layout-unready"));
+        return false;
+    }
     if (!validLayoutPath(layoutPath_)) {
         setLayoutStatus(QStringLiteral("synapse.files.workspace.layout-unavailable"));
         return false;
@@ -390,15 +402,19 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
 }
 
 FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
-    auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this, true);
+    auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this, false);
     if (!pane->configureSession(definition.history, definition.historyIndex, definition.filter,
                                 definition.viewMode)) {
         delete pane;
-        pane = new FilesBackend(backendPath_, initialPath_, initialShowHidden_, this, true);
+        pane = new FilesBackend(backendPath_, initialPath_, initialShowHidden_, this, false);
         const bool configured =
             pane->configureSession({initialPath_}, 0, QString(), QStringLiteral("grid"));
         Q_ASSERT(configured);
     }
+    pane->setSharedClipboard(clipboardPaths_, clipboardMove_);
+    pane->setClipboardPublisher([this](const QStringList &paths, bool move) {
+        propagateClipboard(paths, move);
+    });
     connectPane(pane);
     return pane;
 }
@@ -427,12 +443,49 @@ void FilesWorkspace::connectPane(FilesBackend *pane) {
             emit initialLoadFinished(success);
         }
     });
+    connect(pane, &FilesBackend::mutationBusyChanged, this,
+            &FilesWorkspace::refreshOperationOwner);
+    connect(pane, &FilesBackend::planChanged, this,
+            &FilesWorkspace::refreshOperationOwner);
+    connect(pane, &FilesBackend::batchRenameChanged, this,
+            &FilesWorkspace::refreshOperationOwner);
+}
+
+void FilesWorkspace::propagateClipboard(const QStringList &paths, bool move) {
+    clipboardPaths_ = paths;
+    clipboardMove_ = move && !paths.isEmpty();
+    for (Tab &tab : tabs_) {
+        for (FilesBackend *pane : tab.panes)
+            pane->setSharedClipboard(clipboardPaths_, clipboardMove_);
+    }
+}
+
+void FilesWorkspace::refreshOperationOwner() {
+    FilesBackend *candidate = nullptr;
+    if (operationPane_ && (operationPane_->mutationBusy() || operationPane_->planVisible() ||
+                           operationPane_->batchRenameVisible())) {
+        candidate = operationPane_;
+    } else {
+        for (const Tab &tab : std::as_const(tabs_)) {
+            for (FilesBackend *pane : tab.panes) {
+                if (pane->mutationBusy() || pane->planVisible() || pane->batchRenameVisible()) {
+                    candidate = pane;
+                    break;
+                }
+            }
+            if (candidate) break;
+        }
+    }
+    if (candidate == operationPane_) return;
+    operationPane_ = candidate;
+    emit actionPaneChanged();
 }
 
 void FilesWorkspace::updateWorkspaceSignals() {
     tabModel_.reset();
     emit workspaceChanged();
     emit activePaneChanged();
+    emit actionPaneChanged();
 }
 
 FilesWorkspace::Tab *FilesWorkspace::currentTab() {

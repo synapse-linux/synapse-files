@@ -547,7 +547,7 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
         QVERIFY(initial.first().first().toBool());
         auto *primary = qobject_cast<FilesBackend *>(workspace.primaryPane());
-        QVERIFY(primary && primary->readOnly());
+        QVERIFY(primary && !primary->readOnly());
         auto *primaryModel = qobject_cast<ItemModel *>(primary->items());
         QVERIFY(primaryModel);
         const int nestedRow = rowNamed(primaryModel, QStringLiteral("nested"));
@@ -560,7 +560,7 @@ private slots:
         workspace.toggleSplit();
         QVERIFY(workspace.split());
         auto *secondary = qobject_cast<FilesBackend *>(workspace.secondaryPane());
-        QVERIFY(secondary && secondary->readOnly());
+        QVERIFY(secondary && !secondary->readOnly());
         QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), nested, 8000);
         secondary->goBack();
         QVERIFY(!secondary->canGoBack());
@@ -631,6 +631,65 @@ private slots:
                  QStringLiteral("synapse.files.workspace.layout-unavailable"));
         QVERIFY(target.open(QIODevice::ReadOnly));
         QCOMPARE(target.readAll(), QByteArray("sentinel\n"));
+    }
+
+    void workspaceClipboardAndPlansStayHostOwnedAcrossPanes() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString destination = root + QStringLiteral("/destination");
+        QVERIFY(QDir().mkpath(destination));
+        const QString sourcePath = root + QStringLiteral("/source.txt");
+        QFile source(sourcePath);
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        QCOMPARE(source.write("bounded\n"), qint64(8));
+        source.close();
+        const QString layout = temporary.path() + QStringLiteral("/config/layout-v1.json");
+
+        FilesWorkspace workspace(backendPath, root, false, layout);
+        QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
+        workspace.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        auto *primary = qobject_cast<FilesBackend *>(workspace.primaryPane());
+        QVERIFY(primary && !primary->readOnly());
+        auto *primaryModel = qobject_cast<ItemModel *>(primary->items());
+        QVERIFY(primaryModel);
+        const int sourceRow = rowNamed(primaryModel, QStringLiteral("source.txt"));
+        QVERIFY(sourceRow >= 0);
+        primary->selectItem(sourceRow, false);
+        primary->copySelected();
+        QVERIFY(primary->canPaste());
+        QCOMPARE(primary->metaObject()->indexOfProperty("clipboardPaths"), -1);
+
+        workspace.toggleSplit();
+        auto *secondary = qobject_cast<FilesBackend *>(workspace.secondaryPane());
+        QVERIFY(secondary && !secondary->readOnly());
+        QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), root, 8000);
+        QVERIFY(secondary->canPaste());
+        auto *secondaryModel = qobject_cast<ItemModel *>(secondary->items());
+        QVERIFY(secondaryModel);
+        const int destinationRow = rowNamed(secondaryModel, QStringLiteral("destination"));
+        QVERIFY(destinationRow >= 0);
+        secondary->activateItem(destinationRow);
+        QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), destination, 8000);
+
+        workspace.activatePane(1);
+        QCOMPARE(workspace.activePane(), static_cast<QObject *>(secondary));
+        secondary->pasteClipboard();
+        QTRY_VERIFY_WITH_TIMEOUT(secondary->planVisible(), 8000);
+        QVERIFY(workspace.operationLocked());
+        QCOMPARE(workspace.actionPane(), static_cast<QObject *>(secondary));
+        const int tabCount = workspace.tabCount();
+        workspace.addTab();
+        QCOMPARE(workspace.tabCount(), tabCount);
+        secondary->applyPendingPlan(QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!secondary->planVisible(), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(!workspace.operationLocked(), 5000);
+        QVERIFY(QFileInfo::exists(destination + QStringLiteral("/source.txt")));
+        QVERIFY(QFileInfo::exists(sourcePath));
     }
 
     void hostileWorkspaceLayoutsFailClosed() {

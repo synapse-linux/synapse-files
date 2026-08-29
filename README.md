@@ -18,7 +18,7 @@ build/synapse-files-gui --start "$HOME"
 # Development preview against an explicit trusted theme provider.
 build/synapse-files-gui --theme-provider /absolute/path/to/synapse-theme --start "$HOME"
 
-# Offline Phase 1 preview: bounded read-only tabs, split panes and saved layout.
+# Offline advanced workspace: bounded mutable tabs, split panes and saved layout.
 build/synapse-files-gui --workspace-preview --start "$HOME"
 
 # CLI-only systems and recovery media remain supported.
@@ -128,13 +128,18 @@ Guarded previews remain compositor-tiled. Because Semantic Icons is currently
 `UNLICENSED`, this candidate may be privately validated but cannot be packaged or
 publicly distributed.
 
-The opt-in 0.2 workspace preview adds at most four tabs and two independently
-navigable panes per tab. Each pane owns its bounded location history, local
-filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be
-swapped, and a versioned layout can be saved atomically. The host marks every
-preview pane read-only and rejects all mutation entry points even if presentation
-attempts to call them. The accepted Alpha 2 GUI remains the default; this preview
-is offline source work and is neither packaged nor installed.
+The 0.2.0-alpha.10 integration begins functional completion of the opt-in
+workspace. It retains at most four tabs and two independently navigable panes per
+tab, per-pane history/filter/hidden/view state, tab reorder, pane swap and atomic
+layout save. Every pane now uses the same guarded mutation backend as the legacy
+GUI. An application-owned clipboard synchronizes only validated host-side paths
+between panes; QML receives neither paths nor clipboard payloads. Create,
+rename, copy, cut, cross-pane paste, Trash and revision-bound batch rename are
+reachable through the accepted toolbar and bounded More menu. One host-owned
+operation pane retains each asynchronous plan and confirmation while workspace
+structure changes are locked. This remains offline source work: later advanced
+view/search/index/provider leaves and physical functional acceptance are still
+required before packaging.
 
 ## Architecture
 

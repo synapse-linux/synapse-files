@@ -271,11 +271,15 @@ public:
     QAbstractItemModel *locationCompletions();
     QAbstractItemModel *commands();
 
+    using ClipboardPublisher = std::function<void(const QStringList &, bool)>;
+
     void start();
     bool configureSession(const QStringList &history, int historyIndex,
                           const QString &filter, const QString &viewMode);
     QStringList historyForLayout() const;
     int historyIndexForLayout() const;
+    void setSharedClipboard(const QStringList &paths, bool move);
+    void setClipboardPublisher(ClipboardPublisher publisher);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void goBack();
@@ -377,6 +381,7 @@ private:
     QVector<ItemModel::Record> selectedRecords() const;
     bool validateLeafName(const QString &name) const;
     bool rejectReadOnlyMutation();
+    void publishClipboard();
     void beginPlan(const QString &action, const QStringList &sources,
                    const QString &destinationArgument, const QString &destinationDisplay,
                    bool hasDestination, bool clipboardMove = false);
@@ -435,6 +440,7 @@ private:
     QUrl previewUrl_;
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
+    ClipboardPublisher clipboardPublisher_;
     PendingPlan pendingPlan_;
     PendingBatchRename pendingBatchRename_;
 

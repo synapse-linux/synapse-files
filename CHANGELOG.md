@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-alpha.10 (advanced integration in progress)
+
+- Replace the workspace's immutable read-only panes with the same guarded plan/apply backend used by the legacy GUI.
+- Synchronize a bounded host-only clipboard across panes so copy and move can target the active pane without exposing paths or payloads to QML.
+- Restore create, rename, copy, cut, paste, Trash and batch-rename presentation in the physically accepted responsive template.
+- Retain the operation-owning pane throughout asynchronous planning and confirmation; reject tab, split and pane structural changes while an operation is pending.
+- Add cross-pane mutation tests and keep the standalone read-only backend regression for callers that deliberately request it.
+- Keep this candidate source-only while advanced views, Miller Columns, indexed search, persistent interaction state, reversible/archive workflows, MIT alignment and physical functional acceptance remain open Tasks leaves.
+
 ## 0.2.0-alpha.9 (physical template correction)
 
 - Record scoped physical acceptance that the application-local multilingual menu is gone; retain managed session localization without a visible selector.

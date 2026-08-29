@@ -208,7 +208,7 @@ Trash inventory uses `synapse.files.trash/v1`; archive inventory uses
 
 ## Workspace layout contract
 
-The opt-in read-only GUI preview persists `synapse.files.layout/v1` as local
+The opt-in advanced GUI workspace persists `synapse.files.layout/v1` as local
 configuration data. It is not emitted by the CLI, is never executable and cannot
 carry action IDs, commands, confirmation tokens or arbitrary argv.
 

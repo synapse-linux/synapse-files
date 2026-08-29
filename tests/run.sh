@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.9' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.10' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -442,7 +442,7 @@ fi
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.9' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.10' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e
@@ -723,11 +723,16 @@ assert 'parent.width - 24' in goto and 'parent.height - 24' in goto
 assert 'parent.width - 24' in palette and 'parent.height - 24' in palette
 assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'
 assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
-for forbidden in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',
-                  'requestTrash(', 'pasteClipboard(', 'applyPendingPlan(',
-                  'requestBatchRename(', 'applyPendingBatchRename('):
-    assert forbidden not in workspace, forbidden
-for private_name in ('batchRenameConfirmationToken', 'batchRenameRevision', 'actionId'):
+assert 'synapse.files.workspace.read-only' not in workspace
+assert 'filesWorkspace.operationLocked' in workspace
+assert 'synapse.files.action.file-actions' in workspace
+for required_call in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',
+                      'requestTrash(', 'copySelected(', 'cutSelected(', 'pasteClipboard(',
+                      'applyPendingPlan(', 'requestBatchRename(',
+                      'applyPendingBatchRename('):
+    assert required_call in workspace, required_call
+for private_name in ('batchRenameConfirmationToken', 'batchRenameRevision', 'actionId',
+                     'clipboardPaths'):
     assert private_name not in qml, private_name
 PY
 fi

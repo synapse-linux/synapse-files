@@ -38,6 +38,8 @@ class FilesWorkspace final : public QObject {
     Q_PROPERTY(QObject *primaryPane READ primaryPane NOTIFY workspaceChanged)
     Q_PROPERTY(QObject *secondaryPane READ secondaryPane NOTIFY workspaceChanged)
     Q_PROPERTY(QObject *activePane READ activePane NOTIFY activePaneChanged)
+    Q_PROPERTY(QObject *actionPane READ actionPane NOTIFY actionPaneChanged)
+    Q_PROPERTY(bool operationLocked READ operationLocked NOTIFY actionPaneChanged)
     Q_PROPERTY(bool split READ split NOTIFY workspaceChanged)
     Q_PROPERTY(bool canAddTab READ canAddTab NOTIFY workspaceChanged)
     Q_PROPERTY(bool canCloseTab READ canCloseTab NOTIFY workspaceChanged)
@@ -54,6 +56,8 @@ class FilesWorkspace final : public QObject {
     QObject *primaryPane() const;
     QObject *secondaryPane() const;
     QObject *activePane() const;
+    QObject *actionPane() const;
+    bool operationLocked() const;
     bool split() const;
     bool canAddTab() const;
     bool canCloseTab() const;
@@ -75,6 +79,7 @@ class FilesWorkspace final : public QObject {
   signals:
     void workspaceChanged();
     void activePaneChanged();
+    void actionPaneChanged();
     void layoutStatusChanged();
     void initialLoadFinished(bool success);
 
@@ -102,6 +107,8 @@ class FilesWorkspace final : public QObject {
     FilesBackend *createPane(const PaneDefinition &definition);
     void createTab(const TabDefinition &definition);
     void connectPane(FilesBackend *pane);
+    void propagateClipboard(const QStringList &paths, bool move);
+    void refreshOperationOwner();
     void updateWorkspaceSignals();
     Tab *currentTab();
     const Tab *currentTab() const;
@@ -121,6 +128,9 @@ class FilesWorkspace final : public QObject {
     QVector<Tab> tabs_;
     int activeTab_ = 0;
     int activePaneSlot_ = 0;
+    FilesBackend *operationPane_ = nullptr;
+    QStringList clipboardPaths_;
+    bool clipboardMove_ = false;
     bool layoutLoaded_ = false;
     bool started_ = false;
     bool initialSignalSent_ = false;

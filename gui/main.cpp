@@ -25,7 +25,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.9"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.10"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {
@@ -184,7 +184,7 @@ int main(int argc, char **argv) {
     const QCommandLineOption localeOption(QStringLiteral("locale"),
         QStringLiteral("Interface locale (it_IT or en_US)."), QStringLiteral("locale"));
     const QCommandLineOption workspaceOption(QStringLiteral("workspace-preview"),
-        QStringLiteral("Open the bounded read-only tabs and split-panes preview."));
+        QStringLiteral("Open the bounded tabs and split-panes workspace."));
     const QCommandLineOption layoutOption(QStringLiteral("layout"),
         QStringLiteral("Absolute workspace layout path (preview only)."), QStringLiteral("path"));
     const QCommandLineOption testTimeoutOption(QStringLiteral("test-ready-timeout"),

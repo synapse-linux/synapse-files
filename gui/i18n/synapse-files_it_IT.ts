@@ -14,6 +14,7 @@
   <message id="synapse.files.action.list-view"><source>synapse.files.action.list-view</source><translation>Vista a elenco</translation></message>
   <message id="synapse.files.action.language"><source>synapse.files.action.language</source><translation>Lingua</translation></message>
   <message id="synapse.files.action.more"><source>synapse.files.action.more</source><translation>Altre azioni</translation></message>
+  <message id="synapse.files.action.file-actions"><source>synapse.files.action.file-actions</source><translation>Azioni file</translation></message>
   <message id="synapse.files.action.close"><source>synapse.files.action.close</source><translation>Chiudi</translation></message>
   <message id="synapse.files.action.new-folder"><source>synapse.files.action.new-folder</source><translation>Nuova cartella</translation></message>
   <message id="synapse.files.action.new-file"><source>synapse.files.action.new-file</source><translation>Nuovo file</translation></message>
