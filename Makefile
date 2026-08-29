@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.5
+VERSION := 0.2.0-alpha.6
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -31,6 +31,16 @@ QT6_LIBEXECS := $(shell $(QMAKE6) -query QT_HOST_LIBEXECS 2>/dev/null)
 MOC6 ?= $(QT6_LIBEXECS)/moc
 RCC6 ?= $(QT6_LIBEXECS)/rcc
 LRELEASE6 ?= lrelease6
+SEMANTIC_ICONS_ROOT ?=
+SEMANTIC_ICON_INDEX_SHA256 := 5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62
+SEMANTIC_ICON_IDS := action-back action-batch-rename action-close action-command-palette \
+	action-copy action-cut action-forward action-go-to action-grid-view action-hidden-hide \
+	action-hidden-show action-language action-list-view action-more action-new-file \
+	action-new-folder action-new-tab action-next-tab action-paste action-preview \
+	action-previous-tab action-refresh action-rename action-save-layout action-search \
+	action-sidebar action-split-pane action-swap-panes action-trash action-up file-archive \
+	file-audio file-code file-config file-document file-drive file-executable file-folder \
+	file-folder-open file-home file-image file-trash file-video
 GUI_DEPS_AVAILABLE := $(shell $(PKG_CONFIG) --exists $(GUI_PACKAGES) >/dev/null 2>&1 \
 	&& test -x "$(MOC6)" && test -x "$(RCC6)" && command -v "$(LRELEASE6)" >/dev/null 2>&1 \
 	&& echo 1 || echo 0)
@@ -44,7 +54,6 @@ GUI_ENABLED := 0
 else
 GUI_ENABLED := $(GUI_DEPS_AVAILABLE)
 endif
-
 ifeq ($(strip $(CORE_ROOT)),)
 CORE_CFLAGS := $(shell $(PKG_CONFIG) --cflags synapse-core)
 CORE_LIBS := $(shell $(PKG_CONFIG) --libs synapse-core)
@@ -69,6 +78,9 @@ GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h
 GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 	$(BUILD_DIR)/moc_localization.cpp $(BUILD_DIR)/moc_theme.cpp
 GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
+SEMANTIC_ICON_DIR := $(BUILD_DIR)/semantic-icons/soft/96
+SEMANTIC_ICON_INDEX := $(SEMANTIC_ICON_DIR)/consumer-index.json
+SEMANTIC_ICON_FILES := $(addprefix $(SEMANTIC_ICON_DIR)/,$(addsuffix .png,$(SEMANTIC_ICON_IDS)))
 GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
@@ -119,8 +131,17 @@ $(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
 	install -d -m 0755 "$(BUILD_DIR)/i18n"
 	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
 
+$(SEMANTIC_ICON_INDEX): tools/prepare-semantic-icons.py | $(BUILD_DIR)
+	@test -n "$(strip $(SEMANTIC_ICONS_ROOT))" || { \
+		echo 'GUI builds require the pinned SEMANTIC_ICONS_ROOT $(SEMANTIC_ICON_INDEX_SHA256)' >&2; exit 1; }
+	/usr/bin/python3 tools/prepare-semantic-icons.py --input "$(abspath $(SEMANTIC_ICONS_ROOT))" \
+		--output "$(abspath $(SEMANTIC_ICON_DIR))"
+
+$(SEMANTIC_ICON_FILES): $(SEMANTIC_ICON_INDEX)
+	@test -f "$@"
+
 $(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
-		gui/qml/CommandPalette.qml $(GUI_QM) | $(BUILD_DIR)
+		gui/qml/CommandPalette.qml $(GUI_QM) $(SEMANTIC_ICON_INDEX) $(SEMANTIC_ICON_FILES) | $(BUILD_DIR)
 	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
 		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
 		'<file alias="qml/Workspace.qml">$(abspath gui/qml/Workspace.qml)</file>' \
@@ -128,7 +149,9 @@ $(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
 		'<file alias="qml/CommandPalette.qml">$(abspath gui/qml/CommandPalette.qml)</file>' \
 		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
 		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
-		'</qresource></RCC>' >"$@"
+		'<file alias="semantic-icons/consumer-index.json">$(abspath $(SEMANTIC_ICON_INDEX))</file>' \
+		$(foreach icon,$(SEMANTIC_ICON_IDS),'<file alias="semantic-icons/soft/96/$(icon).png">$(abspath $(SEMANTIC_ICON_DIR)/$(icon).png)</file>' \
+		) '</qresource></RCC>' >"$@"
 
 $(GUI_RCC): $(GUI_QRC_FILE) | $(BUILD_DIR)
 	"$(RCC6)" -o "$@" "$<"
@@ -171,6 +194,9 @@ $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
 
 test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) \
 		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(THEME_TEST_BINARY),)
+ifeq ($(GUI_ENABLED),1)
+	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
+endif
 	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
 	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \

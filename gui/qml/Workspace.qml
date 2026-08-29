@@ -43,13 +43,12 @@ ApplicationWindow {
     }
 
     function iconSource(name, size) {
-        return "image://synapseicons/" + (name || "text-x-generic") + "/" + size
-            + "/" + filesTheme.revision
+        return "image://synapseicons/" + (name || "file-document") + "/" + size
     }
 
     component ToolbarButton: ToolButton {
         id: control
-        property string glyph: ""
+        property string iconId: "action-more"
         property string labelId: ""
         implicitWidth: window.compactLayout ? 34 : 38
         implicitHeight: window.compactLayout ? 34 : 36
@@ -57,13 +56,13 @@ ApplicationWindow {
         Accessible.name: labelId.length > 0 ? qsTrId(labelId) : ""
         ToolTip.visible: hovered && labelId.length > 0
         ToolTip.text: labelId.length > 0 ? qsTrId(labelId) : ""
-        contentItem: Text {
-            text: control.glyph
-            color: control.enabled ? window.textPrimary : window.textSecondary
-            font.pixelSize: 17
-            font.weight: Font.DemiBold
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Image {
+            source: window.iconSource(control.iconId, window.compactLayout ? 34 : 42)
+            sourceSize: Qt.size(window.compactLayout ? 34 : 42,
+                                window.compactLayout ? 34 : 42)
+            fillMode: Image.PreserveAspectFit
+            opacity: control.enabled ? 1 : 0.36
+            smooth: true
         }
         background: Rectangle {
             radius: 9
@@ -97,25 +96,25 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 spacing: 5
                 ToolbarButton {
-                    glyph: "‹"
+                    iconId: "action-back"
                     labelId: "synapse.files.action.back"
                     enabled: pane && pane.canGoBack
                     onClicked: { filesWorkspace.activatePane(paneRoot.slot); pane.goBack() }
                 }
                 ToolbarButton {
-                    glyph: "›"
+                    iconId: "action-forward"
                     labelId: "synapse.files.action.forward"
                     enabled: pane && pane.canGoForward
                     onClicked: { filesWorkspace.activatePane(paneRoot.slot); pane.goForward() }
                 }
                 ToolbarButton {
-                    glyph: "↑"
+                    iconId: "action-up"
                     labelId: "synapse.files.action.up"
                     enabled: pane && pane.canGoUp
                     onClicked: { filesWorkspace.activatePane(paneRoot.slot); pane.goUp() }
                 }
                 ToolbarButton {
-                    glyph: "↻"
+                    iconId: "action-refresh"
                     labelId: "synapse.files.action.refresh"
                     enabled: pane
                     onClicked: { filesWorkspace.activatePane(paneRoot.slot); pane.refresh() }
@@ -163,7 +162,8 @@ ApplicationWindow {
                     }
                 }
                 ToolbarButton {
-                    glyph: pane && pane.viewMode === "grid" ? "☷" : "▦"
+                    iconId: pane && pane.viewMode === "grid"
+                        ? "action-list-view" : "action-grid-view"
                     labelId: pane && pane.viewMode === "grid"
                         ? "synapse.files.action.list-view" : "synapse.files.action.grid-view"
                     onClicked: {
@@ -361,11 +361,14 @@ ApplicationWindow {
                     visible: pane && !pane.busy
                         && (pane.viewMode === "grid" ? gridView.count : listView.count) === 0
                     spacing: 8
-                    Text {
+                    Image {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "◇"
-                        color: window.accent
-                        font.pixelSize: 40
+                        width: 58
+                        height: 58
+                        source: window.iconSource(pane && pane.searchQuery.length > 0
+                            ? "action-search" : "file-folder-open", 88)
+                        sourceSize: Qt.size(88, 88)
+                        fillMode: Image.PreserveAspectFit
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -401,20 +404,20 @@ ApplicationWindow {
                 }
                 ToolButton {
                     id: hiddenButton
-                    text: pane && pane.showHidden ? "◉" : "○"
                     ToolTip.visible: hovered
                     ToolTip.text: pane && pane.showHidden
                         ? qsTrId("synapse.files.action.hide-hidden")
                         : qsTrId("synapse.files.action.show-hidden")
+                    Accessible.name: ToolTip.text
                     onClicked: {
                         filesWorkspace.activatePane(paneRoot.slot)
                         pane.toggleHidden()
                     }
-                    contentItem: Text {
-                        text: hiddenButton.text
-                        color: window.textSecondary
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    contentItem: Image {
+                        source: window.iconSource(pane && pane.showHidden
+                            ? "action-hidden-hide" : "action-hidden-show", 38)
+                        sourceSize: Qt.size(38, 38)
+                        fillMode: Image.PreserveAspectFit
                     }
                     background: Rectangle { color: "transparent" }
                 }
@@ -495,33 +498,33 @@ ApplicationWindow {
             }
             ToolbarButton {
                 visible: window.wideLayout
-                glyph: "⇆"
+                iconId: "action-swap-panes"
                 labelId: "synapse.files.workspace.swap-panes"
                 enabled: filesWorkspace.split
                 onClicked: filesWorkspace.swapPanes()
             }
             ToolbarButton {
-                glyph: filesWorkspace.split ? "▣" : "◫"
+                iconId: "action-split-pane"
                 labelId: filesWorkspace.split ? "synapse.files.workspace.unsplit"
                     : "synapse.files.workspace.split"
                 onClicked: filesWorkspace.toggleSplit()
             }
             ToolbarButton {
                 visible: !window.compactLayout
-                glyph: "✓"
+                iconId: "action-save-layout"
                 labelId: "synapse.files.workspace.save-layout"
                 onClicked: filesWorkspace.saveLayout()
             }
             ToolbarButton {
                 visible: window.wideLayout
-                glyph: "⌁"
+                iconId: "action-go-to"
                 labelId: "synapse.files.action.goto"
                 enabled: window.activePane
                 onClicked: goToPopup.show()
             }
             ToolbarButton {
                 visible: window.wideLayout
-                glyph: "⌘"
+                iconId: "action-command-palette"
                 labelId: "synapse.files.action.command-palette"
                 enabled: window.activePane
                 onClicked: commandPalette.show()
@@ -529,7 +532,7 @@ ApplicationWindow {
             ToolbarButton {
                 id: languageButton
                 visible: window.wideLayout
-                glyph: "文"
+                iconId: "action-language"
                 labelId: "synapse.files.action.language"
                 onClicked: languageMenu.open()
                 Menu {
@@ -551,20 +554,20 @@ ApplicationWindow {
             }
             ToolbarButton {
                 visible: !window.persistentPlaces
-                glyph: "⌂"
+                iconId: "action-sidebar"
                 labelId: "synapse.files.sidebar.places"
                 onClicked: placesPopup.open()
             }
             ToolbarButton {
                 visible: !window.persistentPreview
-                glyph: "▧"
+                iconId: "action-preview"
                 labelId: "synapse.files.preview.title"
                 onClicked: previewPopup.open()
             }
             ToolbarButton {
                 id: moreButton
                 visible: !window.wideLayout
-                glyph: "⋯"
+                iconId: "action-more"
                 labelId: "synapse.files.action.more"
                 onClicked: moreMenu.open()
                 Menu {
@@ -644,7 +647,7 @@ ApplicationWindow {
                     font.weight: Font.DemiBold
                 }
                 ToolbarButton {
-                    glyph: "×"
+                    iconId: "action-close"
                     labelId: "synapse.files.action.close"
                     onClicked: placesPopup.close()
                 }
@@ -723,7 +726,7 @@ ApplicationWindow {
                     font.weight: Font.DemiBold
                 }
                 ToolbarButton {
-                    glyph: "×"
+                    iconId: "action-close"
                     labelId: "synapse.files.action.close"
                     onClicked: previewPopup.close()
                 }
@@ -846,9 +849,14 @@ ApplicationWindow {
                         onClicked: filesWorkspace.activateTab(index)
                         contentItem: RowLayout {
                             spacing: 7
-                            Text {
-                                text: tabButton.paneCount === 2 ? "◫" : "□"
-                                color: tabButton.active ? "white" : window.textSecondary
+                            Image {
+                                Layout.preferredWidth: 22
+                                Layout.preferredHeight: 22
+                                source: window.iconSource(tabButton.paneCount === 2
+                                    ? "action-split-pane" : "file-folder", 38)
+                                sourceSize: Qt.size(38, 38)
+                                fillMode: Image.PreserveAspectFit
+                                opacity: tabButton.active ? 1 : 0.72
                             }
                             Text {
                                 id: titleText
@@ -871,7 +879,7 @@ ApplicationWindow {
                 }
                 ToolbarButton {
                     visible: !window.compactLayout
-                    glyph: "←"
+                    iconId: "action-previous-tab"
                     labelId: "synapse.files.workspace.move-tab-left"
                     enabled: filesWorkspace.activeTab > 0
                     onClicked: filesWorkspace.moveTab(filesWorkspace.activeTab,
@@ -879,20 +887,20 @@ ApplicationWindow {
                 }
                 ToolbarButton {
                     visible: !window.compactLayout
-                    glyph: "→"
+                    iconId: "action-next-tab"
                     labelId: "synapse.files.workspace.move-tab-right"
                     enabled: filesWorkspace.activeTab + 1 < filesWorkspace.tabCount
                     onClicked: filesWorkspace.moveTab(filesWorkspace.activeTab,
                                                        filesWorkspace.activeTab + 1)
                 }
                 ToolbarButton {
-                    glyph: "+"
+                    iconId: "action-new-tab"
                     labelId: "synapse.files.workspace.new-tab"
                     enabled: filesWorkspace.canAddTab
                     onClicked: filesWorkspace.addTab()
                 }
                 ToolbarButton {
-                    glyph: "×"
+                    iconId: "action-close"
                     labelId: "synapse.files.workspace.close-tab"
                     enabled: filesWorkspace.canCloseTab
                     onClicked: filesWorkspace.closeActiveTab()
@@ -900,7 +908,7 @@ ApplicationWindow {
                 ToolbarButton {
                     id: tabMoreButton
                     visible: window.compactLayout
-                    glyph: "⋯"
+                    iconId: "action-more"
                     labelId: "synapse.files.action.more"
                     onClicked: tabMoreMenu.open()
                     Menu {
@@ -1115,11 +1123,14 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             visible: !activePane || activePane.previewName.length === 0
                             spacing: 10
-                            Text {
+                            Image {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: "▧"
-                                color: window.textSecondary
-                                font.pixelSize: 44
+                                width: 66
+                                height: 66
+                                source: window.iconSource("action-preview", 96)
+                                sourceSize: Qt.size(96, 96)
+                                fillMode: Image.PreserveAspectFit
+                                opacity: 0.78
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter

@@ -10,123 +10,135 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QIcon>
+#include <QHash>
 #include <QImage>
-#include <QPainter>
-#include <QPainterPath>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QSet>
 #include <QStandardPaths>
 #include <QTimer>
 
-#include <atomic>
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.5"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.6"
 #endif
 
-class ThemeIconProvider final : public QQuickImageProvider {
+class SemanticIconProvider final : public QQuickImageProvider {
 public:
-    ThemeIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
-
-    void setPalette(const QColor &accent, const QColor &surface, const QColor &onAccent) {
-        primary_.store(accent.rgba(), std::memory_order_relaxed);
-        secondary_.store(accent.lighter(125).rgba(), std::memory_order_relaxed);
-        canvas_.store(surface.rgba(), std::memory_order_relaxed);
-        ink_.store(onAccent.rgba(), std::memory_order_relaxed);
-    }
+    SemanticIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
 
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override {
-        QString iconName = id.section(QLatin1Char('/'), 0, 0);
-        if (iconName.size() > 96) iconName = QStringLiteral("text-x-generic");
+        const QString requested = id.section(QLatin1Char('/'), 0, 0);
+        QString canonical = aliases().value(requested);
+        if (canonical.isEmpty() && canonicalIds().contains(requested)) canonical = requested;
+        if (canonical.isEmpty()) canonical = QStringLiteral("file-document");
+        QImage image(QStringLiteral(":/semantic-icons/soft/96/%1.png").arg(canonical));
+        if (image.isNull())
+            image.load(QStringLiteral(":/semantic-icons/soft/96/file-document.png"));
         int side = requestedSize.width() > 0 ? requestedSize.width() : requestedSize.height();
         side = qBound(16, side > 0 ? side : 64, 256);
-        const QSize target(side, side);
-        QIcon icon = QIcon::fromTheme(iconName);
-        if (icon.isNull()) icon = QIcon::fromTheme(QStringLiteral("text-x-generic"));
-        QImage image;
-        if (!icon.isNull()) image = icon.pixmap(target).toImage();
-        if (image.isNull()) {
-            image = QImage(target, QImage::Format_ARGB32_Premultiplied);
-            image.fill(Qt::transparent);
-            QPainter painter(&image);
-            painter.setRenderHint(QPainter::Antialiasing);
-            const qreal scale = side / 64.0;
-            painter.scale(scale, scale);
-            const QColor primary = QColor::fromRgba(primary_.load(std::memory_order_relaxed));
-            const QColor secondary = QColor::fromRgba(secondary_.load(std::memory_order_relaxed));
-            const QColor canvas = QColor::fromRgba(canvas_.load(std::memory_order_relaxed));
-            const QColor ink = QColor::fromRgba(ink_.load(std::memory_order_relaxed));
-            const QString semantic = iconName.toLower();
-            painter.setPen(Qt::NoPen);
-
-            if (semantic.contains(QStringLiteral("folder"))
-                || semantic == QStringLiteral("user-home")) {
-                QPainterPath folder;
-                folder.addRoundedRect(QRectF(5, 17, 54, 39), 8, 8);
-                folder.addRoundedRect(QRectF(8, 10, 24, 18), 6, 6);
-                painter.fillPath(folder, primary);
-                painter.setBrush(secondary);
-                painter.drawRoundedRect(QRectF(7, 23, 50, 31), 7, 7);
-                if (semantic == QStringLiteral("user-home")) {
-                    QPainterPath roof;
-                    roof.moveTo(20, 38); roof.lineTo(32, 28); roof.lineTo(44, 38);
-                    roof.lineTo(44, 49); roof.lineTo(20, 49); roof.closeSubpath();
-                    painter.fillPath(roof, ink);
-                }
-            } else if (semantic.contains(QStringLiteral("image"))) {
-                painter.setBrush(primary);
-                painter.drawRoundedRect(QRectF(8, 7, 48, 50), 8, 8);
-                painter.setBrush(canvas);
-                painter.drawRoundedRect(QRectF(13, 12, 38, 40), 5, 5);
-                painter.setBrush(secondary);
-                painter.drawEllipse(QRectF(37, 17, 8, 8));
-                QPainterPath mountains;
-                mountains.moveTo(15, 47); mountains.lineTo(26, 32); mountains.lineTo(34, 41);
-                mountains.lineTo(40, 34); mountains.lineTo(50, 47); mountains.closeSubpath();
-                painter.fillPath(mountains, primary);
-            } else if (semantic.contains(QStringLiteral("trash"))) {
-                painter.setBrush(primary);
-                painter.drawRoundedRect(QRectF(17, 18, 30, 38), 6, 6);
-                painter.drawRoundedRect(QRectF(13, 12, 38, 7), 3, 3);
-                painter.drawRoundedRect(QRectF(25, 7, 14, 6), 3, 3);
-                QPen pen(ink, 3); pen.setCapStyle(Qt::RoundCap); painter.setPen(pen);
-                painter.drawLine(QPointF(26, 27), QPointF(26, 47));
-                painter.drawLine(QPointF(38, 27), QPointF(38, 47));
-            } else if (semantic.contains(QStringLiteral("drive"))) {
-                painter.setBrush(primary);
-                painter.drawRoundedRect(QRectF(7, 13, 50, 39), 8, 8);
-                painter.setBrush(canvas);
-                painter.drawRoundedRect(QRectF(12, 18, 40, 22), 4, 4);
-                painter.setBrush(ink);
-                painter.drawEllipse(QRectF(43, 44, 6, 6));
-            } else {
-                QPainterPath page;
-                page.moveTo(14, 6); page.lineTo(39, 6); page.lineTo(52, 19);
-                page.lineTo(52, 58); page.lineTo(14, 58); page.closeSubpath();
-                painter.fillPath(page, primary);
-                QPainterPath fold;
-                fold.moveTo(39, 6); fold.lineTo(39, 20); fold.lineTo(52, 20); fold.closeSubpath();
-                painter.fillPath(fold, secondary);
-                QPen pen(ink, 3); pen.setCapStyle(Qt::RoundCap); painter.setPen(pen);
-                painter.drawLine(QPointF(22, 30), QPointF(44, 30));
-                painter.drawLine(QPointF(22, 39), QPointF(44, 39));
-                painter.drawLine(QPointF(22, 48), QPointF(37, 48));
-            }
-        }
+        image = image.scaled(QSize(side, side), Qt::KeepAspectRatio, Qt::SmoothTransformation);
         if (size) *size = image.size();
         return image;
     }
 
 private:
-    std::atomic<QRgb> primary_{QColor(QStringLiteral("#7183f5")).rgba()};
-    std::atomic<QRgb> secondary_{QColor(QStringLiteral("#9aa8ff")).rgba()};
-    std::atomic<QRgb> canvas_{QColor(QStringLiteral("#1a2440")).rgba()};
-    std::atomic<QRgb> ink_{QColor(QStringLiteral("#eef2ff")).rgba()};
+    static const QSet<QString> &canonicalIds() {
+        static const QSet<QString> value = {
+            QStringLiteral("action-back"), QStringLiteral("action-batch-rename"),
+            QStringLiteral("action-close"), QStringLiteral("action-command-palette"),
+            QStringLiteral("action-copy"), QStringLiteral("action-cut"),
+            QStringLiteral("action-forward"), QStringLiteral("action-go-to"),
+            QStringLiteral("action-grid-view"), QStringLiteral("action-hidden-hide"),
+            QStringLiteral("action-hidden-show"), QStringLiteral("action-language"),
+            QStringLiteral("action-list-view"), QStringLiteral("action-more"),
+            QStringLiteral("action-new-file"), QStringLiteral("action-new-folder"),
+            QStringLiteral("action-new-tab"), QStringLiteral("action-next-tab"),
+            QStringLiteral("action-paste"), QStringLiteral("action-preview"),
+            QStringLiteral("action-previous-tab"), QStringLiteral("action-refresh"),
+            QStringLiteral("action-rename"), QStringLiteral("action-save-layout"),
+            QStringLiteral("action-search"), QStringLiteral("action-sidebar"),
+            QStringLiteral("action-split-pane"), QStringLiteral("action-swap-panes"),
+            QStringLiteral("action-trash"), QStringLiteral("action-up"),
+            QStringLiteral("file-archive"), QStringLiteral("file-audio"),
+            QStringLiteral("file-code"), QStringLiteral("file-config"),
+            QStringLiteral("file-document"), QStringLiteral("file-drive"),
+            QStringLiteral("file-executable"), QStringLiteral("file-folder"),
+            QStringLiteral("file-folder-open"), QStringLiteral("file-home"),
+            QStringLiteral("file-image"), QStringLiteral("file-trash"),
+            QStringLiteral("file-video"),
+        };
+        return value;
+    }
+
+    static const QHash<QString, QString> &aliases() {
+        static const QHash<QString, QString> value = {
+            {QStringLiteral("application-json"), QStringLiteral("file-code")},
+            {QStringLiteral("application-x-archive"), QStringLiteral("file-archive")},
+            {QStringLiteral("application-x-config"), QStringLiteral("file-config")},
+            {QStringLiteral("application-x-executable"), QStringLiteral("file-executable")},
+            {QStringLiteral("application-x-shellscript"), QStringLiteral("file-executable")},
+            {QStringLiteral("audio-x-generic"), QStringLiteral("file-audio")},
+            {QStringLiteral("document-new"), QStringLiteral("action-new-file")},
+            {QStringLiteral("document-preview"), QStringLiteral("action-preview")},
+            {QStringLiteral("document-save"), QStringLiteral("action-save-layout")},
+            {QStringLiteral("drive-harddisk"), QStringLiteral("file-drive")},
+            {QStringLiteral("drive-removable-media"), QStringLiteral("file-drive")},
+            {QStringLiteral("edit-copy"), QStringLiteral("action-copy")},
+            {QStringLiteral("edit-cut"), QStringLiteral("action-cut")},
+            {QStringLiteral("edit-delete"), QStringLiteral("action-trash")},
+            {QStringLiteral("edit-find"), QStringLiteral("action-search")},
+            {QStringLiteral("edit-paste"), QStringLiteral("action-paste")},
+            {QStringLiteral("edit-rename"), QStringLiteral("action-rename")},
+            {QStringLiteral("edit-rename-batch"), QStringLiteral("action-batch-rename")},
+            {QStringLiteral("emblem-symbolic-link"), QStringLiteral("file-document")},
+            {QStringLiteral("folder"), QStringLiteral("file-folder")},
+            {QStringLiteral("folder-config"), QStringLiteral("file-config")},
+            {QStringLiteral("folder-documents"), QStringLiteral("file-folder")},
+            {QStringLiteral("folder-download"), QStringLiteral("file-folder")},
+            {QStringLiteral("folder-music"), QStringLiteral("file-audio")},
+            {QStringLiteral("folder-new"), QStringLiteral("action-new-folder")},
+            {QStringLiteral("folder-open"), QStringLiteral("file-folder-open")},
+            {QStringLiteral("folder-pictures"), QStringLiteral("file-folder")},
+            {QStringLiteral("folder-videos"), QStringLiteral("file-video")},
+            {QStringLiteral("go-next"), QStringLiteral("action-forward")},
+            {QStringLiteral("go-previous"), QStringLiteral("action-back")},
+            {QStringLiteral("go-up"), QStringLiteral("action-up")},
+            {QStringLiteral("image-x-generic"), QStringLiteral("file-image")},
+            {QStringLiteral("media-flash"), QStringLiteral("file-drive")},
+            {QStringLiteral("package-x-generic"), QStringLiteral("file-archive")},
+            {QStringLiteral("preferences-desktop-locale"), QStringLiteral("action-language")},
+            {QStringLiteral("preferences-system"), QStringLiteral("file-config")},
+            {QStringLiteral("sidebar-show"), QStringLiteral("action-sidebar")},
+            {QStringLiteral("synapse-command-palette"), QStringLiteral("action-command-palette")},
+            {QStringLiteral("synapse-go-to"), QStringLiteral("action-go-to")},
+            {QStringLiteral("tab-new"), QStringLiteral("action-new-tab")},
+            {QStringLiteral("tab-next"), QStringLiteral("action-next-tab")},
+            {QStringLiteral("tab-previous"), QStringLiteral("action-previous-tab")},
+            {QStringLiteral("text-x-generic"), QStringLiteral("file-document")},
+            {QStringLiteral("text-x-script"), QStringLiteral("file-code")},
+            {QStringLiteral("text-x-source"), QStringLiteral("file-code")},
+            {QStringLiteral("unknown"), QStringLiteral("file-document")},
+            {QStringLiteral("user-home"), QStringLiteral("file-home")},
+            {QStringLiteral("user-trash"), QStringLiteral("file-trash")},
+            {QStringLiteral("user-trash-full"), QStringLiteral("file-trash")},
+            {QStringLiteral("video-x-generic"), QStringLiteral("file-video")},
+            {QStringLiteral("view-grid"), QStringLiteral("action-grid-view")},
+            {QStringLiteral("view-hidden-hide"), QStringLiteral("action-hidden-hide")},
+            {QStringLiteral("view-hidden-show"), QStringLiteral("action-hidden-show")},
+            {QStringLiteral("view-list"), QStringLiteral("action-list-view")},
+            {QStringLiteral("view-more"), QStringLiteral("action-more")},
+            {QStringLiteral("view-refresh"), QStringLiteral("action-refresh")},
+            {QStringLiteral("view-split"), QStringLiteral("action-split-pane")},
+            {QStringLiteral("view-split-swap"), QStringLiteral("action-swap-panes")},
+            {QStringLiteral("window-close"), QStringLiteral("action-close")},
+        };
+        return value;
+    }
 };
 
 static QString defaultBackendPath() {
@@ -289,13 +301,7 @@ int main(int argc, char **argv) {
         engine.rootContext()->setContextProperty(QStringLiteral("filesBackend"), backend.get());
     engine.rootContext()->setContextProperty(QStringLiteral("localization"), &localization);
     engine.rootContext()->setContextProperty(QStringLiteral("filesTheme"), &theme);
-    auto *iconProvider = new ThemeIconProvider();
-    const auto updateIconPalette = [&theme, iconProvider]() {
-        iconProvider->setPalette(theme.accent(), theme.surfaceHover(), theme.onAccent());
-    };
-    updateIconPalette();
-    QObject::connect(&theme, &FilesTheme::paletteChanged, &engine, updateIconPalette);
-    engine.addImageProvider(QStringLiteral("synapseicons"), iconProvider);
+    engine.addImageProvider(QStringLiteral("synapseicons"), new SemanticIconProvider());
     engine.load(QUrl(workspacePreview ? QStringLiteral("qrc:/qml/Workspace.qml")
                                      : QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 3;

@@ -44,13 +44,12 @@ ApplicationWindow {
     }
 
     function iconSource(name, size) {
-        return "image://synapseicons/" + (name || "text-x-generic") + "/" + size
-            + "/" + filesTheme.revision
+        return "image://synapseicons/" + (name || "file-document") + "/" + size
     }
 
     component ToolbarButton: ToolButton {
         id: control
-        property string glyph: ""
+        property string iconId: "action-more"
         property string labelId: ""
         implicitWidth: window.compactLayout ? 34 : 40
         implicitHeight: window.compactLayout ? 34 : 38
@@ -58,13 +57,13 @@ ApplicationWindow {
         Accessible.name: labelId.length > 0 ? qsTrId(labelId) : ""
         ToolTip.visible: hovered && labelId.length > 0
         ToolTip.text: labelId.length > 0 ? qsTrId(labelId) : ""
-        contentItem: Text {
-            text: control.glyph
-            color: control.enabled ? window.textPrimary : window.textSecondary
-            font.pixelSize: 18
-            font.weight: Font.DemiBold
-            horizontalAlignment: Text.AlignHCenter
-            verticalAlignment: Text.AlignVCenter
+        contentItem: Image {
+            source: window.iconSource(control.iconId, window.compactLayout ? 36 : 44)
+            sourceSize: Qt.size(window.compactLayout ? 36 : 44,
+                                window.compactLayout ? 36 : 44)
+            fillMode: Image.PreserveAspectFit
+            opacity: control.enabled ? 1 : 0.36
+            smooth: true
         }
         background: Rectangle {
             radius: 10
@@ -165,10 +164,10 @@ ApplicationWindow {
                 }
             }
 
-            ToolbarButton { glyph: "‹"; labelId: "synapse.files.action.back"; enabled: filesBackend.canGoBack; onClicked: filesBackend.goBack() }
-            ToolbarButton { glyph: "›"; labelId: "synapse.files.action.forward"; enabled: filesBackend.canGoForward; onClicked: filesBackend.goForward() }
-            ToolbarButton { glyph: "↑"; labelId: "synapse.files.action.up"; enabled: filesBackend.canGoUp; onClicked: filesBackend.goUp() }
-            ToolbarButton { glyph: "↻"; labelId: "synapse.files.action.refresh"; onClicked: filesBackend.refresh() }
+            ToolbarButton { iconId: "action-back"; labelId: "synapse.files.action.back"; enabled: filesBackend.canGoBack; onClicked: filesBackend.goBack() }
+            ToolbarButton { iconId: "action-forward"; labelId: "synapse.files.action.forward"; enabled: filesBackend.canGoForward; onClicked: filesBackend.goForward() }
+            ToolbarButton { iconId: "action-up"; labelId: "synapse.files.action.up"; enabled: filesBackend.canGoUp; onClicked: filesBackend.goUp() }
+            ToolbarButton { iconId: "action-refresh"; labelId: "synapse.files.action.refresh"; onClicked: filesBackend.refresh() }
 
             Rectangle {
                 Layout.fillWidth: true
@@ -183,7 +182,13 @@ ApplicationWindow {
                     anchors.leftMargin: 14
                     anchors.rightMargin: 14
                     spacing: 10
-                    Text { text: "⌂"; color: window.accent; font.pixelSize: 16 }
+                    Image {
+                        Layout.preferredWidth: 22
+                        Layout.preferredHeight: 22
+                        source: window.iconSource("file-home", 44)
+                        sourceSize: Qt.size(44, 44)
+                        fillMode: Image.PreserveAspectFit
+                    }
                     Text {
                         Layout.fillWidth: true
                         text: filesBackend.currentPath
@@ -215,7 +220,7 @@ ApplicationWindow {
             }
 
             ToolbarButton {
-                glyph: filesBackend.viewMode === "grid" ? "☷" : "▦"
+                iconId: filesBackend.viewMode === "grid" ? "action-list-view" : "action-grid-view"
                 labelId: filesBackend.viewMode === "grid"
                     ? "synapse.files.action.list-view" : "synapse.files.action.grid-view"
                 onClicked: filesBackend.setViewMode(
@@ -223,7 +228,7 @@ ApplicationWindow {
             }
             ToolbarButton {
                 visible: window.wideLayout
-                glyph: "⌁"
+                iconId: "action-go-to"
                 labelId: "synapse.files.action.goto"
                 enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
                     && !filesBackend.batchRenameVisible
@@ -231,7 +236,7 @@ ApplicationWindow {
             }
             ToolbarButton {
                 visible: window.wideLayout
-                glyph: "⌘"
+                iconId: "action-command-palette"
                 labelId: "synapse.files.action.command-palette"
                 enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
                     && !filesBackend.batchRenameVisible
@@ -240,7 +245,7 @@ ApplicationWindow {
             ToolbarButton {
                 id: languageButton
                 visible: window.wideLayout
-                glyph: "文"
+                iconId: "action-language"
                 labelId: "synapse.files.action.language"
                 onClicked: languageMenu.open()
                 Menu {
@@ -262,20 +267,20 @@ ApplicationWindow {
             }
             ToolbarButton {
                 visible: !window.persistentPlaces
-                glyph: "⌂"
+                iconId: "action-sidebar"
                 labelId: "synapse.files.sidebar.places"
                 onClicked: placesPopup.open()
             }
             ToolbarButton {
                 visible: !window.persistentPreview
-                glyph: "▧"
+                iconId: "action-preview"
                 labelId: "synapse.files.preview.title"
                 onClicked: previewPopup.open()
             }
             ToolbarButton {
                 id: headerMoreButton
                 visible: !window.wideLayout
-                glyph: "⋯"
+                iconId: "action-more"
                 labelId: "synapse.files.action.more"
                 onClicked: headerMoreMenu.open()
                 Menu {
@@ -331,17 +336,17 @@ ApplicationWindow {
                 anchors.rightMargin: window.compactLayout ? 8 : 18
                 spacing: 5
 
-                ToolbarButton { glyph: "+"; labelId: "synapse.files.action.new-folder"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "folder"; nameDialog.open() } }
-                ToolbarButton { glyph: "＋"; labelId: "synapse.files.action.new-file"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "file"; nameDialog.open() } }
+                ToolbarButton { iconId: "action-new-folder"; labelId: "synapse.files.action.new-folder"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "folder"; nameDialog.open() } }
+                ToolbarButton { iconId: "action-new-file"; labelId: "synapse.files.action.new-file"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "file"; nameDialog.open() } }
                 Rectangle { visible: !window.compactLayout; Layout.preferredWidth: 1; Layout.preferredHeight: 28; color: window.border; Layout.leftMargin: 5; Layout.rightMargin: 5 }
-                ToolbarButton { glyph: "✎"; labelId: "synapse.files.action.rename"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount === 1; onClicked: { nameDialog.mode = "rename"; nameDialog.open() } }
-                ToolbarButton { visible: !window.compactLayout; glyph: "⧉"; labelId: "synapse.files.action.copy"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.copySelected() }
-                ToolbarButton { visible: !window.compactLayout; glyph: "✂"; labelId: "synapse.files.action.cut"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.cutSelected() }
-                ToolbarButton { visible: !window.compactLayout; glyph: "▣"; labelId: "synapse.files.action.paste"; enabled: !filesBackend.mutationBusy && filesBackend.canPaste; onClicked: filesBackend.pasteClipboard() }
-                ToolbarButton { glyph: "♲"; labelId: "synapse.files.action.trash"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0; onClicked: filesBackend.requestTrash() }
+                ToolbarButton { iconId: "action-rename"; labelId: "synapse.files.action.rename"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount === 1; onClicked: { nameDialog.mode = "rename"; nameDialog.open() } }
+                ToolbarButton { visible: !window.compactLayout; iconId: "action-copy"; labelId: "synapse.files.action.copy"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.copySelected() }
+                ToolbarButton { visible: !window.compactLayout; iconId: "action-cut"; labelId: "synapse.files.action.cut"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.cutSelected() }
+                ToolbarButton { visible: !window.compactLayout; iconId: "action-paste"; labelId: "synapse.files.action.paste"; enabled: !filesBackend.mutationBusy && filesBackend.canPaste; onClicked: filesBackend.pasteClipboard() }
+                ToolbarButton { iconId: "action-trash"; labelId: "synapse.files.action.trash"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0; onClicked: filesBackend.requestTrash() }
                 ToolbarButton {
                     visible: !window.compactLayout
-                    glyph: "A↦"
+                    iconId: "action-batch-rename"
                     labelId: "synapse.files.action.batch-rename"
                     enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
                     onClicked: batchRenameRuleDialog.open()
@@ -349,22 +354,33 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 ToolButton {
                     id: hiddenButton
+                    property string labelText: filesBackend.showHidden
+                        ? qsTrId("synapse.files.action.hide-hidden")
+                        : qsTrId("synapse.files.action.show-hidden")
+                    implicitWidth: window.compactLayout ? 38 : 158
                     implicitHeight: 38
-                    text: window.compactLayout ? (filesBackend.showHidden ? "◉" : "○")
-                        : (filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
-                            : qsTrId("synapse.files.action.show-hidden"))
-                    Accessible.name: filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
-                        : qsTrId("synapse.files.action.show-hidden")
+                    Accessible.name: labelText
                     ToolTip.visible: hovered && window.compactLayout
-                    ToolTip.text: filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
-                        : qsTrId("synapse.files.action.show-hidden")
+                    ToolTip.text: labelText
                     onClicked: filesBackend.toggleHidden()
-                    contentItem: Text {
-                        text: hiddenButton.text
-                        color: window.textSecondary
-                        font.pixelSize: 13
-                        horizontalAlignment: Text.AlignHCenter
-                        verticalAlignment: Text.AlignVCenter
+                    contentItem: RowLayout {
+                        spacing: 7
+                        Image {
+                            Layout.preferredWidth: 28
+                            Layout.preferredHeight: 28
+                            source: window.iconSource(filesBackend.showHidden
+                                ? "action-hidden-hide" : "action-hidden-show", 44)
+                            sourceSize: Qt.size(44, 44)
+                            fillMode: Image.PreserveAspectFit
+                        }
+                        Text {
+                            visible: !window.compactLayout
+                            Layout.fillWidth: true
+                            text: hiddenButton.labelText
+                            color: window.textSecondary
+                            font.pixelSize: 13
+                            elide: Text.ElideRight
+                        }
                     }
                     background: Rectangle {
                         radius: 10
@@ -376,7 +392,7 @@ ApplicationWindow {
                 ToolbarButton {
                     id: actionMoreButton
                     visible: window.compactLayout
-                    glyph: "⋯"
+                    iconId: "action-more"
                     labelId: "synapse.files.action.more"
                     onClicked: actionMoreMenu.open()
                     Menu {
@@ -666,11 +682,14 @@ ApplicationWindow {
                     spacing: 12
                     visible: !filesBackend.busy
                         && (filesBackend.viewMode === "grid" ? gridView.count : listView.count) === 0
-                    Text {
+                    Image {
                         anchors.horizontalCenter: parent.horizontalCenter
-                        text: "◇"
-                        color: window.accent
-                        font.pixelSize: 48
+                        width: 72
+                        height: 72
+                        source: window.iconSource(filesBackend.searchQuery.length > 0
+                            ? "action-search" : "file-folder-open", 96)
+                        sourceSize: Qt.size(96, 96)
+                        fillMode: Image.PreserveAspectFit
                     }
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -780,11 +799,14 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             visible: filesBackend.previewName.length === 0
                             spacing: 12
-                            Text {
+                            Image {
                                 anchors.horizontalCenter: parent.horizontalCenter
-                                text: "▧"
-                                color: window.textSecondary
-                                font.pixelSize: 50
+                                width: 72
+                                height: 72
+                                source: window.iconSource("action-preview", 96)
+                                sourceSize: Qt.size(96, 96)
+                                fillMode: Image.PreserveAspectFit
+                                opacity: 0.78
                             }
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
@@ -858,7 +880,7 @@ ApplicationWindow {
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
                 }
-                ToolbarButton { glyph: "×"; labelId: "synapse.files.action.close"; onClicked: placesPopup.close() }
+                ToolbarButton { iconId: "action-close"; labelId: "synapse.files.action.close"; onClicked: placesPopup.close() }
             }
             ListView {
                 Layout.fillWidth: true
@@ -926,7 +948,7 @@ ApplicationWindow {
                     font.pixelSize: 15
                     font.weight: Font.DemiBold
                 }
-                ToolbarButton { glyph: "×"; labelId: "synapse.files.action.close"; onClicked: previewPopup.close() }
+                ToolbarButton { iconId: "action-close"; labelId: "synapse.files.action.close"; onClicked: previewPopup.close() }
             }
             Image {
                 Layout.alignment: Qt.AlignHCenter
@@ -1223,7 +1245,13 @@ ApplicationWindow {
                             elide: Text.ElideMiddle
                             font.pixelSize: 12
                         }
-                        Text { text: "→"; color: window.accent; font.pixelSize: 15 }
+                        Image {
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            source: window.iconSource("action-forward", 36)
+                            sourceSize: Qt.size(36, 36)
+                            fillMode: Image.PreserveAspectFit
+                        }
                         Text {
                             Layout.fillWidth: true
                             text: destinationName

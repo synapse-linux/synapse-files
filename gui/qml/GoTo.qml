@@ -118,10 +118,12 @@ Popup {
                 }
                 contentItem: RowLayout {
                     spacing: 11
-                    Text {
-                        text: "⌁"
-                        color: popup.accentColor
-                        font.pixelSize: 18
+                    Image {
+                        Layout.preferredWidth: 26
+                        Layout.preferredHeight: 26
+                        source: "image://synapseicons/action-go-to/44"
+                        sourceSize: Qt.size(44, 44)
+                        fillMode: Image.PreserveAspectFit
                     }
                     ColumnLayout {
                         Layout.fillWidth: true

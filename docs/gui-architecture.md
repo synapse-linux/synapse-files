@@ -123,11 +123,31 @@ desktop-global shortcut-guide bridge.
 `Main.qml` provides one adaptive three-region window: Places, grid/list browser
 and Preview. `Main.qml`, `Workspace.qml`, Go To and the local palette consume only
 the typed `FilesTheme` colors; a static gate rejects embedded six/eight-digit QML
-palette literals. Icons come from a bounded semantic theme-image provider. Local image
-preview is decoded by the host from an explicit raster-format allowlist with
-input, pixel, allocation, dimension and encoded-output limits, scaled to at most
-1024×1024 and exposed as an in-memory image URL. QML never receives the source
-image path and never converts paths into commands.
+palette literals. Local image preview is decoded by the host from an explicit
+raster-format allowlist with input, pixel, allocation, dimension and
+encoded-output limits, scaled to at most 1024×1024 and exposed as an in-memory
+image URL. QML never receives the source image path and never converts paths into
+commands.
+
+### Semantic icon boundary
+
+Alpha 6 removes both `QIcon::fromTheme` and procedural fallback drawing. The
+build-time consumer accepts only generated Semantic Icons index SHA-256
+`5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`,
+source catalogue SHA-256 `5335858c759f428d762af54f5c2a444a923baa7b90507d0e162401f342fb88ed`
+and effect recipe SHA-256
+`213c19a078d014680035d4500382982ed7bd1c422faa92ac55182a5453260714`.
+It verifies the exact `soft`/96 px path, PNG dimensions and per-asset hashes,
+then embeds 43 assets into the GUI resource section. Missing, unknown, symlinked,
+oversized or modified inputs fail the build.
+
+The host maps 59 exact provider aliases to canonical IDs; unknown runtime labels
+fall back only to the embedded `file-document` asset. QML requests reviewed
+semantic IDs and never constructs filesystem paths. All toolbar, tabs, pane,
+empty-state, Go To and palette glyphs are images from this boundary. Their
+identity and colors do not mutate when the Synapse theme changes. The external
+icon project remains `UNLICENSED`, so package and public distribution gates stay
+closed even though private physical review is permitted.
 
 All prose uses `qsTrId`. Signed packages carry complete `it_IT` and `en_US`
 catalogs, and the engine can retranslate live. Machine contracts do not change

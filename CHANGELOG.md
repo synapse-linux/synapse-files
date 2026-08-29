@@ -1,6 +1,16 @@
 # Changelog
 
-## 0.2.0-alpha.5 (unreleased)
+## 0.2.0-alpha.6 (unreleased)
+
+- Combine the qualified compact/regular/wide layouts with the physically selected Semantic Icons `soft` set.
+- Replace `QIcon::fromTheme`, host-drawn fallback shapes and every Unicode QML toolbar glyph with 43 pinned first-party semantic assets and 59 exact aliases.
+- Add 30 action roles covering navigation, search, Go To, command palette, views, Places, Preview, hidden files, guarded operations, tabs, split panes and layout persistence.
+- Consume only generated index SHA-256 `5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`; reject unknown, missing, symlinked, malformed or hash-mismatched packs.
+- Keep semantic identity independent from Synapse themes while preserving the accepted typed palette and border coherence.
+- Retain the full advanced stack: tabs/split panes, saved layouts, batch rename, Go To, application-local palette, guarded archives, bounded previews and streaming search baseline.
+- Keep package/public distribution blocked until Semantic Icons receives an explicit compatible license.
+
+## 0.2.0-alpha.5 (offline responsive source)
 
 - Add explicit compact (`560–759`), regular, and wide GUI layout modes.
 - Keep Places and Preview reachable through bounded popups when their persistent columns collapse.

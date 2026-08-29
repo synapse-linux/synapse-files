@@ -115,10 +115,13 @@ Popup {
                 }
                 contentItem: RowLayout {
                     spacing: 10
-                    Text {
-                        text: "›"
-                        color: commandDelegate.actionEnabled ? popup.accentColor : popup.secondaryTextColor
-                        font.pixelSize: 18
+                    Image {
+                        Layout.preferredWidth: 25
+                        Layout.preferredHeight: 25
+                        source: "image://synapseicons/action-command-palette/42"
+                        sourceSize: Qt.size(42, 42)
+                        fillMode: Image.PreserveAspectFit
+                        opacity: commandDelegate.actionEnabled ? 1 : 0.36
                     }
                     Text {
                         Layout.fillWidth: true

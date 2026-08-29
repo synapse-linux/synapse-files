@@ -85,13 +85,22 @@ palette or a deterministic startup fallback. Theme paths, descriptions, provider
 argv and raw JSON never enter QML. Main, workspace, Go To and local-palette views
 now follow dark and light Synapse themes and reload after an atomic theme change.
 
-The 0.2.0-alpha.5 source candidate adds bounded adaptive presentation without
+The 0.2.0-alpha.5 source candidate added bounded adaptive presentation without
 changing backend authority. Compact windows start at `560×420`, collapse Places
 and Preview into reachable popups, stack split panes vertically, and expose
 clipped toolbar actions through local overflow menus. Regular mode keeps Places;
 wide mode restores the full three-column hierarchy. Software screenshots qualify
-both graphical modes at `560×420`, `640×480`, `900×600`, and `1280×720`. Responsive layout
-is not package or deployment authorization.
+both graphical modes at `560×420`, `640×480`, `900×600`, and `1280×720`.
+
+The 0.2.0-alpha.6 private-review candidate combines those layouts with the
+physically selected Semantic Icons `soft` set. The build pins generated index
+SHA-256 `5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`,
+embeds exactly 43 reviewed 96 px assets, and resolves 59 aliases inside the C++
+host. It no longer consults system icon themes or draws generic fallback shapes;
+QML toolbar actions contain no Unicode glyphs. Semantic identity remains
+independent from the current Synapse color theme. Because Semantic Icons is
+currently `UNLICENSED`, this candidate may be privately validated but cannot be
+packaged or publicly distributed.
 
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
@@ -138,8 +147,11 @@ streaming as the current baseline and explicitly does not authorize an index.
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick
 Controls and requires the first-party `/usr/bin/synapse-theme` contract for
-managed theme integration. Packaging remains owned by `synapse-pkgbuilds/synapse-files` and must
-be updated separately after GUI acceptance.
+managed theme integration. A GUI build must also pass `SEMANTIC_ICONS_ROOT` for
+the exact generated index pinned above; the build copies no source SVG and
+rejects any other generated pack. Packaging remains owned by
+`synapse-pkgbuilds/synapse-files`, but cannot be updated until GUI acceptance and
+a compatible Semantic Icons license decision.
 
 ## Safety
 
