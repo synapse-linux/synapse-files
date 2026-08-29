@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.0-alpha.6 (unreleased)
+## 0.2.0-alpha.7 (offline physical-review correction)
+
+- Record Alpha 6 as physically rejected for template/theme presentation and an unrequested in-application language control; visibility of advanced features is not whole-candidate acceptance.
+- Remove every visible locale selector. Files now follows the session/managed startup locale while retaining locale-neutral contracts and complete catalogs.
+- Bind the complete Qt Quick Controls palette, including overflow menus, menu text, highlights, placeholders and tooltips, to the validated `synapse.theme.current/v3` projection.
+- Remove the remaining fixed active-tab text color and add dark/light menu screenshot gates for both graphical roots.
+- Fix Go To completion and command-palette activation so synchronous model refreshes cannot invalidate delegate contexts before their popups close.
+- Emit only the validated bounded theme ID/status in diagnostics so guarded target review can prove the exact provider state without exposing raw JSON or paths.
+
+## 0.2.0-alpha.6 (physically rejected)
 
 - Combine the qualified compact/regular/wide layouts with the physically selected Semantic Icons `soft` set.
 - Replace `QIcon::fromTheme`, host-drawn fallback shapes and every Unicode QML toolbar glyph with 43 pinned first-party semantic assets and 59 exact aliases.

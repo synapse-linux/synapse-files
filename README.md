@@ -55,7 +55,7 @@ The graphical Alpha 2 interface includes:
   Markdown/AsciiDoc/reStructuredText to Synapse Doc and `.synchart` bundles to
   the browser-independent Synapse Chart TUI through fixed Foot argv when those
   providers are installed;
-- complete Italian and English catalogs with live language switching;
+- complete Italian and English catalogs selected by the managed session/startup locale, without an application-local language selector;
 - keyboard shortcuts and an offscreen/software-rendering test path.
 
 Permanent delete and archive creation/extraction remain available in the guarded
@@ -92,15 +92,26 @@ clipped toolbar actions through local overflow menus. Regular mode keeps Places;
 wide mode restores the full three-column hierarchy. Software screenshots qualify
 both graphical modes at `560×420`, `640×480`, `900×600`, and `1280×720`.
 
-The 0.2.0-alpha.6 private-review candidate combines those layouts with the
+The 0.2.0-alpha.6 private-review candidate combined those layouts with the
 physically selected Semantic Icons `soft` set. The build pins generated index
 SHA-256 `5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`,
 embeds exactly 43 reviewed 96 px assets, and resolves 59 aliases inside the C++
 host. It no longer consults system icon themes or draws generic fallback shapes;
 QML toolbar actions contain no Unicode glyphs. Semantic identity remains
-independent from the current Synapse color theme. Because Semantic Icons is
-currently `UNLICENSED`, this candidate may be privately validated but cannot be
-packaged or publicly distributed.
+independent from the current Synapse color theme. Alpha 6 was physically rejected
+because the complete presentation did not follow the selected template/theme and
+because it exposed an unrequested application-local language selector; seeing its
+advanced functions did not constitute whole-candidate acceptance.
+
+The corrected 0.2.0-alpha.7 source removes every visible language selector and
+follows the managed session/startup locale instead. It projects the validated
+typed theme into the full Qt Quick Controls palette so responsive overflow menus,
+menu text, highlights, placeholders and tooltips follow the same theme as the
+main surfaces. It also removes the last fixed tab-text color and activates Go To
+and command-palette rows through root-owned methods that survive synchronous
+model refresh.
+Because Semantic Icons is currently `UNLICENSED`, this candidate may be privately
+validated but cannot be packaged or publicly distributed.
 
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local

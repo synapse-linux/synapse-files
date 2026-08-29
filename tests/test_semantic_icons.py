@@ -98,6 +98,11 @@ def main() -> None:
     for icon_id in ("action-back", "action-command-palette", "action-new-folder",
                     "action-split-pane", "action-hidden-show", "action-preview"):
         assert icon_id in qml
+    assert "action-language" not in qml
+    assert "localization.setLocale" not in qml
+    for binding in ("palette.window:", "palette.base:", "palette.text:",
+                    "palette.highlight:", "palette.highlightedText:"):
+        assert qml.count(binding) == 2
     print("Synapse Files Semantic Icons consumer tests: PASS")
 
 

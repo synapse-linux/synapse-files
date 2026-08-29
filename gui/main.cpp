@@ -21,10 +21,11 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <cstdio>
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.6"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.7"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {
@@ -201,10 +202,12 @@ int main(int argc, char **argv) {
         QStringLiteral("Open Go To during screenshot testing."));
     const QCommandLineOption testPaletteOption(QStringLiteral("test-command-palette-preview"),
         QStringLiteral("Open the command palette during screenshot testing."));
+    const QCommandLineOption testMoreMenuOption(QStringLiteral("test-more-menu-preview"),
+        QStringLiteral("Open the responsive overflow menu during screenshot testing."));
     parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
-                       testPaletteOption});
+                       testPaletteOption, testMoreMenuOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -292,6 +295,18 @@ int main(int argc, char **argv) {
     (void)theme.reload();
     theme.watchConfig(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
                       + QStringLiteral("/synapse/theme.conf"));
+    const auto reportTheme = [&theme]() {
+        const QByteArray id = theme.id().toUtf8();
+        const QByteArray reason = (theme.reasonId().isEmpty()
+            ? QStringLiteral("none") : theme.reasonId()).toUtf8();
+        std::fprintf(stderr, "synapse-files-gui: theme=%s valid=%s reason=%s\n",
+                     id.constData(), theme.providerValid() ? "true" : "false",
+                     reason.constData());
+        std::fflush(stderr);
+    };
+    reportTheme();
+    QObject::connect(&theme, &FilesTheme::paletteChanged, &application, reportTheme);
+    QObject::connect(&theme, &FilesTheme::statusChanged, &application, reportTheme);
 
     QQmlApplicationEngine engine;
     localization.attachEngine(&engine);
@@ -320,12 +335,13 @@ int main(int argc, char **argv) {
     const bool testBatchRename = parser.isSet(testBatchRenameOption);
     const bool testGoTo = parser.isSet(testGoToOption);
     const bool testPalette = parser.isSet(testPaletteOption);
+    const bool testMoreMenu = parser.isSet(testMoreMenuOption);
     const int testOverlayCount = (testBatchRename ? 1 : 0) + (testGoTo ? 1 : 0)
-        + (testPalette ? 1 : 0);
+        + (testPalette ? 1 : 0) + (testMoreMenu ? 1 : 0);
     if (testOverlayCount > 0
-        && (testOverlayCount != 1 || workspacePreview || testTimeout == 0
-            || testScreenshot.isEmpty())) {
-        qCritical("synapse-files-gui: overlay preview requires one legacy screenshot test mode");
+        && (testOverlayCount != 1 || testTimeout == 0 || testScreenshot.isEmpty()
+            || (workspacePreview && !testMoreMenu))) {
+        qCritical("synapse-files-gui: overlay preview requires one compatible screenshot mode");
         return 2;
     }
 
@@ -349,9 +365,30 @@ int main(int argc, char **argv) {
                 application.exit(success ? 0 : 5);
             });
         };
+        const auto openMoreMenu = [&engine, ready](bool success) {
+            if (!success || engine.rootObjects().isEmpty()) {
+                ready(false);
+                return;
+            }
+            QObject *menu = engine.rootObjects().first()->findChild<QObject *>(
+                "synapseFilesHeaderMoreMenu");
+            if (!menu || !QMetaObject::invokeMethod(menu, "open")) {
+                ready(false);
+                return;
+            }
+            ready(true);
+        };
         if (workspacePreview) {
-            QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
-                             &application, ready);
+            if (testMoreMenu) {
+                QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
+                                 &application, openMoreMenu);
+            } else {
+                QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
+                                 &application, ready);
+            }
+        } else if (testMoreMenu) {
+            QObject::connect(backend.get(), &FilesBackend::initialLoadFinished,
+                             &application, openMoreMenu);
         } else if (testBatchRename) {
             QObject::connect(backend.get(), &FilesBackend::batchRenameChanged, &application,
                              [backendPointer = backend.get(), ready]() {

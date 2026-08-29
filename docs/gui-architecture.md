@@ -123,7 +123,10 @@ desktop-global shortcut-guide bridge.
 `Main.qml` provides one adaptive three-region window: Places, grid/list browser
 and Preview. `Main.qml`, `Workspace.qml`, Go To and the local palette consume only
 the typed `FilesTheme` colors; a static gate rejects embedded six/eight-digit QML
-palette literals. Local image preview is decoded by the host from an explicit
+palette literals. Both roots also project those typed values into the complete Qt
+Quick Controls palette, so overflow menus, menu text, highlights, placeholders
+and tooltips cannot silently fall back to an unrelated platform palette. Local
+image preview is decoded by the host from an explicit
 raster-format allowlist with input, pixel, allocation, dimension and
 encoded-output limits, scaled to at most 1024×1024 and exposed as an in-memory
 image URL. QML never receives the source image path and never converts paths into
@@ -150,8 +153,9 @@ icon project remains `UNLICENSED`, so package and public distribution gates stay
 closed even though private physical review is permitted.
 
 All prose uses `qsTrId`. Signed packages carry complete `it_IT` and `en_US`
-catalogs, and the engine can retranslate live. Machine contracts do not change
-with UI locale.
+catalogs, and the engine can retranslate when directed by the trusted host. The
+visible application has no locale selector: it follows the managed session or
+validated startup locale. Machine contracts do not change with UI locale.
 
 ### Responsive presentation
 
@@ -160,7 +164,9 @@ contract. Compact begins at the guarded `560×420` minimum, regular retains the
 persistent Places column, and wide restores Places plus Preview. When a column
 collapses, a bounded local popup exposes the same typed model; it is not removed
 or replaced by an external command. Hidden toolbar and tab actions remain
-reachable through reviewed local menus and their existing shortcuts.
+reachable through reviewed local menus and their existing shortcuts. Those menus
+are separately captured under dark and light typed palettes in the software scene
+graph.
 
 The read-only workspace stacks two panes vertically below 980 px and restores a
 two-column split when space permits. Grid cell, search field, popup and dialog

@@ -34,6 +34,13 @@ Popup {
         queryField.forceActiveFocus()
     }
 
+    function activateCommand(index) {
+        if (!backend)
+            return
+        backend.invokeCommand(index)
+        close()
+    }
+
     onClosed: if (backend) backend.setCommandFilter("")
 
     background: Rectangle {
@@ -109,10 +116,7 @@ Popup {
                 height: 49
                 enabled: actionEnabled
                 hoverEnabled: true
-                onClicked: {
-                    popup.backend.invokeCommand(index)
-                    popup.close()
-                }
+                onClicked: popup.activateCommand(index)
                 contentItem: RowLayout {
                     spacing: 10
                     Image {

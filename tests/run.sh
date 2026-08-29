@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.6' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.7' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -440,7 +440,7 @@ SH
 fi
 
 if [[ -n $gui ]]; then
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.6' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.7' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e
@@ -542,6 +542,24 @@ PY
       cat "$work/workspace-split-$locale.log" >&2
       exit 1
     fi
+    for mode in legacy workspace; do
+      extra=()
+      if [[ $mode == workspace ]]; then
+        extra=(--workspace-preview --layout "$work/config-split-$locale/layout-v1.json")
+      fi
+      (cd "$work" && XDG_CONFIG_HOME="$work/config-menu-$mode-$locale" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$gui" --backend "$binary" --theme-provider "$work/theme-dark" \
+        --start "$hostile" --locale "$locale" "${extra[@]}" \
+        --test-window-size 560x420 --test-ready-timeout 10000 \
+        --test-more-menu-preview --test-screenshot "$work/more-menu-$mode-$locale.png" \
+        >"$work/more-menu-$mode-$locale.log" 2>&1)
+      if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert' \
+          "$work/more-menu-$mode-$locale.log"; then
+        cat "$work/more-menu-$mode-$locale.log" >&2
+        exit 1
+      fi
+    done
   done
   for dimensions in 560x420 640x480 900x600 1280x720; do
     for mode in legacy workspace; do
@@ -587,6 +605,8 @@ PY
   [[ -s $work/command-palette-it_IT.png && -s $work/command-palette-en_US.png ]]
   [[ -s $work/workspace-it_IT.png && -s $work/workspace-en_US.png ]]
   [[ -s $work/workspace-split-it_IT.png && -s $work/workspace-split-en_US.png ]]
+  [[ -s $work/more-menu-legacy-it_IT.png && -s $work/more-menu-legacy-en_US.png ]]
+  [[ -s $work/more-menu-workspace-it_IT.png && -s $work/more-menu-workspace-en_US.png ]]
   for variant in dark light; do
     (cd "$work" && XDG_CONFIG_HOME="$work/config-theme-$variant" \
       QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -597,6 +617,9 @@ PY
       cat "$work/theme-$variant.log" >&2
       exit 1
     fi
+    expected_theme=$([[ $variant == dark ]] && printf kanagawa || printf white)
+    grep -Fxq "synapse-files-gui: theme=$expected_theme valid=true reason=none" \
+      "$work/theme-$variant.log"
   done
   [[ -s $work/theme-dark.png && -s $work/theme-light.png ]]
   [[ $(sha256sum "$work/theme-dark.png" | cut -d' ' -f1) != $(sha256sum "$work/theme-light.png" | cut -d' ' -f1) ]]
@@ -643,7 +666,7 @@ palette=open(sys.argv[4],encoding='utf-8').read()
 qml='\n'.join((legacy,workspace,goto,palette))
 static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
 dynamic={
-  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','more','close','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
+  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','more','close','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
   *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
   *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
@@ -666,7 +689,20 @@ for path in sys.argv[5:]:
 assert catalogs[0]==catalogs[1]
 assert not re.search(r'#[0-9A-Fa-f]{6,8}',qml), 'hard-coded GUI palette literal'
 assert 'filesTheme.' in legacy and 'filesTheme.' in workspace
+assert 'localization.setLocale' not in qml
+assert 'action-language' not in qml
+assert 'synapse.files.action.language' not in qml
+assert 'function activateCompletion(index)' in goto
+assert 'onClicked: popup.activateCompletion(index)' in goto
+assert 'function activateCommand(index)' in palette
+assert 'onClicked: popup.activateCommand(index)' in palette
 for source in (legacy,workspace):
+    for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
+                    'palette.text:', 'palette.button:', 'palette.buttonText:',
+                    'palette.highlight:', 'palette.highlightedText:',
+                    'palette.placeholderText:', 'palette.toolTipBase:',
+                    'palette.toolTipText:'):
+        assert binding in source, (binding, source[:40])
     assert 'minimumWidth: 560' in source and 'minimumHeight: 420' in source
     assert 'readonly property string layoutMode:' in source
     assert 'readonly property bool persistentPlaces:' in source

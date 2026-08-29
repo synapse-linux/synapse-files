@@ -13,6 +13,21 @@ ApplicationWindow {
     visible: true
     title: qsTrId("synapse.files.title")
     color: filesTheme.background
+    palette.window: filesTheme.background
+    palette.windowText: filesTheme.text
+    palette.base: filesTheme.surface
+    palette.alternateBase: filesTheme.surfaceHover
+    palette.text: filesTheme.text
+    palette.button: filesTheme.surface
+    palette.buttonText: filesTheme.text
+    palette.highlight: filesTheme.accent
+    palette.highlightedText: filesTheme.onAccent
+    palette.placeholderText: filesTheme.muted
+    palette.mid: filesTheme.border
+    palette.dark: filesTheme.border
+    palette.light: filesTheme.surfaceHover
+    palette.toolTipBase: filesTheme.surface
+    palette.toolTipText: filesTheme.text
 
     readonly property color canvas: filesTheme.background
     readonly property color panel: filesTheme.surface
@@ -530,29 +545,6 @@ ApplicationWindow {
                 onClicked: commandPalette.show()
             }
             ToolbarButton {
-                id: languageButton
-                visible: window.wideLayout
-                iconId: "action-language"
-                labelId: "synapse.files.action.language"
-                onClicked: languageMenu.open()
-                Menu {
-                    id: languageMenu
-                    y: languageButton.height + 6
-                    MenuItem {
-                        text: qsTrId("synapse.files.language.italian")
-                        checkable: true
-                        checked: localization.currentLocale === "it_IT"
-                        onTriggered: localization.setLocale("it_IT")
-                    }
-                    MenuItem {
-                        text: qsTrId("synapse.files.language.english")
-                        checkable: true
-                        checked: localization.currentLocale === "en_US"
-                        onTriggered: localization.setLocale("en_US")
-                    }
-                }
-            }
-            ToolbarButton {
                 visible: !window.persistentPlaces
                 iconId: "action-sidebar"
                 labelId: "synapse.files.sidebar.places"
@@ -572,6 +564,7 @@ ApplicationWindow {
                 onClicked: moreMenu.open()
                 Menu {
                     id: moreMenu
+                    objectName: "synapseFilesHeaderMoreMenu"
                     y: moreButton.height + 6
                     MenuItem {
                         text: qsTrId("synapse.files.workspace.swap-panes")
@@ -597,22 +590,6 @@ ApplicationWindow {
                         text: qsTrId("synapse.files.action.command-palette")
                         enabled: window.activePane
                         onTriggered: commandPalette.show()
-                    }
-                    MenuSeparator {}
-                    Menu {
-                        title: qsTrId("synapse.files.action.language")
-                        MenuItem {
-                            text: qsTrId("synapse.files.language.italian")
-                            checkable: true
-                            checked: localization.currentLocale === "it_IT"
-                            onTriggered: localization.setLocale("it_IT")
-                        }
-                        MenuItem {
-                            text: qsTrId("synapse.files.language.english")
-                            checkable: true
-                            checked: localization.currentLocale === "en_US"
-                            onTriggered: localization.setLocale("en_US")
-                        }
                     }
                 }
             }
@@ -862,7 +839,7 @@ ApplicationWindow {
                                 id: titleText
                                 Layout.fillWidth: true
                                 text: tabButton.title
-                                color: tabButton.active ? "white" : window.textSecondary
+                                color: tabButton.active ? window.textPrimary : window.textSecondary
                                 elide: Text.ElideMiddle
                                 font.pixelSize: 12
                                 font.weight: tabButton.active ? Font.DemiBold : Font.Normal

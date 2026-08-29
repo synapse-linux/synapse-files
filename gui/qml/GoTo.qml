@@ -34,6 +34,13 @@ Popup {
         pathField.forceActiveFocus()
     }
 
+    function activateCompletion(index) {
+        if (!backend)
+            return
+        backend.activateLocationCompletion(index)
+        close()
+    }
+
     onClosed: {
         completionTimer.stop()
         if (backend)
@@ -112,10 +119,7 @@ Popup {
                 width: ListView.view.width
                 height: 53
                 hoverEnabled: true
-                onClicked: {
-                    popup.backend.activateLocationCompletion(index)
-                    popup.close()
-                }
+                onClicked: popup.activateCompletion(index)
                 contentItem: RowLayout {
                     spacing: 11
                     Image {
