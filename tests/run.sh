@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: MIT
 set -euo pipefail
 
 binary=${1:?synapse-files binary required}
@@ -9,6 +9,10 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 [[ $($binary --version) == 'synapse-files 0.2.0-alpha.10' ]]
+LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
+LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
+cmp "$work/help-c.txt" "$work/help-it.txt"
+grep -Fq 'Usage:' "$work/help-c.txt"
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -17,6 +21,9 @@ ln -s missing-target "$work/files/broken-link"
 "$binary" list "$work/files" --limit 1 --format json >"$work/files-limited.json"
 "$binary" places --format json >"$work/places.json"
 "$binary" preview "$work/files/readme.txt" --format json >"$work/preview.json"
+LC_ALL=C.UTF-8 "$binary" list "$work/files" --format text >"$work/list-c.txt"
+LC_ALL=it_IT.UTF-8 "$binary" list "$work/files" --format text >"$work/list-it.txt"
+cmp "$work/list-c.txt" "$work/list-it.txt"
 python - "$work/files.json" "$work/files-limited.json" "$work/places.json" "$work/preview.json" <<'PY'
 import json,sys
 listing=json.load(open(sys.argv[1]))
@@ -257,6 +264,9 @@ printf 'archive value\n' >"$work/archive-source/nested/value.txt"
 ln -s nested/value.txt "$work/archive-source/value-link"
 archive_apply=$(file_apply archive "$work/archive-source" --to "$work/bundle.tar.zst")
 "$binary" archive-list "$work/bundle.tar.zst" --format json >"$work/archive-list.json"
+LC_ALL=C.UTF-8 "$binary" archive-list "$work/bundle.tar.zst" --format text >"$work/archive-text-c.txt"
+LC_ALL=it_IT.UTF-8 "$binary" archive-list "$work/bundle.tar.zst" --format text >"$work/archive-text-it.txt"
+cmp "$work/archive-text-c.txt" "$work/archive-text-it.txt"
 extract_apply=$(file_apply extract "$work/bundle.tar.zst" --to "$work/extracted")
 [[ $(<"$work/extracted/archive-source/nested/value.txt") == 'archive value' ]]
 [[ -L $work/extracted/archive-source/value-link ]]
@@ -333,12 +343,16 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
   mkdir -p "$work/tui-home" "$work/tui-root"
   printf 'hidden\n' >"$work/tui-root/.hidden-test"
   printf 'int main(void) { return 0; }\n' >"$work/tui-root/example.c"
-  printf 'ncreated\nCREA 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+  printf 'ncreated\nCREATE 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
     SYNAPSE_FILES_ICONS=nerd TERM=xterm-256color script -qfec "'$binary' tui '$work/tui-root' --hidden" /dev/null \
     >"$work/tui.log" 2>&1
   [[ -d $work/tui-root/created ]]
   grep -aFq '.hidden-test' "$work/tui.log"
   grep -aFq '' "$work/tui.log"
+  if grep -aEiq 'Cartella|Luoghi|Aiuto|Nessun|Archivio|Cestino|selezione' "$work/tui.log"; then
+    echo 'TUI emitted non-en_US presentation text' >&2
+    exit 1
+  fi
 
   mkdir -p "$work/tui-sidebar-start"
   printf 'must remain\n' >"$work/tui-sidebar-start/selected.txt"
@@ -404,13 +418,13 @@ PY
 
   mkdir -p "$work/tui-create" "$work/tui-extract"
   printf 'payload\n' >"$work/tui-create/payload.txt"
-  printf 'abundle.tar.zst\nARCHIVIA 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+  printf 'abundle.tar.zst\nARCHIVE 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
     TERM=xterm-256color script -qfec "'$binary' tui '$work/tui-create'" /dev/null >"$work/tui-create.log" 2>&1
   cp "$work/tui-create/bundle.tar.zst" "$work/tui-extract/bundle.tar.zst"
-  printf 'eESTRAI 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+  printf 'eEXTRACT 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
     TERM=xterm-256color script -qfec "'$binary' tui '$work/tui-extract'" /dev/null >"$work/tui-extract.log" 2>&1
   [[ $(<"$work/tui-extract/bundle/payload.txt") == 'payload' ]]
-  grep -aFq 'Archivio:' "$work/tui-extract.log"
+  grep -aFq 'Archive:' "$work/tui-extract.log"
 
   mkdir -p "$work/fake-bin" "$work/open-text" "$work/open-binary"
   cat >"$work/fake-bin/foot" <<'SH'
@@ -432,7 +446,7 @@ SH
   printf '\0binary\n' >"$work/open-binary/blob.bin"
   printf '\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" PATH="$work/fake-bin:$PATH" \
     TERM=xterm-256color script -qfec "'$binary' tui '$work/open-binary'" /dev/null >"$work/open-binary.log" 2>&1
-  grep -aFq 'Nessuna applicazione associata' "$work/open-binary.log"
+  grep -aFq 'No associated application' "$work/open-binary.log"
   if grep -aFq 'stderr must stay out of ncurses' "$work/open-binary.log"; then
     echo 'TUI leaked opener stderr into ncurses output' >&2
     exit 1
@@ -504,6 +518,11 @@ if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
   [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.10' ]]
+  LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
+  LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
+  cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
+  grep -Fq 'Usage:' "$work/gui-help-c.txt"
+  ! grep -Fq 'Utilizzo:' "$work/gui-help-it.txt"
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   cp "$work/value.zip" "$hostile/archive.zip"
@@ -906,13 +925,30 @@ assert 'synapse.files.action.file-actions' in workspace
 for required_call in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',
                       'requestTrash(', 'copySelected(', 'cutSelected(', 'pasteClipboard(',
                       'applyPendingPlan(', 'requestBatchRename(',
-                      'applyPendingBatchRename('):
+                      'applyPendingBatchRename(', 'requestPermanentDelete(',
+                      'requestCreateArchive(', 'requestExtractArchive(',
+                      'requestArchiveList(', 'requestUndo(', 'requestRedo('):
     assert required_call in workspace, required_call
 for private_name in ('batchRenameConfirmationToken', 'batchRenameRevision', 'actionId',
                      'clipboardPaths'):
     assert private_name not in qml, private_name
 PY
 fi
+
+python - "$source_root" <<'PY'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1])
+assert (root/'LICENSE').read_text().startswith('MIT License\n')
+suffixes={'.c','.h','.cpp','.qml','.py','.sh'}
+for path in root.rglob('*'):
+    if not path.is_file() or '.work' in path.parts or any(p.startswith('build') for p in path.parts):
+        continue
+    if path.name=='Makefile' or path.suffix in suffixes:
+        head='\n'.join(path.read_text(errors='replace').splitlines()[:3])
+        assert 'SPDX-License-Identifier: MIT' in head,path
+        assert ('GPL-' + '3.0-or-later') not in path.read_text(errors='replace'),path
+PY
 
 puts='synapse-files tests: PASS'
 printf '%s\n' "$puts"

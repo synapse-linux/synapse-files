@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #define _GNU_SOURCE
 
 #include "synapse_files_ops.h"
@@ -279,26 +280,26 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
                             char *error, size_t error_size) {
     memset(plan, 0, sizeof(*plan));
     if (!action || !action_supported(action)) {
-        set_error(error, error_size, "azione non supportata: %s", action ? action : "");
+        set_error(error, error_size, "unsupported action: %s", action ? action : "");
         errno = EINVAL;
         return -1;
     }
     if (!operand_count || operand_count > SYNAPSE_FILES_MAX_OPERANDS) {
-        set_error(error, error_size, "numero di elementi non valido"); errno = E2BIG; return -1;
+        set_error(error, error_size, "invalid operand count"); errno = E2BIG; return -1;
     }
     if ((strcmp(action, "mkdir") == 0 || strcmp(action, "touch") == 0
          || strcmp(action, "rename") == 0 || strcmp(action, "extract") == 0)
         && operand_count != 1) {
-        set_error(error, error_size, "%s richiede un elemento", action); errno = EINVAL; return -1;
+        set_error(error, error_size, "%s requires one operand", action); errno = EINVAL; return -1;
     }
     int needs_destination = strcmp(action, "copy") == 0 || strcmp(action, "move") == 0
         || strcmp(action, "rename") == 0 || strcmp(action, "extract") == 0
         || strcmp(action, "archive") == 0;
     if (needs_destination != !!destination) {
-        set_error(error, error_size, "%s richiede --to DEST", action); errno = EINVAL; return -1;
+        set_error(error, error_size, "%s requires --to DEST", action); errno = EINVAL; return -1;
     }
     if (strcmp(action, "archive") == 0 && !synapse_archive_destination_supported(destination)) {
-        set_error(error, error_size, "formato archivio non supportato"); errno = EINVAL; return -1;
+        set_error(error, error_size, "unsupported archive format"); errno = EINVAL; return -1;
     }
     snprintf(plan->action, sizeof(plan->action), "%s", action);
     plan->destructive = strcmp(action, "move") == 0 || strcmp(action, "trash") == 0
@@ -310,28 +311,28 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
         if (strcmp(action, "restore") == 0) {
             char original[SYNAPSE_PATH_MAX], deletion[64], trashed[SYNAPSE_PATH_MAX];
             if (!valid_trash_id(value) || read_trash_info(value, original, deletion, trashed) != 0) {
-                set_error(error, error_size, "elemento cestino non valido: %s", value); goto fail;
+                set_error(error, error_size, "invalid Trash item: %s", value); goto fail;
             }
             value = operands[i];
         } else if (strcmp(action, "mkdir") == 0 || strcmp(action, "touch") == 0) {
             if (normalize_path(value, normalized, 0) != 0) {
-                set_error(error, error_size, "destinazione non valida: %s: %s", value, strerror(errno)); goto fail;
+                set_error(error, error_size, "invalid destination: %s: %s", value, strerror(errno)); goto fail;
             }
             value = normalized;
         } else {
             struct stat info;
             if (normalize_path(value, normalized, 1) != 0 || lstat(normalized, &info) != 0) {
-                set_error(error, error_size, "elemento non valido: %s: %s", value, strerror(errno)); goto fail;
+                set_error(error, error_size, "invalid item: %s: %s", value, strerror(errno)); goto fail;
             }
             if ((strcmp(action, "trash") == 0 || strcmp(action, "delete") == 0
                  || strcmp(action, "move") == 0 || strcmp(action, "archive") == 0)
                 && strcmp(normalized, "/") == 0) {
-                set_error(error, error_size, "operazione vietata sulla radice"); errno = EPERM; goto fail;
+                set_error(error, error_size, "operation on the root directory is forbidden"); errno = EPERM; goto fail;
             }
             value = normalized;
         }
-        if (source_duplicate(plan, value)) { set_error(error, error_size, "elemento duplicato: %s", value); errno = EINVAL; goto fail; }
-        if (plan_push_source(plan, value) != 0) { set_error(error, error_size, "memoria insufficiente"); goto fail; }
+        if (source_duplicate(plan, value)) { set_error(error, error_size, "duplicate item: %s", value); errno = EINVAL; goto fail; }
+        if (plan_push_source(plan, value) != 0) { set_error(error, error_size, "out of memory"); goto fail; }
     }
 
     if (destination) {
@@ -340,7 +341,7 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
             const char *slash = strrchr(plan->sources[0], '/');
             size_t parent_length = slash ? (size_t)(slash - plan->sources[0]) : 0;
             if (!valid_leaf(destination) || parent_length + strlen(destination) + 2 >= sizeof(destination_input)) {
-                set_error(error, error_size, "nome non valido"); errno = EINVAL; goto fail;
+                set_error(error, error_size, "invalid name"); errno = EINVAL; goto fail;
             }
             if (parent_length == 0) snprintf(destination_input, sizeof(destination_input), "/%s", destination);
             else snprintf(destination_input, sizeof(destination_input), "%.*s/%s", (int)parent_length, plan->sources[0], destination);
@@ -350,28 +351,28 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
         struct stat destination_info;
         if (lstat(destination_input, &destination_info) == 0) {
             if (strcmp(action, "copy") != 0 && strcmp(action, "move") != 0) {
-                set_error(error, error_size, "la destinazione esiste già"); errno = EEXIST; goto fail;
+                set_error(error, error_size, "destination already exists"); errno = EEXIST; goto fail;
             }
             char resolved[SYNAPSE_PATH_MAX];
             if (!realpath(destination_input, resolved) || !S_ISDIR(destination_info.st_mode)) {
-                set_error(error, error_size, "destinazione esistente non è una cartella"); errno = ENOTDIR; goto fail;
+                set_error(error, error_size, "existing destination is not a directory"); errno = ENOTDIR; goto fail;
             }
             snprintf(plan->destination, sizeof(plan->destination), "%s", resolved);
         } else {
-            if (operand_count > 1) { set_error(error, error_size, "destinazione multipla deve essere una cartella"); errno = ENOTDIR; goto fail; }
+            if (operand_count > 1) { set_error(error, error_size, "multi-source destination must be a directory"); errno = ENOTDIR; goto fail; }
             if (normalize_path(destination_input, plan->destination, 0) != 0) {
-                set_error(error, error_size, "destinazione non valida: %s", strerror(errno)); goto fail;
+                set_error(error, error_size, "invalid destination: %s", strerror(errno)); goto fail;
             }
         }
         plan->has_destination = 1;
         for (size_t i = 0; i < plan->source_count; i++) {
             char target[SYNAPSE_PATH_MAX];
-            if (destination_for_source(plan, i, target) != 0) { set_error(error, error_size, "destinazione non valida"); goto fail; }
+            if (destination_for_source(plan, i, target) != 0) { set_error(error, error_size, "invalid destination"); goto fail; }
             struct stat target_info;
-            if (lstat(target, &target_info) == 0) { set_error(error, error_size, "esiste già: %s", target); errno = EEXIST; goto fail; }
+            if (lstat(target, &target_info) == 0) { set_error(error, error_size, "already exists: %s", target); errno = EEXIST; goto fail; }
             size_t source_length = strlen(plan->sources[i]);
             if (strncmp(target, plan->sources[i], source_length) == 0 && target[source_length] == '/') {
-                set_error(error, error_size, "destinazione interna alla sorgente"); errno = EINVAL; goto fail;
+                set_error(error, error_size, "destination is inside the source"); errno = EINVAL; goto fail;
             }
         }
     }
@@ -385,7 +386,7 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
                 const char *right = strrchr(plan->sources[j], '/');
                 right = right ? right + 1 : plan->sources[j];
                 if (strcmp(left, right) == 0) {
-                    set_error(error, error_size, "nomi radice duplicati: %s", left);
+                    set_error(error, error_size, "duplicate archive root name: %s", left);
                     errno = EEXIST;
                     goto fail;
                 }
@@ -634,12 +635,12 @@ void synapse_file_plan_print_json(const synapse_file_plan *plan, const char *pha
 
 void synapse_file_plan_print_text(const synapse_file_plan *plan, const char *phase,
                                   const synapse_file_result *result) {
-    printf("%s %s: %zu element%s\n", phase, plan->action, plan->source_count,
+    printf("%s %s: %zu item%s\n", phase, plan->action, plan->source_count,
            plan->source_count == 1 ? "o" : "i");
     for (size_t i = 0; i < plan->source_count; i++) printf("  %s\n", plan->sources[i]);
     if (plan->has_destination) printf("  -> %s\n", plan->destination);
-    if (strcmp(phase, "plan") == 0) printf("Conferma: %s\n", plan->confirmation);
-    else printf("Applicati: %zu\n", result ? result->applied_count : 0);
+    if (strcmp(phase, "plan") == 0) printf("Confirmation: %s\n", plan->confirmation);
+    else printf("Applied: %zu\n", result ? result->applied_count : 0);
 }
 
 static void trash_model_destroy(trash_model *model) {
@@ -718,7 +719,7 @@ static const char *rich_directory_icon(const char *name) {
     if (strcmp(name, ".git") == 0) return "";
     if (strcmp(name, ".config") == 0) return "";
     if (synapse_ascii_casecmp(name, "src") == 0) return "󰉋";
-    if (synapse_ascii_casecmp(name, "trash") == 0 || synapse_ascii_casecmp(name, "cestino") == 0) return "󰩺";
+    if (synapse_ascii_casecmp(name, "trash") == 0 || synapse_ascii_casecmp(name, "Trash") == 0) return "󰩺";
     return "󰉋";
 }
 
@@ -799,7 +800,7 @@ int synapse_file_trash_list(int json, char *error, size_t error_size) {
         struct stat item_info;
         if (read_trash_info(id, original, deletion, trashed) != 0 || lstat(trashed, &item_info) != 0) continue;
         if (trash_model_push(&model, id, original, deletion, trashed, &item_info) != 0) {
-            closedir(stream); trash_model_destroy(&model); set_error(error, error_size, "memoria insufficiente"); return -1;
+            closedir(stream); trash_model_destroy(&model); set_error(error, error_size, "out of memory"); return -1;
         }
     }
     closedir(stream);

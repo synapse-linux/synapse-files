@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #ifndef SYNAPSE_FILES_OPS_H
 #define SYNAPSE_FILES_OPS_H
 

@@ -1,5 +1,8 @@
 # Synapse Files
 
+License: MIT. See [`docs/LICENSE-PROVENANCE.md`](docs/LICENSE-PROVENANCE.md) for
+the first-party provenance and separate dependency/asset release gates.
+
 CLI-first file manager for Synapse. The authoritative C11 runtime provides
 versioned JSON contracts, guarded plan/apply mutations and a three-pane ncurses
 interface. A separate Qt 6/Qt Quick application now provides the graphical
@@ -175,7 +178,9 @@ bounded paths, histories, filters and presentation enums; it is never executable
 
 User-visible QML text uses stable translation IDs. Machine JSON keys, enums,
 action IDs and error IDs are locale-neutral. `it_IT` is complete and `en_US` is
-the deterministic fallback.
+the deterministic fallback. CLI/TUI prose and both executable help contracts are
+deterministic en_US regardless of process locale; GUI locale remains managed and
+has no application-local selector.
 
 ## Core capabilities
 

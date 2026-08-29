@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT
 #define _GNU_SOURCE
 
 #include "synapse_files_archive.h"
@@ -156,20 +157,20 @@ static int open_reader(struct archive **reader_out, const char *path,
                        char *error, size_t error_size) {
     struct stat info;
     if (lstat(path, &info) != 0) {
-        set_error(error, error_size, "archivio non valido: %s", strerror(errno));
+        set_error(error, error_size, "invalid archive: %s", strerror(errno));
         return -1;
     }
     if (!S_ISREG(info.st_mode) || S_ISLNK(info.st_mode)) {
-        set_error(error, error_size, "archivio non valido: non è un file regolare");
+        set_error(error, error_size, "invalid archive: not a regular file");
         errno = EINVAL;
         return -1;
     }
     struct archive *reader = archive_read_new();
-    if (!reader) { set_error(error, error_size, "memoria insufficiente"); errno = ENOMEM; return -1; }
+    if (!reader) { set_error(error, error_size, "out of memory"); errno = ENOMEM; return -1; }
     archive_read_support_filter_all(reader);
     archive_read_support_format_all(reader);
     if (archive_read_open_filename(reader, path, ARCHIVE_IO_BLOCK) != ARCHIVE_OK) {
-        archive_failure(error, error_size, reader, "apertura archivio");
+        archive_failure(error, error_size, reader, "opening archive");
         archive_read_free(reader);
         return -1;
     }
@@ -183,14 +184,14 @@ int synapse_archive_probe(const char *path, char *error, size_t error_size) {
     struct archive_entry *entry = NULL;
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
-        archive_failure(error, error_size, reader, "lettura archivio");
+        archive_failure(error, error_size, reader, "reading archive");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
     }
     int close_result = archive_read_close(reader);
     archive_read_free(reader);
-    if (close_result != ARCHIVE_OK) { set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1; }
+    if (close_result != ARCHIVE_OK) { set_error(error, error_size, "closing archive failed"); errno = EIO; return -1; }
     return 0;
 }
 
@@ -202,7 +203,7 @@ int synapse_archive_preview_read(const char *path, synapse_archive_preview *prev
     struct archive_entry *entry = NULL;
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
-        archive_failure(error, error_size, reader, "lettura archivio");
+        archive_failure(error, error_size, reader, "reading archive");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
@@ -242,14 +243,14 @@ int synapse_archive_preview_read(const char *path, synapse_archive_preview *prev
     }
     if (result == ARCHIVE_OK) preview->truncated = 1;
     else if (result != ARCHIVE_EOF) {
-        archive_failure(error, error_size, reader, "lettura archivio");
+        archive_failure(error, error_size, reader, "reading archive");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
     }
     int close_result = archive_read_close(reader);
     archive_read_free(reader);
-    if (close_result != ARCHIVE_OK) { set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1; }
+    if (close_result != ARCHIVE_OK) { set_error(error, error_size, "closing archive failed"); errno = EIO; return -1; }
     return 0;
 }
 
@@ -276,7 +277,7 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     struct archive_entry *entry = NULL;
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
-        archive_failure(error, error_size, reader, "lettura archivio");
+        archive_failure(error, error_size, reader, "reading archive");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
@@ -343,22 +344,22 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     if (result != ARCHIVE_EOF) {
         if (json) { fclose(output); free(document); }
         if (limit_exceeded) {
-            set_error(error, error_size, "archivio oltre il limite di %u elementi", ARCHIVE_LIST_LIMIT);
+            set_error(error, error_size, "archive exceeds the %u-entry limit", ARCHIVE_LIST_LIMIT);
             errno = E2BIG;
-        } else archive_failure(error, error_size, reader, "lettura archivio");
+        } else archive_failure(error, error_size, reader, "reading archive");
         archive_read_close(reader);
         archive_read_free(reader);
         return -1;
     }
     if (json) fprintf(output, "],\"entryCount\":%zu,\"unsafeCount\":%zu,\"totalBytes\":%llu}\n",
                       count, unsafe_count, (unsigned long long)total);
-    else fprintf(output, "Elementi: %zu · non sicuri: %zu · dimensione dichiarata: %llu byte\n",
+    else fprintf(output, "Entries: %zu | unsafe: %zu | declared size: %llu bytes\n",
                  count, unsafe_count, (unsigned long long)total);
     int close_result = archive_read_close(reader);
     archive_read_free(reader);
     if (close_result != ARCHIVE_OK) {
         if (json) { fclose(output); free(document); }
-        set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1;
+        set_error(error, error_size, "closing archive failed"); errno = EIO; return -1;
     }
     if (json) {
         if (fclose(output) != 0) { free(document); return -1; }
@@ -380,19 +381,19 @@ int synapse_archive_extract(const char *source, const char *destination,
                             char *error, size_t error_size) {
     struct stat existing;
     if (lstat(destination, &existing) == 0) {
-        set_error(error, error_size, "la destinazione esiste già"); errno = EEXIST; return -1;
+        set_error(error, error_size, "destination already exists"); errno = EEXIST; return -1;
     }
     if (errno != ENOENT) { set_error(error, error_size, "%s", strerror(errno)); return -1; }
     char stage[SYNAPSE_PATH_MAX];
     if (make_directory_stage(destination, stage) != 0) {
-        set_error(error, error_size, "staging estrazione: %s", strerror(errno)); return -1;
+        set_error(error, error_size, "extraction staging: %s", strerror(errno)); return -1;
     }
     struct archive *reader = NULL;
     struct archive *disk = NULL;
     int status = -1;
     if (open_reader(&reader, source, error, error_size) != 0) goto done;
     disk = archive_write_disk_new();
-    if (!disk) { set_error(error, error_size, "memoria insufficiente"); errno = ENOMEM; goto done; }
+    if (!disk) { set_error(error, error_size, "out of memory"); errno = ENOMEM; goto done; }
     int options = ARCHIVE_EXTRACT_TIME | ARCHIVE_EXTRACT_PERM | ARCHIVE_EXTRACT_NO_OVERWRITE
         | ARCHIVE_EXTRACT_SECURE_NODOTDOT | ARCHIVE_EXTRACT_SECURE_SYMLINKS;
 #ifdef ARCHIVE_EXTRACT_SAFE_WRITES
@@ -407,54 +408,54 @@ int synapse_archive_extract(const char *source, const char *destination,
     int result;
     while ((result = archive_read_next_header(reader, &entry)) == ARCHIVE_OK) {
         if (++count > SYNAPSE_ARCHIVE_MAX_ENTRIES) {
-            set_error(error, error_size, "archivio oltre il limite di %u elementi", SYNAPSE_ARCHIVE_MAX_ENTRIES);
+            set_error(error, error_size, "archive exceeds the %u-entry limit", SYNAPSE_ARCHIVE_MAX_ENTRIES);
             errno = E2BIG; goto done;
         }
         const char *raw = archive_entry_pathname(entry);
         char normalized[SYNAPSE_PATH_MAX];
         if (normalize_member_path(raw, normalized, NULL) != 0) {
-            set_error(error, error_size, "percorso archivio non sicuro: %s", raw ? raw : ""); goto done;
+            set_error(error, error_size, "unsafe archive path: %s", raw ? raw : ""); goto done;
         }
         mode_t type = archive_entry_filetype(entry);
         if (type != AE_IFREG && type != AE_IFDIR && type != AE_IFLNK) {
-            set_error(error, error_size, "tipo archivio non supportato: %s", normalized); errno = ENOTSUP; goto done;
+            set_error(error, error_size, "unsupported archive type: %s", normalized); errno = ENOTSUP; goto done;
         }
         if (archive_entry_hardlink(entry)) {
-            set_error(error, error_size, "hard link archivio non consentito: %s", normalized); errno = EPERM; goto done;
+            set_error(error, error_size, "archive hard link is not allowed: %s", normalized); errno = EPERM; goto done;
         }
         if (type == AE_IFLNK && safe_symlink_target(normalized, archive_entry_symlink(entry)) != 0) {
-            set_error(error, error_size, "collegamento archivio non sicuro: %s", normalized); goto done;
+            set_error(error, error_size, "unsafe archive symlink: %s", normalized); goto done;
         }
         if (type == AE_IFREG) {
             if (!archive_entry_size_is_set(entry) || archive_entry_size(entry) < 0) {
-                set_error(error, error_size, "dimensione archivio assente: %s", normalized); errno = EFBIG; goto done;
+                set_error(error, error_size, "archive member size is unavailable: %s", normalized); errno = EFBIG; goto done;
             }
             uint64_t size = (uint64_t)archive_entry_size(entry);
             if (size > SYNAPSE_ARCHIVE_MAX_ENTRY_BYTES || total > SYNAPSE_ARCHIVE_MAX_TOTAL_BYTES - size) {
-                set_error(error, error_size, "limite di estrazione superato: %s", normalized); errno = EFBIG; goto done;
+                set_error(error, error_size, "extraction limit exceeded: %s", normalized); errno = EFBIG; goto done;
             }
             total += size;
         }
         char target[SYNAPSE_PATH_MAX];
         int written = snprintf(target, sizeof(target), "%s/%s", stage, normalized);
         if (written < 0 || (size_t)written >= sizeof(target)) {
-            set_error(error, error_size, "percorso estratto troppo lungo"); errno = ENAMETOOLONG; goto done;
+            set_error(error, error_size, "extracted path is too long"); errno = ENAMETOOLONG; goto done;
         }
         archive_entry_set_pathname(entry, target);
         archive_entry_set_perm(entry, archive_entry_perm(entry) & 0777);
         archive_entry_set_uid(entry, getuid());
         archive_entry_set_gid(entry, getgid());
         if (archive_read_extract2(reader, entry, disk) != ARCHIVE_OK) {
-            archive_failure(error, error_size, reader, "estrazione archivio"); goto done;
+            archive_failure(error, error_size, reader, "extracting archive"); goto done;
         }
     }
-    if (result != ARCHIVE_EOF) { archive_failure(error, error_size, reader, "lettura archivio"); goto done; }
-    if (archive_write_close(disk) != ARCHIVE_OK) { archive_failure(error, error_size, disk, "chiusura estrazione"); goto done; }
+    if (result != ARCHIVE_EOF) { archive_failure(error, error_size, reader, "reading archive"); goto done; }
+    if (archive_write_close(disk) != ARCHIVE_OK) { archive_failure(error, error_size, disk, "closing extraction"); goto done; }
     archive_write_free(disk); disk = NULL;
-    if (archive_read_close(reader) != ARCHIVE_OK) { archive_failure(error, error_size, reader, "chiusura archivio"); goto done; }
+    if (archive_read_close(reader) != ARCHIVE_OK) { archive_failure(error, error_size, reader, "closing archive"); goto done; }
     archive_read_free(reader); reader = NULL;
     if (rename_no_replace(stage, destination) != 0) {
-        set_error(error, error_size, "pubblicazione estrazione: %s", strerror(errno)); goto done;
+        set_error(error, error_size, "extraction publication: %s", strerror(errno)); goto done;
     }
     status = 0;
 
@@ -517,14 +518,14 @@ static int write_archive_data(struct archive *writer, int descriptor, uint64_t s
         ssize_t count = read(descriptor, buffer, amount);
         if (count < 0) {
             if (errno == EINTR) continue;
-            set_error(error, error_size, "lettura sorgente: %s", strerror(errno));
+            set_error(error, error_size, "reading source: %s", strerror(errno));
             free(buffer); return -1;
         }
-        if (count == 0) { set_error(error, error_size, "sorgente modificata durante l'archiviazione"); errno = EIO; free(buffer); return -1; }
+        if (count == 0) { set_error(error, error_size, "source changed during archive creation"); errno = EIO; free(buffer); return -1; }
         size_t offset = 0;
         while (offset < (size_t)count) {
             la_ssize_t written = archive_write_data(writer, buffer + offset, (size_t)count - offset);
-            if (written <= 0) { archive_failure(error, error_size, writer, "scrittura archivio"); free(buffer); return -1; }
+            if (written <= 0) { archive_failure(error, error_size, writer, "writing archive"); free(buffer); return -1; }
             offset += (size_t)written;
         }
         remaining -= (uint64_t)count;
@@ -536,11 +537,11 @@ static int write_archive_data(struct archive *writer, int descriptor, uint64_t s
 static int create_node(create_context *context, const char *source, const char *member,
                        size_t depth) {
     if (depth > ARCHIVE_MAX_DEPTH || ++context->entry_count > SYNAPSE_ARCHIVE_MAX_ENTRIES) {
-        set_error(context->error, sizeof(context->error), "limite elementi o profondità superato"); errno = E2BIG; return -1;
+        set_error(context->error, sizeof(context->error), "entry or depth limit exceeded"); errno = E2BIG; return -1;
     }
     char normalized[SYNAPSE_PATH_MAX];
     if (normalize_member_path(member, normalized, NULL) != 0) {
-        set_error(context->error, sizeof(context->error), "nome archivio non valido: %s", member); return -1;
+        set_error(context->error, sizeof(context->error), "invalid archive member name: %s", member); return -1;
     }
     struct stat info;
     if (lstat(source, &info) != 0) {
@@ -550,12 +551,12 @@ static int create_node(create_context *context, const char *source, const char *
     if (S_ISREG(info.st_mode)) type = AE_IFREG;
     else if (S_ISDIR(info.st_mode)) type = AE_IFDIR;
     else if (S_ISLNK(info.st_mode)) type = AE_IFLNK;
-    else { set_error(context->error, sizeof(context->error), "tipo non archiviabile: %s", source); errno = ENOTSUP; return -1; }
+    else { set_error(context->error, sizeof(context->error), "unsupported archive source type: %s", source); errno = ENOTSUP; return -1; }
     if (type == AE_IFREG) {
         uint64_t size = (uint64_t)info.st_size;
         if (info.st_size < 0 || size > SYNAPSE_ARCHIVE_MAX_ENTRY_BYTES
             || context->total_bytes > SYNAPSE_ARCHIVE_MAX_TOTAL_BYTES - size) {
-            set_error(context->error, sizeof(context->error), "limite dimensione superato: %s", source); errno = EFBIG; return -1;
+            set_error(context->error, sizeof(context->error), "size limit exceeded: %s", source); errno = EFBIG; return -1;
         }
         context->total_bytes += size;
     }
@@ -576,13 +577,13 @@ static int create_node(create_context *context, const char *source, const char *
         if (length < 0) { archive_entry_free(entry); return -1; }
         link_target[length] = '\0';
         if (safe_symlink_target(normalized, link_target) != 0) {
-            set_error(context->error, sizeof(context->error), "collegamento non sicuro: %s", source);
+            set_error(context->error, sizeof(context->error), "unsafe symlink: %s", source);
             archive_entry_free(entry); return -1;
         }
         archive_entry_set_symlink(entry, link_target);
     }
     if (archive_write_header(context->writer, entry) != ARCHIVE_OK) {
-        archive_failure(context->error, sizeof(context->error), context->writer, "header archivio");
+        archive_failure(context->error, sizeof(context->error), context->writer, "archive header");
         archive_entry_free(entry); return -1;
     }
     if (type == AE_IFREG) {
@@ -612,7 +613,7 @@ static int create_node(create_context *context, const char *source, const char *
                 || (size_t)second >= sizeof(child_member)
                 || create_node(context, child_source, child_member, depth + 1) != 0) {
                 string_array_destroy(names, count);
-                if (!context->error[0]) set_error(context->error, sizeof(context->error), "percorso troppo lungo");
+                if (!context->error[0]) set_error(context->error, sizeof(context->error), "path is too long");
                 if (!errno) errno = ENAMETOOLONG;
                 return -1;
             }
@@ -639,7 +640,7 @@ static int configure_writer(struct archive *writer, const char *destination,
             result = archive_write_add_filter_zstd(writer);
         else if (result == ARCHIVE_OK && !ends_with_case(destination, ".tar")) result = ARCHIVE_FATAL;
     }
-    if (result != ARCHIVE_OK) return archive_failure(error, error_size, writer, "formato archivio non disponibile");
+    if (result != ARCHIVE_OK) return archive_failure(error, error_size, writer, "archive format is unavailable");
     return 0;
 }
 
@@ -652,32 +653,32 @@ int synapse_archive_create(const char *const *sources, size_t source_count,
                            const char *destination, char *error, size_t error_size) {
     if (!source_count || source_count > SYNAPSE_ARCHIVE_MAX_SOURCES
         || !synapse_archive_destination_supported(destination)) {
-        set_error(error, error_size, "sorgenti o formato archivio non validi"); errno = EINVAL; return -1;
+        set_error(error, error_size, "invalid archive sources or format"); errno = EINVAL; return -1;
     }
     for (size_t i = 0; i < source_count; i++) {
-        if (strcmp(sources[i], "/") == 0) { set_error(error, error_size, "archiviazione della radice vietata"); errno = EPERM; return -1; }
+        if (strcmp(sources[i], "/") == 0) { set_error(error, error_size, "archiving the root directory is forbidden"); errno = EPERM; return -1; }
         for (size_t j = 0; j < i; j++) {
             if (strcmp(base_name(sources[i]), base_name(sources[j])) == 0) {
-                set_error(error, error_size, "nomi radice duplicati: %s", base_name(sources[i])); errno = EEXIST; return -1;
+                set_error(error, error_size, "duplicate archive root name: %s", base_name(sources[i])); errno = EEXIST; return -1;
             }
         }
     }
     struct stat existing;
-    if (lstat(destination, &existing) == 0) { set_error(error, error_size, "l'archivio esiste già"); errno = EEXIST; return -1; }
+    if (lstat(destination, &existing) == 0) { set_error(error, error_size, "archive already exists"); errno = EEXIST; return -1; }
     if (errno != ENOENT) { set_error(error, error_size, "%s", strerror(errno)); return -1; }
 
     char temporary[SYNAPSE_PATH_MAX];
     int written = snprintf(temporary, sizeof(temporary), "%s.synapse-partial.XXXXXX", destination);
     if (written < 0 || (size_t)written >= sizeof(temporary)) { errno = ENAMETOOLONG; return -1; }
     int descriptor = mkstemp(temporary);
-    if (descriptor < 0) { set_error(error, error_size, "staging archivio: %s", strerror(errno)); return -1; }
+    if (descriptor < 0) { set_error(error, error_size, "archive staging: %s", strerror(errno)); return -1; }
     (void)fchmod(descriptor, 0600);
     struct archive *writer = archive_write_new();
     if (!writer) { close(descriptor); unlink(temporary); errno = ENOMEM; return -1; }
     int status = -1;
     if (configure_writer(writer, destination, error, error_size) != 0) goto done;
     if (archive_write_open_fd(writer, descriptor) != ARCHIVE_OK) {
-        archive_failure(error, error_size, writer, "apertura archivio"); goto done;
+        archive_failure(error, error_size, writer, "opening archive"); goto done;
     }
     create_context context = {.writer = writer};
     for (size_t i = 0; i < source_count; i++) {
@@ -686,16 +687,16 @@ int synapse_archive_create(const char *const *sources, size_t source_count,
         }
     }
     if (archive_write_close(writer) != ARCHIVE_OK) {
-        archive_failure(error, error_size, writer, "chiusura archivio"); goto done;
+        archive_failure(error, error_size, writer, "closing archive"); goto done;
     }
     archive_write_free(writer); writer = NULL;
     if (fsync(descriptor) != 0 || fchmod(descriptor, 0644) != 0 || close(descriptor) != 0) {
         descriptor = -1;
-        set_error(error, error_size, "sincronizzazione archivio: %s", strerror(errno)); goto done;
+        set_error(error, error_size, "archive synchronization: %s", strerror(errno)); goto done;
     }
     descriptor = -1;
     if (rename_no_replace(temporary, destination) != 0) {
-        set_error(error, error_size, "pubblicazione archivio: %s", strerror(errno)); goto done;
+        set_error(error, error_size, "archive publication: %s", strerror(errno)); goto done;
     }
     status = 0;
 

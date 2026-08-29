@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Validate and stage the pinned Semantic Icons soft consumer set."""
 
 from __future__ import annotations

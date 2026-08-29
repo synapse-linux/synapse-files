@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #define _GNU_SOURCE
 
 #include "synapse_files_search.h"
@@ -239,8 +239,12 @@ int synapse_files_search_run(const char *root, const char *query,
         return -1;
     }
     struct stat root_information;
-    if (lstat(result->root, &root_information) != 0 || !S_ISDIR(root_information.st_mode)) {
-        if (errno == 0) errno = ENOTDIR;
+    if (lstat(result->root, &root_information) != 0) {
+        set_error(error, error_size, "cannot stat search root: %s", strerror(errno));
+        return -1;
+    }
+    if (!S_ISDIR(root_information.st_mode)) {
+        errno = ENOTDIR;
         set_error(error, error_size, "search root is not a directory");
         return -1;
     }

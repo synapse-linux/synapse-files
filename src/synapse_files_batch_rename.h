@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #ifndef SYNAPSE_FILES_BATCH_RENAME_H
 #define SYNAPSE_FILES_BATCH_RENAME_H
 

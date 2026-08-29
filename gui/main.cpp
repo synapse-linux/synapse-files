@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #include "backend.h"
 #include "localization.h"
 #include "theme.h"
@@ -22,6 +22,7 @@
 #include <QTimer>
 
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
@@ -163,7 +164,51 @@ static QString validatedExecutable(const QString &candidate) {
     return information.canonicalFilePath();
 }
 
+static void printDeterministicHelp(const char *program) {
+    std::printf(
+        "Usage: %s [options] [directory]\n"
+        "Synapse Files graphical presentation\n\n"
+        "Options:\n"
+        "  -h, --help                            Show this help.\n"
+        "  --help-all                            Show this help.\n"
+        "  -v, --version                         Show version information.\n"
+        "  --backend PATH                        Authoritative backend (testing only).\n"
+        "  --theme-provider PATH                 Authoritative theme provider (testing only).\n"
+        "  --index-provider PATH                 Optional index provider (testing only).\n"
+        "  --start PATH                          Initial directory.\n"
+        "  --hidden                              Show hidden entries initially.\n"
+        "  --locale LOCALE                       Managed interface locale.\n"
+        "  --workspace-preview                   Open the bounded advanced workspace.\n"
+        "  --layout PATH                         Absolute workspace layout path.\n"
+        "  --test-ready-timeout MILLISECONDS     Bounded testing timeout.\n"
+        "  --test-screenshot PATH                Absolute screenshot output for testing.\n"
+        "  --test-window-size WIDTHxHEIGHT       Bounded testing window size.\n"
+        "  --test-batch-rename-preview           Open batch-rename test preview.\n"
+        "  --test-goto-preview                   Open Go To test preview.\n"
+        "  --test-command-palette-preview        Open command-palette test preview.\n"
+        "  --test-more-menu-preview              Open More-menu test preview.\n"
+        "  --test-view-mode MODE                 Select a workspace test view.\n"
+        "  --test-context-actions-preview        Open context-action test preview.\n"
+        "  --test-recursive-search-preview       Open recursive-search test preview.\n"
+        "  --test-inspector-preview              Open Inspector test preview.\n"
+        "  --test-archive-preview                Open archive test preview.\n",
+        program ? program : "synapse-files-gui");
+}
+
 int main(int argc, char **argv) {
+    if (argc == 2 && (std::strcmp(argv[1], "--version") == 0 ||
+                      std::strcmp(argv[1], "-v") == 0)) {
+        std::printf("synapse-files-gui %s\n", SYNAPSE_FILES_VERSION);
+        return 0;
+    }
+    for (int index = 1; index < argc; ++index) {
+        if (std::strcmp(argv[index], "--help") == 0 ||
+            std::strcmp(argv[index], "--help-all") == 0 ||
+            std::strcmp(argv[index], "-h") == 0) {
+            printDeterministicHelp(argv[0]);
+            return 0;
+        }
+    }
     QGuiApplication application(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("synapse-files-gui"));
     QCoreApplication::setApplicationVersion(QStringLiteral(SYNAPSE_FILES_VERSION));

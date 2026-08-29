@@ -25,7 +25,11 @@
 - Expose permanent delete only through an exact destructive `DELETE N` plan and retained backend token.
 - Add a bounded 32-entry in-memory undo/redo journal for verified rename, same-parent move and Trash operations. Undo and redo reconstruct fresh C plans and require the ordinary destructive confirmation; non-reversible create/copy/archive/extract/delete actions are not journaled.
 - Parse and retain exact Trash IDs privately so restore-based undo never exposes IDs or paths to QML.
-- Keep this candidate source-only while MIT alignment, final target/reproducibility gates and full physical functional acceptance remain open.
+- Align first-party Synapse Files source and SPDX metadata to the owner-selected MIT license, with an explicit provenance record and separate libsynapse-core/Semantic Icons compatibility gates.
+- Make CLI/TUI prose deterministic en_US, including archive/plan errors, Places, Inspector, help, prompts and confirmations; machine JSON remains byte-identical across locales.
+- Bypass Qt's locale-sensitive command-line help translation with an early deterministic en_US help/version contract while leaving GUI locale selection under the managed LocalizationManager.
+- Add source-wide MIT and cross-locale CLI/help regression gates.
+- Keep this candidate source-only while final analyzers/reproducibility/target gates and full physical functional acceptance remain open.
 
 ## 0.2.0-alpha.9 (physical template correction)
 

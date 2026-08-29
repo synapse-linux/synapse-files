@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
 """Validate the pinned Semantic Icons consumer and Unicode-free QML boundary."""
 
 from __future__ import annotations
