@@ -2,6 +2,7 @@
 #include "backend.h"
 
 #include <QBuffer>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QImage>
@@ -331,6 +332,121 @@ void ItemModel::emitAllChanged() {
         emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {SelectedRole});
 }
 
+LocationCompletionModel::LocationCompletionModel(QObject *parent)
+    : QAbstractListModel(parent) {}
+
+int LocationCompletionModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant LocationCompletionModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case NameRole: return record->name;
+    case PathRole: return record->path;
+    case LabelIdRole: return record->labelId;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> LocationCompletionModel::roleNames() const {
+    return {{NameRole, "name"}, {PathRole, "path"}, {LabelIdRole, "labelId"}};
+}
+
+void LocationCompletionModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+void LocationCompletionModel::clear() {
+    if (records_.isEmpty()) return;
+    beginResetModel();
+    records_.clear();
+    endResetModel();
+}
+
+const LocationCompletionModel::Record *LocationCompletionModel::recordAt(int row) const {
+    return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
+}
+
+CommandModel::CommandModel(FilesBackend *backend)
+    : QAbstractListModel(backend), backend_(backend), records_({
+        {QStringLiteral("navigation.back"), QStringLiteral("synapse.files.command.back"),
+         QStringLiteral("Alt+Left")},
+        {QStringLiteral("navigation.forward"), QStringLiteral("synapse.files.command.forward"),
+         QStringLiteral("Alt+Right")},
+        {QStringLiteral("navigation.up"), QStringLiteral("synapse.files.command.up"),
+         QStringLiteral("Alt+Up")},
+        {QStringLiteral("navigation.home"), QStringLiteral("synapse.files.command.home"),
+         QString()},
+        {QStringLiteral("navigation.refresh"), QStringLiteral("synapse.files.command.refresh"),
+         QStringLiteral("F5")},
+        {QStringLiteral("view.grid"), QStringLiteral("synapse.files.command.grid"), QString()},
+        {QStringLiteral("view.list"), QStringLiteral("synapse.files.command.list"), QString()},
+        {QStringLiteral("visibility.hidden-toggle"),
+         QStringLiteral("synapse.files.command.hidden-toggle"), QString()},
+        {QStringLiteral("selection.open"), QStringLiteral("synapse.files.command.open"),
+         QStringLiteral("Ctrl+O")},
+        {QStringLiteral("selection.clear"), QStringLiteral("synapse.files.command.clear-selection"),
+         QString()}
+    }) {
+    rebuildVisible();
+}
+
+int CommandModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : visible_.size();
+}
+
+QVariant CommandModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case LabelIdRole: return record->labelId;
+    case ShortcutRole: return record->shortcut;
+    case EnabledRole: return backend_ && backend_->commandEnabled(record->actionId);
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> CommandModel::roleNames() const {
+    return {{LabelIdRole, "labelId"}, {ShortcutRole, "shortcut"},
+            {EnabledRole, "actionEnabled"}};
+}
+
+void CommandModel::setFilter(const QString &query) {
+    const QString bounded = query.left(128);
+    if (filter_ == bounded) return;
+    filter_ = bounded;
+    rebuildVisible();
+}
+
+void CommandModel::retranslate() { rebuildVisible(); }
+
+void CommandModel::refreshEnabled() {
+    if (!visible_.isEmpty())
+        emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {EnabledRole});
+}
+
+const CommandModel::Record *CommandModel::recordAt(int row) const {
+    if (row < 0 || row >= visible_.size()) return nullptr;
+    const int source = visible_.at(row);
+    return source >= 0 && source < records_.size() ? &records_.at(source) : nullptr;
+}
+
+void CommandModel::rebuildVisible() {
+    beginResetModel();
+    visible_.clear();
+    for (int index = 0; index < records_.size(); ++index) {
+        const Record &record = records_.at(index);
+        const QString translated = qtTrId(record.labelId.toUtf8().constData());
+        if (filter_.isEmpty() || translated.contains(filter_, Qt::CaseInsensitive)
+            || record.actionId.contains(filter_, Qt::CaseInsensitive)) visible_.append(index);
+    }
+    endResetModel();
+}
+
 BatchRenameModel::BatchRenameModel(QObject *parent) : QAbstractListModel(parent) {}
 
 int BatchRenameModel::rowCount(const QModelIndex &parent) const {
@@ -400,6 +516,8 @@ const PlaceModel::Record *PlaceModel::recordAt(int row) const {
     return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
 }
 
+const QVector<PlaceModel::Record> &PlaceModel::records() const { return records_; }
+
 void PlaceModel::setActivePath(const QString &path) {
     if (activePath_ == path) return;
     activePath_ = path;
@@ -409,14 +527,23 @@ void PlaceModel::setActivePath(const QString &path) {
 FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
                            bool readOnly)
     : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), batchRenameRows_(this), showHidden_(showHidden),
-      readOnly_(readOnly) {
+      items_(this), places_(this), batchRenameRows_(this), locationCompletions_(this),
+      commands_(this), showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
+        commands_.refreshEnabled();
         const QVector<ItemModel::Record> selected = selectedRecords();
         if (selected.size() == 1) loadPreview(selected.first());
         else clearPreview();
     });
+    const auto refreshCommands = [this]() { commands_.refreshEnabled(); };
+    connect(this, &FilesBackend::navigationChanged, this, refreshCommands);
+    connect(this, &FilesBackend::showHiddenChanged, this, refreshCommands);
+    connect(this, &FilesBackend::viewModeChanged, this, refreshCommands);
+    connect(this, &FilesBackend::busyChanged, this, refreshCommands);
+    connect(this, &FilesBackend::mutationBusyChanged, this, refreshCommands);
+    connect(this, &FilesBackend::planChanged, this, refreshCommands);
+    connect(this, &FilesBackend::batchRenameChanged, this, refreshCommands);
 }
 
 QAbstractItemModel *FilesBackend::items() { return &items_; }
@@ -463,6 +590,8 @@ QString FilesBackend::batchRenameConfirmation() const {
     return pendingBatchRename_.typedConfirmation;
 }
 int FilesBackend::batchRenameCount() const { return pendingBatchRename_.rows.size(); }
+QAbstractItemModel *FilesBackend::locationCompletions() { return &locationCompletions_; }
+QAbstractItemModel *FilesBackend::commands() { return &commands_; }
 
 void FilesBackend::start() {
     if (started_) return;
@@ -619,6 +748,91 @@ void FilesBackend::navigatePlace(int row) {
     const PlaceModel::Record *record = places_.recordAt(row);
     if (!record || !record->available) return;
     loadDirectory(record->path, HistoryMode::Push);
+}
+
+void FilesBackend::requestLocationCompletions(const QString &query) {
+    const quint64 revision = ++completionRevision_;
+    if (query.isEmpty()) {
+        completionPending_ = false;
+        pendingCompletionQuery_.clear();
+        loadLocationSuggestions();
+        return;
+    }
+    if (!validLocationQuery(query)) {
+        completionPending_ = false;
+        pendingCompletionQuery_.clear();
+        locationCompletions_.clear();
+        setStatus(QStringLiteral("synapse.files.status.goto-invalid"));
+        return;
+    }
+    if (completionInFlight_) {
+        completionPending_ = true;
+        pendingCompletionQuery_ = query;
+        return;
+    }
+    completionInFlight_ = true;
+    runJson({QStringLiteral("complete"), query, QStringLiteral("--limit"),
+             QStringLiteral("64"), QStringLiteral("--format"), QStringLiteral("json")},
+            1024 * 1024, 5000,
+            [this, revision, query](int exitCode, const QJsonObject &object,
+                                    const QString &reason) {
+        completionInFlight_ = false;
+        if (revision == completionRevision_) {
+            QVector<LocationCompletionModel::Record> records;
+            bool truncated = false;
+            if (!reason.isEmpty() || exitCode != 0
+                || !parseCompletions(object, query, &records, &truncated)) {
+                locationCompletions_.clear();
+                setStatus(QStringLiteral("synapse.files.status.goto-failed"));
+            } else {
+                locationCompletions_.replace(std::move(records));
+                setStatus(truncated ? QStringLiteral("synapse.files.status.goto-truncated")
+                                    : QStringLiteral("synapse.files.status.goto-results"),
+                          QString::number(locationCompletions_.rowCount()));
+            }
+        }
+        if (completionPending_) {
+            const QString pending = pendingCompletionQuery_;
+            completionPending_ = false;
+            pendingCompletionQuery_.clear();
+            requestLocationCompletions(pending);
+        }
+    });
+}
+
+void FilesBackend::activateLocationCompletion(int row) {
+    const LocationCompletionModel::Record *record = locationCompletions_.recordAt(row);
+    if (!record) return;
+    const QString path = record->path;
+    clearLocationCompletions();
+    loadDirectory(path, HistoryMode::Push);
+}
+
+void FilesBackend::goToPath(const QString &path) {
+    QString target = path;
+    while (target.size() > 1 && target.endsWith(QLatin1Char('/'))) target.chop(1);
+    if (!validLocationQuery(target)) {
+        setStatus(QStringLiteral("synapse.files.status.goto-invalid"));
+        return;
+    }
+    clearLocationCompletions();
+    loadDirectory(target, HistoryMode::Push);
+}
+
+void FilesBackend::clearLocationCompletions() {
+    ++completionRevision_;
+    completionPending_ = false;
+    pendingCompletionQuery_.clear();
+    locationCompletions_.clear();
+}
+
+void FilesBackend::setCommandFilter(const QString &query) { commands_.setFilter(query); }
+void FilesBackend::retranslateCommands() { commands_.retranslate(); }
+
+void FilesBackend::invokeCommand(int row) {
+    const CommandModel::Record *record = commands_.recordAt(row);
+    if (!record || !commandEnabled(record->actionId)) return;
+    invokeCommandId(record->actionId);
 }
 
 void FilesBackend::selectItem(int row, bool additive) { items_.select(row, additive); }
@@ -1272,6 +1486,92 @@ void FilesBackend::clearPreview() {
     emit previewChanged();
 }
 
+bool FilesBackend::validLocationQuery(const QString &query) const {
+    if (!query.startsWith(QLatin1Char('/')) || query.contains(QChar::Null)
+        || query.toUtf8().size() >= kMaximumPathBytes) return false;
+    for (int index = 0; index < query.size(); ++index) {
+        const QChar value = query.at(index);
+        if (value.isHighSurrogate()) {
+            if (index + 1 >= query.size() || !query.at(index + 1).isLowSurrogate()) return false;
+            ++index;
+        } else if (value.isLowSurrogate() || value.unicode() < 0x20
+                   || value.unicode() == 0x7f) {
+            return false;
+        }
+    }
+    const QStringList components = query.split(QLatin1Char('/'), Qt::KeepEmptyParts);
+    for (int index = 1; index < components.size(); ++index) {
+        const QString &component = components.at(index);
+        const bool trailing = index + 1 == components.size() && component.isEmpty();
+        if ((!trailing && component.isEmpty()) || component == QStringLiteral(".")
+            || component == QStringLiteral("..") || component.toUtf8().size() > 255)
+            return false;
+    }
+    return true;
+}
+
+void FilesBackend::loadLocationSuggestions() {
+    QVector<LocationCompletionModel::Record> records;
+    QSet<QString> paths;
+    for (const PlaceModel::Record &place : places_.records()) {
+        if (!place.available || paths.contains(place.path)
+            || !validNormalizedAbsolutePath(place.path)) continue;
+        LocationCompletionModel::Record record;
+        record.path = place.path;
+        record.name = QFileInfo(place.path).fileName();
+        if (record.name.isEmpty()) record.name = QStringLiteral("/");
+        record.labelId = QStringLiteral("synapse.files.place.") + place.id;
+        paths.insert(record.path);
+        records.append(std::move(record));
+    }
+    for (int index = history_.size() - 1; index >= 0 && records.size() < 64; --index) {
+        const QString &path = history_.at(index);
+        if (paths.contains(path) || !validNormalizedAbsolutePath(path)) continue;
+        LocationCompletionModel::Record record;
+        record.path = path;
+        record.name = QFileInfo(path).fileName();
+        if (record.name.isEmpty()) record.name = QStringLiteral("/");
+        paths.insert(path);
+        records.append(std::move(record));
+    }
+    locationCompletions_.replace(std::move(records));
+    setStatus(QStringLiteral("synapse.files.status.goto-results"),
+              QString::number(locationCompletions_.rowCount()));
+}
+
+bool FilesBackend::commandEnabled(const QString &actionId) const {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return false;
+    if (actionId == QStringLiteral("navigation.back")) return canGoBack();
+    if (actionId == QStringLiteral("navigation.forward")) return canGoForward();
+    if (actionId == QStringLiteral("navigation.up")) return canGoUp();
+    if (actionId == QStringLiteral("navigation.home"))
+        return currentPath_ != QDir::homePath();
+    if (actionId == QStringLiteral("navigation.refresh")) return !currentPath_.isEmpty();
+    if (actionId == QStringLiteral("view.grid")) return viewMode_ != QStringLiteral("grid");
+    if (actionId == QStringLiteral("view.list")) return viewMode_ != QStringLiteral("list");
+    if (actionId == QStringLiteral("visibility.hidden-toggle")) return !currentPath_.isEmpty();
+    if (actionId == QStringLiteral("selection.open")) {
+        const QVector<ItemModel::Record> selected = selectedRecords();
+        return selected.size() == 1 && !selected.first().navigable;
+    }
+    if (actionId == QStringLiteral("selection.clear")) return selectedCount() > 0;
+    return false;
+}
+
+void FilesBackend::invokeCommandId(const QString &actionId) {
+    if (actionId == QStringLiteral("navigation.back")) goBack();
+    else if (actionId == QStringLiteral("navigation.forward")) goForward();
+    else if (actionId == QStringLiteral("navigation.up")) goUp();
+    else if (actionId == QStringLiteral("navigation.home"))
+        loadDirectory(QDir::homePath(), HistoryMode::Push);
+    else if (actionId == QStringLiteral("navigation.refresh")) refresh();
+    else if (actionId == QStringLiteral("view.grid")) setViewMode(QStringLiteral("grid"));
+    else if (actionId == QStringLiteral("view.list")) setViewMode(QStringLiteral("list"));
+    else if (actionId == QStringLiteral("visibility.hidden-toggle")) toggleHidden();
+    else if (actionId == QStringLiteral("selection.open")) openSelected();
+    else if (actionId == QStringLiteral("selection.clear")) items_.clearSelection();
+}
+
 bool FilesBackend::parseListing(const QJsonObject &object, QVector<ItemModel::Record> *records,
                                 QString *canonicalPath, bool *truncated) const {
     QString schema;
@@ -1354,6 +1654,53 @@ bool FilesBackend::parsePlaces(const QJsonObject &object, QVector<PlaceModel::Re
         parsed.append(std::move(record));
     }
     *records = std::move(parsed);
+    return true;
+}
+
+bool FilesBackend::parseCompletions(const QJsonObject &object, const QString &query,
+                                    QVector<LocationCompletionModel::Record> *records,
+                                    bool *truncated) const {
+    QString schema;
+    QString echoedQuery;
+    QString base;
+    if (!boundedString(object, QStringLiteral("schema"), 96, &schema)
+        || schema != QStringLiteral("synapse.files.completion/v1")
+        || !boundedString(object, QStringLiteral("query"), kMaximumPathBytes - 1,
+                          &echoedQuery)
+        || echoedQuery != query
+        || !boundedString(object, QStringLiteral("base"), kMaximumPathBytes - 1, &base)
+        || !validNormalizedAbsolutePath(base)
+        || !object.value(QStringLiteral("returnedCount")).isDouble()
+        || !object.value(QStringLiteral("truncated")).isBool()
+        || !object.value(QStringLiteral("items")).isArray()) return false;
+    const QJsonArray items = object.value(QStringLiteral("items")).toArray();
+    if (items.size() > 64
+        || object.value(QStringLiteral("returnedCount")).toInt(-1) != items.size()) return false;
+    const QString prefix = query.mid(query.lastIndexOf(QLatin1Char('/')) + 1);
+    QVector<LocationCompletionModel::Record> parsed;
+    QSet<QString> paths;
+    QByteArray previousName;
+    for (const QJsonValue &value : items) {
+        if (!value.isObject()) return false;
+        const QJsonObject item = value.toObject();
+        LocationCompletionModel::Record record;
+        if (!boundedString(item, QStringLiteral("name"), kMaximumNameBytes, &record.name)
+            || !boundedString(item, QStringLiteral("path"), kMaximumPathBytes - 1,
+                              &record.path)
+            || !validLeafContract(record.name)
+            || !validNormalizedAbsolutePath(record.path)
+            || !record.name.startsWith(prefix, Qt::CaseSensitive)
+            || record.path != (base == QStringLiteral("/")
+                ? base + record.name : base + QLatin1Char('/') + record.name)
+            || paths.contains(record.path)) return false;
+        const QByteArray nameBytes = record.name.toUtf8();
+        if (!previousName.isEmpty() && previousName.compare(nameBytes) >= 0) return false;
+        previousName = nameBytes;
+        paths.insert(record.path);
+        parsed.append(std::move(record));
+    }
+    *records = std::move(parsed);
+    *truncated = object.value(QStringLiteral("truncated")).toBool();
     return true;
 }
 

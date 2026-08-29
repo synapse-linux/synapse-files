@@ -23,7 +23,6 @@ ApplicationWindow {
     readonly property color textSecondary: "#aab4ca"
     readonly property color border: "#29334a"
     readonly property color danger: "#ff6b7a"
-    property bool gridMode: true
 
     function translated(messageId, argument) {
         if (!messageId || messageId.length === 0)
@@ -103,6 +102,18 @@ ApplicationWindow {
     Shortcut { sequence: StandardKey.Paste; enabled: filesBackend.canPaste; onActivated: filesBackend.pasteClipboard() }
     Shortcut { sequence: StandardKey.Open; enabled: filesBackend.selectedCount === 1; onActivated: filesBackend.openSelected() }
     Shortcut { sequence: StandardKey.Find; onActivated: searchField.forceActiveFocus() }
+    Shortcut {
+        sequence: "Ctrl+L"
+        enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+            && !filesBackend.batchRenameVisible
+        onActivated: goToPopup.show()
+    }
+    Shortcut {
+        sequence: "Ctrl+Shift+P"
+        enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+            && !filesBackend.batchRenameVisible
+        onActivated: commandPalette.show()
+    }
     Shortcut { sequence: "F2"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount === 1; onActivated: { nameDialog.mode = "rename"; nameDialog.open() } }
     Shortcut { sequence: "Alt+Left"; enabled: filesBackend.canGoBack; onActivated: filesBackend.goBack() }
     Shortcut { sequence: "Alt+Right"; enabled: filesBackend.canGoForward; onActivated: filesBackend.goForward() }
@@ -194,9 +205,25 @@ ApplicationWindow {
             }
 
             ToolbarButton {
-                glyph: window.gridMode ? "☷" : "▦"
-                labelId: window.gridMode ? "synapse.files.action.list-view" : "synapse.files.action.grid-view"
-                onClicked: window.gridMode = !window.gridMode
+                glyph: filesBackend.viewMode === "grid" ? "☷" : "▦"
+                labelId: filesBackend.viewMode === "grid"
+                    ? "synapse.files.action.list-view" : "synapse.files.action.grid-view"
+                onClicked: filesBackend.setViewMode(
+                    filesBackend.viewMode === "grid" ? "list" : "grid")
+            }
+            ToolbarButton {
+                glyph: "⌁"
+                labelId: "synapse.files.action.goto"
+                enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+                    && !filesBackend.batchRenameVisible
+                onClicked: goToPopup.show()
+            }
+            ToolbarButton {
+                glyph: "⌘"
+                labelId: "synapse.files.action.command-palette"
+                enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+                    && !filesBackend.batchRenameVisible
+                onClicked: commandPalette.show()
             }
             ToolbarButton {
                 id: languageButton
@@ -362,13 +389,13 @@ ApplicationWindow {
                 StackLayout {
                     anchors.fill: parent
                     anchors.margins: 14
-                    currentIndex: window.gridMode ? 0 : 1
+                    currentIndex: filesBackend.viewMode === "grid" ? 0 : 1
 
                     GridView {
                         id: gridView
                         property bool pointerSelection: false
                         clip: true
-                        focus: window.gridMode
+                        focus: filesBackend.viewMode === "grid"
                         activeFocusOnTab: true
                         keyNavigationEnabled: true
                         keyNavigationWraps: false
@@ -448,7 +475,7 @@ ApplicationWindow {
                         id: listView
                         property bool pointerSelection: false
                         clip: true
-                        focus: !window.gridMode
+                        focus: filesBackend.viewMode !== "grid"
                         activeFocusOnTab: true
                         keyNavigationEnabled: true
                         keyNavigationWraps: false
@@ -532,7 +559,8 @@ ApplicationWindow {
                 Column {
                     anchors.centerIn: parent
                     spacing: 12
-                    visible: !filesBackend.busy && (window.gridMode ? gridView.count : listView.count) === 0
+                    visible: !filesBackend.busy
+                        && (filesBackend.viewMode === "grid" ? gridView.count : listView.count) === 0
                     Text {
                         anchors.horizontalCenter: parent.horizontalCenter
                         text: "◇"
@@ -699,6 +727,32 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    GoTo {
+        id: goToPopup
+        parent: window.contentItem
+        backend: filesBackend
+        panelColor: window.panelRaised
+        fieldColor: "#0d1424"
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
+    }
+
+    CommandPalette {
+        id: commandPalette
+        parent: window.contentItem
+        backend: filesBackend
+        panelColor: window.panelRaised
+        fieldColor: "#0d1424"
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
     }
 
     Dialog {

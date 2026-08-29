@@ -30,9 +30,12 @@
 #define DIRECTORY_SCAN_LIMIT 16384U
 #define LIST_DEFAULT_LIMIT 4096U
 #define LIST_MAX_LIMIT 4096U
+#define COMPLETION_DEFAULT_LIMIT 64U
+#define COMPLETION_MAX_LIMIT 128U
+#define COMPLETION_SCAN_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.2"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.3"
 #endif
 
 typedef struct {
@@ -46,6 +49,13 @@ typedef struct {
     size_t count;
     size_t capacity;
 } directory_model;
+
+typedef struct {
+    char **names;
+    size_t count;
+    size_t capacity;
+    int truncated;
+} completion_model;
 
 typedef enum {
     TUI_COLOR_FOLDER = 1,
@@ -268,6 +278,180 @@ static int command_list(const char *path, int json, int show_hidden, size_t limi
     }
     if (json) fputs("]}\n", stdout);
     directory_clear(&model);
+    return 0;
+}
+
+static void completion_clear(completion_model *model) {
+    for (size_t index = 0; index < model->count; index++) free(model->names[index]);
+    free(model->names);
+    memset(model, 0, sizeof(*model));
+}
+
+static int completion_push(completion_model *model, const char *name) {
+    if (model->count == model->capacity) {
+        size_t next = model->capacity ? model->capacity * 2 : 64;
+        if (next > COMPLETION_SCAN_LIMIT) next = COMPLETION_SCAN_LIMIT;
+        if (next <= model->capacity || next > SIZE_MAX / sizeof(*model->names)) {
+            errno = ENOMEM;
+            return -1;
+        }
+        char **grown = realloc(model->names, next * sizeof(*model->names));
+        if (!grown) return -1;
+        model->names = grown;
+        model->capacity = next;
+    }
+    model->names[model->count] = strdup(name);
+    if (!model->names[model->count]) return -1;
+    model->count++;
+    return 0;
+}
+
+static int compare_completion_names(const void *left, const void *right) {
+    const char *const *a = left;
+    const char *const *b = right;
+    return strcmp(*a, *b);
+}
+
+static int valid_completion_query(const char *query) {
+    if (!query || query[0] != '/' || strlen(query) >= SYNAPSE_PATH_MAX
+        || !synapse_file_valid_utf8_path(query, SYNAPSE_PATH_MAX - 1)) return 0;
+    const char *component = query + 1;
+    for (const char *cursor = query + 1;; cursor++) {
+        if (*cursor != '/' && *cursor != '\0') continue;
+        size_t length = (size_t)(cursor - component);
+        if (length == 0 && *cursor != '\0') return 0;
+        if ((length == 1 && component[0] == '.')
+            || (length == 2 && component[0] == '.' && component[1] == '.')) return 0;
+        if (*cursor == '\0') break;
+        component = cursor + 1;
+    }
+    return 1;
+}
+
+static int command_complete(const char *query, int json, size_t limit) {
+    if (!valid_completion_query(query) || limit == 0 || limit > COMPLETION_MAX_LIMIT) {
+        errno = EINVAL;
+        fputs("synapse-files: completion query must be a bounded absolute path\n", stderr);
+        return 2;
+    }
+    const char *slash = strrchr(query, '/');
+    char parent_input[SYNAPSE_PATH_MAX];
+    const char *prefix = slash + 1;
+    if (!synapse_file_valid_utf8_component(prefix, 255, 1)) {
+        fputs("synapse-files: completion prefix is invalid\n", stderr);
+        return 2;
+    }
+    const size_t prefix_length = strlen(prefix);
+    if (slash == query) {
+        (void)snprintf(parent_input, sizeof(parent_input), "/");
+    } else {
+        size_t parent_length = (size_t)(slash - query);
+        if (parent_length >= sizeof(parent_input)) return 2;
+        memcpy(parent_input, query, parent_length);
+        parent_input[parent_length] = '\0';
+    }
+    char base[SYNAPSE_PATH_MAX];
+    if (!realpath(parent_input, base)) {
+        perror("synapse-files: completion base");
+        return 1;
+    }
+    DIR *stream = opendir(base);
+    if (!stream) {
+        perror("synapse-files: completion base");
+        return 1;
+    }
+    int descriptor = dirfd(stream);
+    if (descriptor < 0) {
+        int saved = errno;
+        closedir(stream);
+        errno = saved;
+        perror("synapse-files: completion base");
+        return 1;
+    }
+    completion_model model = {0};
+    struct dirent *entry;
+    size_t scanned = 0;
+    int read_error = 0;
+    for (;;) {
+        errno = 0;
+        entry = readdir(stream);
+        if (!entry) {
+            read_error = errno;
+            break;
+        }
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        if (scanned++ >= COMPLETION_SCAN_LIMIT) {
+            model.truncated = 1;
+            break;
+        }
+        if (!synapse_file_valid_utf8_component(entry->d_name, 255, 0)
+            || strncmp(entry->d_name, prefix, prefix_length) != 0) continue;
+        struct stat link_info;
+        struct stat target_info;
+        if (fstatat(descriptor, entry->d_name, &link_info, AT_SYMLINK_NOFOLLOW) != 0)
+            continue;
+        int directory = S_ISDIR(link_info.st_mode)
+            || (S_ISLNK(link_info.st_mode)
+                && fstatat(descriptor, entry->d_name, &target_info, 0) == 0
+                && S_ISDIR(target_info.st_mode));
+        if (!directory) continue;
+        size_t path_length = strlen(base) + strlen(entry->d_name)
+            + (strcmp(base, "/") == 0 ? 0U : 1U);
+        if (path_length >= SYNAPSE_PATH_MAX) {
+            model.truncated = 1;
+            continue;
+        }
+        if (completion_push(&model, entry->d_name) != 0) {
+            int saved = errno;
+            closedir(stream);
+            completion_clear(&model);
+            errno = saved;
+            perror("synapse-files: completion");
+            return 1;
+        }
+    }
+    if (read_error != 0) {
+        closedir(stream);
+        completion_clear(&model);
+        errno = read_error;
+        perror("synapse-files: completion");
+        return 1;
+    }
+    closedir(stream);
+    if (model.count > 1)
+        qsort(model.names, model.count, sizeof(*model.names), compare_completion_names);
+    size_t returned = model.count < limit ? model.count : limit;
+    if (model.count > limit) model.truncated = 1;
+    if (json) {
+        fputs("{\"schema\":\"synapse.files.completion/v1\",\"query\":", stdout);
+        synapse_json_string(stdout, query);
+        fputs(",\"base\":", stdout);
+        synapse_json_string(stdout, base);
+        fprintf(stdout, ",\"returnedCount\":%zu,\"truncated\":%s,\"items\":[",
+                returned, model.truncated ? "true" : "false");
+    }
+    for (size_t index = 0; index < returned; index++) {
+        char path[SYNAPSE_PATH_MAX];
+        int written = snprintf(path, sizeof(path), "%s%s%s", base,
+                               strcmp(base, "/") == 0 ? "" : "/", model.names[index]);
+        if (written < 0 || (size_t)written >= sizeof(path)) {
+            completion_clear(&model);
+            errno = ENAMETOOLONG;
+            return 1;
+        }
+        if (json) {
+            if (index) fputc(',', stdout);
+            fputs("{\"name\":", stdout);
+            synapse_json_string(stdout, model.names[index]);
+            fputs(",\"path\":", stdout);
+            synapse_json_string(stdout, path);
+            fputc('}', stdout);
+        } else {
+            puts(path);
+        }
+    }
+    if (json) fputs("]}\n", stdout);
+    completion_clear(&model);
     return 0;
 }
 
@@ -1665,6 +1849,7 @@ static void usage(FILE *out) {
           "  synapse-files places [--format text|json]\n"
           "  synapse-files preview PATH [--format text|json]\n"
           "  synapse-files open PATH [--format text|json]\n"
+          "  synapse-files complete ABSOLUTE-PREFIX [--limit 1..128] [--format text|json]\n"
           "  synapse-files archive-list PATH [--format text|json]\n"
           "  synapse-files trash-list [--format text|json]\n"
           "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
@@ -1821,6 +2006,14 @@ int main(int argc, char **argv) {
     if (strcmp(command, "places") == 0 && !path_set && !hidden && !limit_set) return command_places(json);
     if (strcmp(command, "preview") == 0 && path_set && !hidden && !limit_set) return command_preview(path, json);
     if (strcmp(command, "open") == 0 && path_set && !hidden && !limit_set) return command_open(path, json);
+    if (strcmp(command, "complete") == 0 && path_set && !hidden) {
+        size_t completion_limit = limit_set ? list_limit : COMPLETION_DEFAULT_LIMIT;
+        if (completion_limit > COMPLETION_MAX_LIMIT) {
+            fputs("synapse-files: completion limit must be between 1 and 128\n", stderr);
+            return 2;
+        }
+        return command_complete(path, json, completion_limit);
+    }
     if (strcmp(command, "archive-list") == 0 && path_set) {
         char error[512] = "";
         if (synapse_archive_list(path, json, error, sizeof(error)) != 0) {

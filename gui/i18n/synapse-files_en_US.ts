@@ -121,5 +121,29 @@
   <message id="synapse.files.status.batch-rename-plan-failed"><source>synapse.files.status.batch-rename-plan-failed</source><translation>The batch rename could not be planned safely.</translation></message>
   <message id="synapse.files.status.batch-rename-apply-failed"><source>synapse.files.status.batch-rename-apply-failed</source><translation>The batch rename was not applied; the folder was refreshed.</translation></message>
   <message id="synapse.files.status.batch-rename-applied"><source>synapse.files.status.batch-rename-applied</source><translation>Renamed %1 item(s)</translation></message>
+  <message id="synapse.files.action.goto"><source>synapse.files.action.goto</source><translation>Go to location</translation></message>
+  <message id="synapse.files.action.command-palette"><source>synapse.files.action.command-palette</source><translation>Command palette</translation></message>
+  <message id="synapse.files.goto.title"><source>synapse.files.goto.title</source><translation>Go to</translation></message>
+  <message id="synapse.files.goto.description"><source>synapse.files.goto.description</source><translation>Choose a Place or recent location, or enter a bounded absolute path.</translation></message>
+  <message id="synapse.files.goto.placeholder"><source>synapse.files.goto.placeholder</source><translation>/absolute/path</translation></message>
+  <message id="synapse.files.goto.empty"><source>synapse.files.goto.empty</source><translation>No matching folders</translation></message>
+  <message id="synapse.files.palette.title"><source>synapse.files.palette.title</source><translation>Files commands</translation></message>
+  <message id="synapse.files.palette.description"><source>synapse.files.palette.description</source><translation>Search reviewed application-local actions. No external commands are accepted.</translation></message>
+  <message id="synapse.files.palette.placeholder"><source>synapse.files.palette.placeholder</source><translation>Search actions</translation></message>
+  <message id="synapse.files.palette.empty"><source>synapse.files.palette.empty</source><translation>No matching actions</translation></message>
+  <message id="synapse.files.command.back"><source>synapse.files.command.back</source><translation>Go back</translation></message>
+  <message id="synapse.files.command.forward"><source>synapse.files.command.forward</source><translation>Go forward</translation></message>
+  <message id="synapse.files.command.up"><source>synapse.files.command.up</source><translation>Go to parent folder</translation></message>
+  <message id="synapse.files.command.home"><source>synapse.files.command.home</source><translation>Go to Home</translation></message>
+  <message id="synapse.files.command.refresh"><source>synapse.files.command.refresh</source><translation>Refresh this folder</translation></message>
+  <message id="synapse.files.command.grid"><source>synapse.files.command.grid</source><translation>Use grid view</translation></message>
+  <message id="synapse.files.command.list"><source>synapse.files.command.list</source><translation>Use list view</translation></message>
+  <message id="synapse.files.command.hidden-toggle"><source>synapse.files.command.hidden-toggle</source><translation>Toggle hidden files</translation></message>
+  <message id="synapse.files.command.open"><source>synapse.files.command.open</source><translation>Open selected file</translation></message>
+  <message id="synapse.files.command.clear-selection"><source>synapse.files.command.clear-selection</source><translation>Clear selection</translation></message>
+  <message id="synapse.files.status.goto-invalid"><source>synapse.files.status.goto-invalid</source><translation>Enter a normalized bounded absolute path.</translation></message>
+  <message id="synapse.files.status.goto-failed"><source>synapse.files.status.goto-failed</source><translation>Location completion failed safely.</translation></message>
+  <message id="synapse.files.status.goto-results"><source>synapse.files.status.goto-results</source><translation>%1 location suggestion(s)</translation></message>
+  <message id="synapse.files.status.goto-truncated"><source>synapse.files.status.goto-truncated</source><translation>Showing a bounded %1-location view.</translation></message>
 </context>
 </TS>

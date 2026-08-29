@@ -63,6 +63,13 @@ model exposes names only, while the exact revision and backend confirmation toke
 remain private. Apply uses no-overwrite `renameat2`, directory-fd-relative
 identity checks, directory fsync and reverse rollback on partial failure.
 
+The offline 0.2.0-alpha.3 candidate adds `Ctrl+L` Go To and
+`Ctrl+Shift+P` command palette surfaces to both graphical modes. Go To combines
+Places, recent per-pane history and a bounded C11 absolute-path completion
+contract. The palette searches localized labels over ten host-owned opaque action
+IDs; QML receives no action ID, executable or argv, and no third-party command or
+desktop-global shortcut can enter the model.
+
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
 filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be
@@ -95,8 +102,9 @@ the deterministic fallback.
 
 The C runtime provides list/preview/places/open contracts, safe opening,
 multi-selection, copy/move/rename, create, Freedesktop Trash/restore, guarded
-deletion, deterministic revision-bound batch rename, rich icon fallbacks and
-bounded archive list/create/extract through libarchive.
+deletion, deterministic revision-bound batch rename, bounded directory-prefix
+completion, rich icon fallbacks and bounded archive list/create/extract through
+libarchive.
 
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick

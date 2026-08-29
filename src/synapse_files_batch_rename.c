@@ -73,6 +73,14 @@ static int valid_utf8_text(const char *text, size_t maximum, int allow_empty, in
     return 1;
 }
 
+int synapse_file_valid_utf8_component(const char *text, size_t maximum, int allow_empty) {
+    return valid_utf8_text(text, maximum, allow_empty, 1);
+}
+
+int synapse_file_valid_utf8_path(const char *text, size_t maximum) {
+    return valid_utf8_text(text, maximum, 0, 0);
+}
+
 static int split_input_path(const char *input, char parent[SYNAPSE_PATH_MAX], char leaf[256]) {
     if (!input || !*input || strlen(input) >= SYNAPSE_PATH_MAX) {
         errno = EINVAL;

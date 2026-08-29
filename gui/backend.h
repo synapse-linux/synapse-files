@@ -91,6 +91,7 @@ public:
 
     void replace(QVector<Record> records);
     const Record *recordAt(int row) const;
+    const QVector<Record> &records() const;
     void setActivePath(const QString &path);
 
 private:
@@ -124,6 +125,70 @@ public:
 
 private:
     QVector<Record> records_;
+};
+
+class FilesBackend;
+
+class LocationCompletionModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        PathRole,
+        LabelIdRole
+    };
+
+    struct Record {
+        QString name;
+        QString path;
+        QString labelId;
+    };
+
+    explicit LocationCompletionModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    void clear();
+    const Record *recordAt(int row) const;
+
+private:
+    QVector<Record> records_;
+};
+
+class CommandModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        LabelIdRole = Qt::UserRole + 1,
+        ShortcutRole,
+        EnabledRole
+    };
+
+    struct Record {
+        QString actionId;
+        QString labelId;
+        QString shortcut;
+    };
+
+    explicit CommandModel(FilesBackend *backend);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void setFilter(const QString &query);
+    void retranslate();
+    void refreshEnabled();
+    const Record *recordAt(int row) const;
+
+private:
+    void rebuildVisible();
+
+    FilesBackend *backend_ = nullptr;
+    QVector<Record> records_;
+    QVector<int> visible_;
+    QString filter_;
 };
 
 class FilesBackend final : public QObject {
@@ -162,6 +227,8 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(bool batchRenameVisible READ batchRenameVisible NOTIFY batchRenameChanged)
     Q_PROPERTY(QString batchRenameConfirmation READ batchRenameConfirmation NOTIFY batchRenameChanged)
     Q_PROPERTY(int batchRenameCount READ batchRenameCount NOTIFY batchRenameChanged)
+    Q_PROPERTY(QAbstractItemModel *locationCompletions READ locationCompletions CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *commands READ commands CONSTANT)
 
 public:
     explicit FilesBackend(QString backendPath, QString initialPath, bool showHidden,
@@ -201,6 +268,8 @@ public:
     bool batchRenameVisible() const;
     QString batchRenameConfirmation() const;
     int batchRenameCount() const;
+    QAbstractItemModel *locationCompletions();
+    QAbstractItemModel *commands();
 
     void start();
     bool configureSession(const QStringList &history, int historyIndex,
@@ -232,6 +301,13 @@ public:
     Q_INVOKABLE void cancelPendingPlan();
     Q_INVOKABLE void applyPendingBatchRename(const QString &typedConfirmation);
     Q_INVOKABLE void cancelPendingBatchRename();
+    Q_INVOKABLE void requestLocationCompletions(const QString &query);
+    Q_INVOKABLE void activateLocationCompletion(int row);
+    Q_INVOKABLE void goToPath(const QString &path);
+    Q_INVOKABLE void clearLocationCompletions();
+    Q_INVOKABLE void setCommandFilter(const QString &query);
+    Q_INVOKABLE void retranslateCommands();
+    Q_INVOKABLE void invokeCommand(int row);
 
 signals:
     void navigationChanged();
@@ -294,6 +370,9 @@ private:
     bool parseListing(const QJsonObject &object, QVector<ItemModel::Record> *records,
                       QString *canonicalPath, bool *truncated) const;
     bool parsePlaces(const QJsonObject &object, QVector<PlaceModel::Record> *records) const;
+    bool parseCompletions(const QJsonObject &object, const QString &query,
+                          QVector<LocationCompletionModel::Record> *records,
+                          bool *truncated) const;
     bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
     QVector<ItemModel::Record> selectedRecords() const;
     bool validateLeafName(const QString &name) const;
@@ -313,6 +392,10 @@ private:
                                   const PendingBatchRename &expected) const;
     void clearPlan();
     void clearBatchRename();
+    bool validLocationQuery(const QString &query) const;
+    void loadLocationSuggestions();
+    bool commandEnabled(const QString &actionId) const;
+    void invokeCommandId(const QString &actionId);
     QStringList planArguments(const PendingPlan &plan, bool apply) const;
 
     QString backendPath_;
@@ -320,6 +403,8 @@ private:
     ItemModel items_;
     PlaceModel places_;
     BatchRenameModel batchRenameRows_;
+    LocationCompletionModel locationCompletions_;
+    CommandModel commands_;
     QString currentPath_;
     QString searchQuery_;
     bool showHidden_ = false;
@@ -335,6 +420,10 @@ private:
     bool started_ = false;
     quint64 listRevision_ = 0;
     quint64 previewRevision_ = 0;
+    quint64 completionRevision_ = 0;
+    bool completionInFlight_ = false;
+    bool completionPending_ = false;
+    QString pendingCompletionQuery_;
     bool initialFinished_ = false;
     QString statusMessageId_;
     QString statusArgument_;
@@ -348,6 +437,8 @@ private:
     bool clipboardMove_ = false;
     PendingPlan pendingPlan_;
     PendingBatchRename pendingBatchRename_;
+
+    friend class CommandModel;
 };
 
 #endif

@@ -72,6 +72,30 @@ destinations before each move, verifies the moved inode, fsyncs the directory an
 rolls back completed rows in reverse order if a later row fails. Existing targets,
 hard-linked sources and unsupported kernels fail closed.
 
+## Go To and application-local commands
+
+`Ctrl+L` opens one Go To surface for the active pane. With an empty query the
+host projects already validated Places plus recent canonical history, deduplicated
+and capped at 64 entries. A non-empty query must be a control-free absolute path
+without empty, `.` or `..` components. The host invokes the fixed C11 `complete`
+command with direct argv, accepts at most 64 sorted same-base directory results
+and exposes only typed name/path labels. QML activates a host-owned result row or
+submits the typed path to guarded directory loading; it never turns a path into a
+command.
+
+Completion requests are serialized: at most one backend process runs and one
+latest valid query waits. Each query advances a revision; stale output is ignored,
+and closing Go To prevents any outstanding result from being published. The C
+provider independently scans at most 4,096 entries and advertises truncation.
+
+`Ctrl+Shift+P` opens an application-local command palette. `CommandModel` owns ten
+reviewed IDs for back, forward, up, Home, refresh, grid, list, hidden visibility,
+safe open and selection clearing. Search compares the localized label plus the
+internal ID, but model roles expose only `labelId`, fixed shortcut text and
+enabled state. QML invokes a visible row index; the host resolves it to a fixed
+method. There is no executable, arbitrary argv, script, third-party extension or
+desktop-global shortcut-guide bridge.
+
 ## Presentation and localization
 
 `Main.qml` provides one adaptive three-region window: Places, grid/list browser

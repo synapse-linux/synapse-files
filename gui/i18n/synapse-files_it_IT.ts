@@ -121,5 +121,29 @@
   <message id="synapse.files.status.batch-rename-plan-failed"><source>synapse.files.status.batch-rename-plan-failed</source><translation>Non è stato possibile pianificare la rinomina in sicurezza.</translation></message>
   <message id="synapse.files.status.batch-rename-apply-failed"><source>synapse.files.status.batch-rename-apply-failed</source><translation>La rinomina non è stata applicata; la cartella è stata aggiornata.</translation></message>
   <message id="synapse.files.status.batch-rename-applied"><source>synapse.files.status.batch-rename-applied</source><translation>Rinominati %1 elementi</translation></message>
+  <message id="synapse.files.action.goto"><source>synapse.files.action.goto</source><translation>Vai a una posizione</translation></message>
+  <message id="synapse.files.action.command-palette"><source>synapse.files.action.command-palette</source><translation>Palette comandi</translation></message>
+  <message id="synapse.files.goto.title"><source>synapse.files.goto.title</source><translation>Vai a</translation></message>
+  <message id="synapse.files.goto.description"><source>synapse.files.goto.description</source><translation>Scegli un Luogo o una posizione recente, oppure inserisci un percorso assoluto limitato.</translation></message>
+  <message id="synapse.files.goto.placeholder"><source>synapse.files.goto.placeholder</source><translation>/percorso/assoluto</translation></message>
+  <message id="synapse.files.goto.empty"><source>synapse.files.goto.empty</source><translation>Nessuna cartella corrispondente</translation></message>
+  <message id="synapse.files.palette.title"><source>synapse.files.palette.title</source><translation>Comandi di Files</translation></message>
+  <message id="synapse.files.palette.description"><source>synapse.files.palette.description</source><translation>Cerca azioni locali verificate. Non sono accettati comandi esterni.</translation></message>
+  <message id="synapse.files.palette.placeholder"><source>synapse.files.palette.placeholder</source><translation>Cerca azioni</translation></message>
+  <message id="synapse.files.palette.empty"><source>synapse.files.palette.empty</source><translation>Nessuna azione corrispondente</translation></message>
+  <message id="synapse.files.command.back"><source>synapse.files.command.back</source><translation>Vai indietro</translation></message>
+  <message id="synapse.files.command.forward"><source>synapse.files.command.forward</source><translation>Vai avanti</translation></message>
+  <message id="synapse.files.command.up"><source>synapse.files.command.up</source><translation>Vai alla cartella superiore</translation></message>
+  <message id="synapse.files.command.home"><source>synapse.files.command.home</source><translation>Vai alla Home</translation></message>
+  <message id="synapse.files.command.refresh"><source>synapse.files.command.refresh</source><translation>Aggiorna questa cartella</translation></message>
+  <message id="synapse.files.command.grid"><source>synapse.files.command.grid</source><translation>Usa la vista a griglia</translation></message>
+  <message id="synapse.files.command.list"><source>synapse.files.command.list</source><translation>Usa la vista a elenco</translation></message>
+  <message id="synapse.files.command.hidden-toggle"><source>synapse.files.command.hidden-toggle</source><translation>Commuta i file nascosti</translation></message>
+  <message id="synapse.files.command.open"><source>synapse.files.command.open</source><translation>Apri il file selezionato</translation></message>
+  <message id="synapse.files.command.clear-selection"><source>synapse.files.command.clear-selection</source><translation>Cancella la selezione</translation></message>
+  <message id="synapse.files.status.goto-invalid"><source>synapse.files.status.goto-invalid</source><translation>Inserisci un percorso assoluto normalizzato e limitato.</translation></message>
+  <message id="synapse.files.status.goto-failed"><source>synapse.files.status.goto-failed</source><translation>Il completamento della posizione non è riuscito in sicurezza.</translation></message>
+  <message id="synapse.files.status.goto-results"><source>synapse.files.status.goto-results</source><translation>%1 suggerimenti di posizione</translation></message>
+  <message id="synapse.files.status.goto-truncated"><source>synapse.files.status.goto-truncated</source><translation>Vista limitata a %1 posizioni.</translation></message>
 </context>
 </TS>

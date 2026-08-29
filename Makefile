@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.2
+VERSION := 0.2.0-alpha.3
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -110,10 +110,13 @@ $(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
 	install -d -m 0755 "$(BUILD_DIR)/i18n"
 	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
 
-$(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml $(GUI_QM) | $(BUILD_DIR)
+$(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
+		gui/qml/CommandPalette.qml $(GUI_QM) | $(BUILD_DIR)
 	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
 		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
 		'<file alias="qml/Workspace.qml">$(abspath gui/qml/Workspace.qml)</file>' \
+		'<file alias="qml/GoTo.qml">$(abspath gui/qml/GoTo.qml)</file>' \
+		'<file alias="qml/CommandPalette.qml">$(abspath gui/qml/CommandPalette.qml)</file>' \
 		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
 		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
 		'</qresource></RCC>' >"$@"

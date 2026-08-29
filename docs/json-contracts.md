@@ -49,6 +49,32 @@ translated only by presentation.
 }
 ```
 
+### `synapse.files.completion/v1`
+
+Produced by `synapse-files complete ABSOLUTE-PREFIX --limit N --format json`.
+The query must be a control-free absolute path without empty, `.` or `..`
+components; one trailing slash is allowed. `--limit` is restricted to 1–128 and
+the provider scans at most 4,096 directory entries. Only directories and
+symlinks resolving to directories are returned.
+
+```json
+{
+  "schema": "synapse.files.completion/v1",
+  "query": "/home/user/Do",
+  "base": "/home/user",
+  "returnedCount": 1,
+  "truncated": false,
+  "items": [
+    {"name": "Documents", "path": "/home/user/Documents"}
+  ]
+}
+```
+
+Items are sorted by UTF-8 name bytes, paths are canonical-base direct children,
+and `truncated=true` discloses either a result cap or scan ceiling. The GUI
+accepts at most 64 results and rejects query, base, ordering, count, name or path
+mismatches.
+
 ### `synapse.files.preview/v1`
 
 Produced by `synapse-files preview PATH --format json`. Text is capped at 64 KiB.

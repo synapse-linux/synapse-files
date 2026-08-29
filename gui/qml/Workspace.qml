@@ -411,6 +411,8 @@ ApplicationWindow {
 
     Shortcut { sequence: StandardKey.Refresh; enabled: activePane; onActivated: activePane.refresh() }
     Shortcut { sequence: StandardKey.Find; enabled: activePane; onActivated: paneFilterShortcut() }
+    Shortcut { sequence: "Ctrl+L"; enabled: activePane; onActivated: goToPopup.show() }
+    Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane; onActivated: commandPalette.show() }
     Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab; onActivated: filesWorkspace.addTab() }
     Shortcut { sequence: "Ctrl+W"; enabled: filesWorkspace.canCloseTab; onActivated: filesWorkspace.closeActiveTab() }
     Shortcut { sequence: "Alt+Left"; enabled: activePane && activePane.canGoBack; onActivated: activePane.goBack() }
@@ -494,6 +496,18 @@ ApplicationWindow {
                 onClicked: filesWorkspace.saveLayout()
             }
             ToolbarButton {
+                glyph: "⌁"
+                labelId: "synapse.files.action.goto"
+                enabled: window.activePane
+                onClicked: goToPopup.show()
+            }
+            ToolbarButton {
+                glyph: "⌘"
+                labelId: "synapse.files.action.command-palette"
+                enabled: window.activePane
+                onClicked: commandPalette.show()
+            }
+            ToolbarButton {
                 id: languageButton
                 glyph: "文"
                 labelId: "synapse.files.action.language"
@@ -516,6 +530,32 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    GoTo {
+        id: goToPopup
+        parent: window.contentItem
+        backend: window.activePane
+        panelColor: window.panelRaised
+        fieldColor: "#0d1424"
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
+    }
+
+    CommandPalette {
+        id: commandPalette
+        parent: window.contentItem
+        backend: window.activePane
+        panelColor: window.panelRaised
+        fieldColor: "#0d1424"
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
     }
 
     ColumnLayout {

@@ -25,6 +25,145 @@ private:
     }
 
 private slots:
+    void boundedGoToAndOpaqueCommands() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString alpha = root + QStringLiteral("/Alpha");
+        const QString beta = root + QStringLiteral("/Beta");
+        QVERIFY(QDir().mkpath(alpha));
+        QVERIFY(QDir().mkpath(beta));
+        QFile file(root + QStringLiteral("/Alpha-file.txt"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write("file\n"), qint64(5));
+        file.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        backend.requestLocationCompletions(root + QStringLiteral("/A"));
+        auto *locations = qobject_cast<LocationCompletionModel *>(backend.locationCompletions());
+        QVERIFY(locations);
+        QTRY_COMPARE_WITH_TIMEOUT(locations->rowCount(), 1, 8000);
+        QCOMPARE(locations->data(locations->index(0, 0),
+                                 LocationCompletionModel::NameRole).toString(),
+                 QStringLiteral("Alpha"));
+        QCOMPARE(locations->data(locations->index(0, 0),
+                                 LocationCompletionModel::PathRole).toString(), alpha);
+        const QHash<int, QByteArray> locationRoles = locations->roleNames();
+        QCOMPARE(locationRoles.size(), 3);
+        QVERIFY(!locationRoles.values().contains(QByteArray("argv")));
+        backend.activateLocationCompletion(0);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), alpha, 8000);
+        QCOMPARE(locations->rowCount(), 0);
+        backend.goBack();
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), root, 8000);
+        backend.goToPath(beta);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), beta, 8000);
+        backend.goToPath(root + QStringLiteral("/../files"));
+        QCOMPARE(backend.currentPath(), beta);
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.goto-invalid"));
+        backend.requestLocationCompletions(QString());
+        QVERIFY(locations->rowCount() >= 2);
+
+        auto *commands = qobject_cast<CommandModel *>(backend.commands());
+        QVERIFY(commands);
+        QCOMPARE(commands->rowCount(), 10);
+        const QHash<int, QByteArray> commandRoles = commands->roleNames();
+        QCOMPARE(commandRoles.size(), 3);
+        QVERIFY(!commandRoles.values().contains(QByteArray("actionId")));
+        backend.setCommandFilter(QStringLiteral("view.list"));
+        QCOMPARE(commands->rowCount(), 1);
+        QVERIFY(commands->data(commands->index(0, 0), CommandModel::EnabledRole).toBool());
+        backend.invokeCommand(0);
+        QCOMPARE(backend.viewMode(), QStringLiteral("list"));
+        backend.setCommandFilter(QStringLiteral("view.grid"));
+        QCOMPARE(commands->rowCount(), 1);
+        backend.invokeCommand(0);
+        QCOMPARE(backend.viewMode(), QStringLiteral("grid"));
+        backend.setCommandFilter(QStringLiteral("does-not-exist"));
+        QCOMPARE(commands->rowCount(), 0);
+        backend.setCommandFilter(QString());
+        QCOMPARE(commands->rowCount(), 10);
+        backend.retranslateCommands();
+        QCOMPARE(commands->rowCount(), 10);
+    }
+
+    void tamperedCompletionFailsClosed() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray listing = QByteArray("{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + root.toUtf8() + QByteArray("\",\"returnedCount\":0,\"truncated\":false,\"items\":[]}");
+        const QByteArray completion = QByteArray("{\"schema\":\"synapse.files.completion/v1\",\"query\":\"")
+            + (root + QStringLiteral("/A")).toUtf8()
+            + QByteArray("\",\"base\":\"") + root.toUtf8()
+            + QByteArray("\",\"returnedCount\":1,\"truncated\":false,\"items\":[{\"name\":\"Alpha\",\"path\":\"/etc\"}]}");
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QByteArray("{\"schema\":\"synapse.files.places/v1\",\"items\":[]}")
+            + QByteArray("';;\nlist) printf '%s\\n' '") + listing
+            + QByteArray("';;\ncomplete) printf '%s\\n' '") + completion + QByteArray("';;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        QVERIFY(initial.first().first().toBool());
+        backend.requestLocationCompletions(root + QStringLiteral("/A"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 5000);
+        auto *locations = qobject_cast<LocationCompletionModel *>(backend.locationCompletions());
+        QVERIFY(locations);
+        QCOMPARE(locations->rowCount(), 0);
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.goto-failed"));
+    }
+
+    void completionRequestsKeepOnlyLatestPendingQuery() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString logPath = temporary.path() + QStringLiteral("/completion.log");
+        qputenv("SYNAPSE_COMPLETION_TEST_LOG", logPath.toUtf8());
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray listing = QByteArray("{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + root.toUtf8() + QByteArray("\",\"returnedCount\":0,\"truncated\":false,\"items\":[]}");
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QByteArray("{\"schema\":\"synapse.files.places/v1\",\"items\":[]}")
+            + QByteArray("';;\nlist) printf '%s\\n' '") + listing
+            + QByteArray("';;\ncomplete) printf '%s\\n' \"$2\" >>\"$SYNAPSE_COMPLETION_TEST_LOG\"; sleep 0.2; printf '%s\\n' '{\"invalid\":true}';;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        backend.requestLocationCompletions(root + QStringLiteral("/A"));
+        backend.requestLocationCompletions(root + QStringLiteral("/B"));
+        backend.requestLocationCompletions(root + QStringLiteral("/C"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        QFile log(logPath);
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QList<QByteArray> lines = log.readAll().trimmed().split('\n');
+        QCOMPARE(lines, QList<QByteArray>({(root + QStringLiteral("/A")).toUtf8(),
+                                          (root + QStringLiteral("/C")).toUtf8()}));
+        qunsetenv("SYNAPSE_COMPLETION_TEST_LOG");
+    }
+
     void guardedMutationsUsePlans() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");

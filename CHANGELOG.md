@@ -1,6 +1,24 @@
 # Changelog
 
-## 0.2.0-alpha.2 (unreleased)
+## 0.2.0-alpha.3 (unreleased)
+
+- Add the bounded C11 `complete` contract for absolute directory prefixes, with
+  a 4,096-entry scan ceiling, 1–128 result cap, deterministic byte ordering and
+  exact locale-neutral JSON.
+- Add one Go To surface combining reviewed Places, recent per-pane history,
+  direct bounded absolute paths and provider-validated directory completions.
+- Serialize completion subprocesses to one in flight plus one latest pending
+  query; stale replies are revision-rejected and closing the surface cancels
+  publication.
+- Add an application-local searchable command palette backed by ten fixed opaque
+  host action IDs. QML receives localized label IDs, shortcuts and enabled state,
+  but no action ID, argv, executable or desktop-global shortcut authority.
+- Add `Ctrl+L` Go To and `Ctrl+Shift+P` palette entry points to both the legacy
+  GUI and read-only workspace panes.
+- Add hostile completion, hidden-ID, localization, keyboard, offscreen overlay,
+  result-cap and path-normalization tests.
+
+## 0.2.0-alpha.2
 
 - Add the C11 `batch-rename` plan/apply action with prefix, suffix-before-extension
   and literal-replacement rules over 1–256 sources in one canonical directory.

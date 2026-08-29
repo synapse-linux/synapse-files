@@ -24,7 +24,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.2"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.3"
 #endif
 
 class ThemeIconProvider final : public QQuickImageProvider {
@@ -159,9 +159,13 @@ int main(int argc, char **argv) {
         QStringLiteral("absolute-path"));
     const QCommandLineOption testBatchRenameOption(QStringLiteral("test-batch-rename-preview"),
         QStringLiteral("Open a fixed batch-rename preview during screenshot testing."));
+    const QCommandLineOption testGoToOption(QStringLiteral("test-goto-preview"),
+        QStringLiteral("Open Go To during screenshot testing."));
+    const QCommandLineOption testPaletteOption(QStringLiteral("test-command-palette-preview"),
+        QStringLiteral("Open the command palette during screenshot testing."));
     parser.addOptions({backendOption, startOption, hiddenOption, localeOption, workspaceOption,
                        layoutOption, testTimeoutOption, testScreenshotOption,
-                       testBatchRenameOption});
+                       testBatchRenameOption, testGoToOption, testPaletteOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -243,8 +247,14 @@ int main(int argc, char **argv) {
         return 2;
     }
     const bool testBatchRename = parser.isSet(testBatchRenameOption);
-    if (testBatchRename && (workspacePreview || testTimeout == 0 || testScreenshot.isEmpty())) {
-        qCritical("synapse-files-gui: batch-rename preview requires legacy screenshot test mode");
+    const bool testGoTo = parser.isSet(testGoToOption);
+    const bool testPalette = parser.isSet(testPaletteOption);
+    const int testOverlayCount = (testBatchRename ? 1 : 0) + (testGoTo ? 1 : 0)
+        + (testPalette ? 1 : 0);
+    if (testOverlayCount > 0
+        && (testOverlayCount != 1 || workspacePreview || testTimeout == 0
+            || testScreenshot.isEmpty())) {
+        qCritical("synapse-files-gui: overlay preview requires one legacy screenshot test mode");
         return 2;
     }
 
@@ -288,6 +298,22 @@ int main(int argc, char **argv) {
                 backendPointer->requestBatchRename(QStringLiteral("prefix"),
                                                    QStringLiteral("preview-"),
                                                    QString(), QString());
+            });
+        } else if (testGoTo || testPalette) {
+            QObject::connect(backend.get(), &FilesBackend::initialLoadFinished, &application,
+                             [testGoTo, &engine, ready](bool success) {
+                if (!success || engine.rootObjects().isEmpty()) {
+                    ready(false);
+                    return;
+                }
+                const char *name = testGoTo ? "synapseFilesGoTo"
+                                            : "synapseFilesCommandPalette";
+                QObject *overlay = engine.rootObjects().first()->findChild<QObject *>(name);
+                if (!overlay || !QMetaObject::invokeMethod(overlay, "show")) {
+                    ready(false);
+                    return;
+                }
+                ready(true);
             });
         } else {
             QObject::connect(backend.get(), &FilesBackend::initialLoadFinished,

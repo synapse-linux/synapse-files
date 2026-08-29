@@ -39,6 +39,9 @@ typedef struct {
     int rollback_performed;
 } synapse_batch_rename_result;
 
+int synapse_file_valid_utf8_component(const char *text, size_t maximum, int allow_empty);
+int synapse_file_valid_utf8_path(const char *text, size_t maximum);
+
 void synapse_batch_rename_plan_destroy(synapse_batch_rename_plan *plan);
 int synapse_batch_rename_plan_build(const char *const *operands, size_t operand_count,
                                     const char *rule, const char *text, const char *match,
