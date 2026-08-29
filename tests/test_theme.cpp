@@ -137,6 +137,36 @@ class ThemeTest final : public QObject {
         QVERIFY(theme.providerValid());
     }
 
+    void watchSetupClosesInitialReloadRace() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString provider = temporary.path() + QStringLiteral("/theme-provider");
+        const QString payloadPath = temporary.path() + QStringLiteral("/payload.json");
+        const QString configPath = temporary.path() + QStringLiteral("/theme.conf");
+        QFile payload(payloadPath);
+        QVERIFY(payload.open(QIODevice::WriteOnly));
+        QCOMPARE(payload.write(validPayload()), qint64(validPayload().size()));
+        payload.close();
+        QVERIFY(
+            writeProvider(provider, QByteArray("cat '") + payloadPath.toUtf8() + QByteArray("'")));
+
+        FilesTheme theme(provider);
+        QVERIFY(theme.reload());
+        QCOMPARE(theme.id(), QStringLiteral("white"));
+
+        QByteArray dark = validPayload();
+        dark.replace("\"white\"", "\"matte-black\"");
+        dark.replace("#FFFFFF", "#121212");
+        QVERIFY(payload.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(payload.write(dark), qint64(dark.size()));
+        payload.close();
+
+        theme.watchConfig(configPath);
+        QTRY_COMPARE_WITH_TIMEOUT(theme.id(), QStringLiteral("matte-black"), 3000);
+        QCOMPARE(theme.revision(), quint64(2));
+        QVERIFY(theme.providerValid());
+    }
+
     void unavailableProviderUsesBoundedFallback() {
         FilesTheme theme(QStringLiteral("/nonexistent/synapse-theme"));
         QVERIFY(!theme.reload());

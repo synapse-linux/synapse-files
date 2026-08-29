@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.7' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.8' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -440,7 +440,7 @@ SH
 fi
 
 if [[ -n $gui ]]; then
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.7' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.8' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e

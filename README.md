@@ -103,15 +103,23 @@ because the complete presentation did not follow the selected template/theme and
 because it exposed an unrequested application-local language selector; seeing its
 advanced functions did not constitute whole-candidate acceptance.
 
-The corrected 0.2.0-alpha.7 source removes every visible language selector and
-follows the managed session/startup locale instead. It projects the validated
-typed theme into the full Qt Quick Controls palette so responsive overflow menus,
-menu text, highlights, placeholders and tooltips follow the same theme as the
-main surfaces. It also removes the last fixed tab-text color and activates Go To
-and command-palette rows through root-owned methods that survive synchronous
-model refresh.
-Because Semantic Icons is currently `UNLICENSED`, this candidate may be privately
-validated but cannot be packaged or publicly distributed.
+The 0.2.0-alpha.7 correction removes every visible language selector and follows
+the managed session/startup locale instead. It projects the validated typed theme
+into the full Qt Quick Controls palette so responsive overflow menus, menu text,
+highlights, placeholders and tooltips follow the same theme as the main surfaces.
+It also removes the last fixed tab-text color and activates Go To and
+command-palette rows through root-owned methods that survive synchronous model
+refresh.
+
+A guarded Alpha 7 launch then exposed an exact environment-boundary defect. The
+preview replaced the owner's `XDG_STATE_HOME` with an empty private directory;
+`synapse-theme` therefore selected `tokyo-night` while the owner-authoritative
+state selected `matte-black`. Guarded launchers must preserve the real owner state
+directory read-only rather than substituting empty state for a stateful typed
+provider. Alpha 8 also installs theme watches and schedules one bounded post-watch
+reload as defense against a genuine setup race. Because Semantic Icons is
+currently `UNLICENSED`, this candidate may be privately validated but cannot be
+packaged or publicly distributed.
 
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local

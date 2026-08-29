@@ -11,7 +11,7 @@
 #include <QRegularExpression>
 
 namespace {
-constexpr qsizetype kMaximumOutput = 32 * 1024;
+constexpr qsizetype kMaximumOutput = qsizetype{32} * 1024;
 constexpr int kStartTimeoutMs = 500;
 constexpr int kRunTimeoutMs = 1500;
 
@@ -161,6 +161,7 @@ bool FilesTheme::reload() {
 void FilesTheme::watchConfig(const QString &path) {
     configPath_ = QFileInfo(path).absoluteFilePath();
     refreshWatchPaths();
+    scheduleReload();
 }
 
 bool FilesTheme::parsePayload(const QByteArray &payload, Palette *palette, QString *reasonId) {

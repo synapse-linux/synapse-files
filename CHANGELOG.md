@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0-alpha.7 (offline physical-review correction)
+## 0.2.0-alpha.8 (theme-authority correction)
+
+- Record exact target A/B evidence that disproved the initial startup-race classification: the guarded service replaced the owner's `XDG_STATE_HOME` with an empty private directory, causing `synapse-theme` to select `tokyo-night` instead of the owner-authoritative `matte-black` state.
+- Require guarded launchers to preserve the real owner state directory read-only; an empty staged state directory is not a valid isolation substitute for a stateful typed provider.
+- Retain defense in depth by installing file and directory watches before unconditionally scheduling one bounded provider reload. A genuine change between the initial query and watch installation cannot remain stale.
+- Add a deterministic regression test that changes the provider payload between initial reload and watch setup and requires convergence without another filesystem event.
+
+## 0.2.0-alpha.7 (guarded review stopped)
 
 - Record Alpha 6 as physically rejected for template/theme presentation and an unrequested in-application language control; visibility of advanced features is not whole-candidate acceptance.
 - Remove every visible locale selector. Files now follows the session/managed startup locale while retaining locale-neutral contracts and complete catalogs.

@@ -25,7 +25,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.7"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.8"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {

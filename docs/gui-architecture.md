@@ -44,7 +44,10 @@ The GUI host, never QML, invokes the absolute managed `/usr/bin/synapse-theme`
 provider as `current --format json`. A development-only option may select another
 absolute executable. The host supplies only `HOME`, `XDG_CONFIG_HOME`,
 `XDG_STATE_HOME` and deterministic `C.UTF-8`; it uses no shell or `PATH` lookup,
-waits at most 1.5 seconds and accepts at most 32 KiB of stdout.
+waits at most 1.5 seconds and accepts at most 32 KiB of stdout. `XDG_STATE_HOME`
+is provider authority and must remain the real owner's read-only state directory
+inside a sandbox. Replacing it with an empty private directory changes the typed
+provider result and is rejected as environment substitution, not isolation.
 
 Only exact `synapse.theme.current/v3` is accepted. The root and nested theme IDs
 must match a bounded stable-ID grammar, and all eight palette fields must be exact
@@ -55,9 +58,12 @@ plus host-derived contrast and translucent colors.
 
 An owner theme-config file and its parent are watched to survive atomic
 replacement. Changes are debounced for 120 ms and trigger the same bounded query.
-A failed update retains the last valid palette and exposes only a reviewed bounded
-reason ID; startup failure uses a deterministic internal fallback. Unknown majors
-never fall back to parsing prose or untyped fields.
+Watch setup itself also schedules one reload after the watches are installed: a
+replacement between the initial query and watch installation therefore converges
+without requiring a later filesystem event. A failed update retains the last
+valid palette and exposes only a reviewed bounded reason ID; startup failure uses
+a deterministic internal fallback. Unknown majors never fall back to parsing
+prose or untyped fields.
 
 ## Mutation flow
 
