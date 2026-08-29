@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "backend.h"
+#include "workspace.h"
 
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -172,6 +176,204 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!backend.mutationBusy(), 5000);
         QVERIFY(!backend.planVisible());
         QVERIFY(QFileInfo::exists(protectedFile));
+    }
+
+    void readOnlyPaneRejectsMutations() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        QFile protectedFile(root + QStringLiteral("/protected.txt"));
+        QVERIFY(protectedFile.open(QIODevice::WriteOnly));
+        QCOMPARE(protectedFile.write("keep\n"), qint64(5));
+        protectedFile.close();
+
+        FilesBackend backend(backendPath, root, false, nullptr, true);
+        QVERIFY(backend.readOnly());
+        QVERIFY(backend.configureSession({root}, 0, QString(), QStringLiteral("grid")));
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        auto *model = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(model);
+        QCOMPARE(model->rowCount(), 1);
+        backend.selectItem(0, false);
+        backend.requestTrash();
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.invalid-operation"));
+        QVERIFY(!backend.planVisible());
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/protected.txt")));
+        backend.requestCreateFolder(QStringLiteral("blocked"));
+        QVERIFY(!QFileInfo::exists(root + QStringLiteral("/blocked")));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+    }
+
+    void workspaceTabsPanesAndSavedLayoutAreBounded() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString nested = root + QStringLiteral("/nested");
+        QVERIFY(QDir().mkpath(nested));
+        QFile item(nested + QStringLiteral("/needle.txt"));
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("value\n"), qint64(6));
+        item.close();
+        const QString layout = temporary.path() + QStringLiteral("/config/layout-v1.json");
+
+        FilesWorkspace workspace(backendPath, root, false, layout);
+        QCOMPARE(workspace.tabCount(), 1);
+        QVERIFY(!workspace.split());
+        QVERIFY(!workspace.layoutLoaded());
+        QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
+        workspace.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        auto *primary = qobject_cast<FilesBackend *>(workspace.primaryPane());
+        QVERIFY(primary && primary->readOnly());
+        auto *primaryModel = qobject_cast<ItemModel *>(primary->items());
+        QVERIFY(primaryModel);
+        const int nestedRow = rowNamed(primaryModel, QStringLiteral("nested"));
+        QVERIFY(nestedRow >= 0);
+        primary->activateItem(nestedRow);
+        QTRY_COMPARE_WITH_TIMEOUT(primary->currentPath(), nested, 8000);
+        primary->setSearchQuery(QStringLiteral("needle"));
+        primary->setViewMode(QStringLiteral("list"));
+
+        workspace.toggleSplit();
+        QVERIFY(workspace.split());
+        auto *secondary = qobject_cast<FilesBackend *>(workspace.secondaryPane());
+        QVERIFY(secondary && secondary->readOnly());
+        QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), nested, 8000);
+        secondary->goBack();
+        QVERIFY(!secondary->canGoBack());
+        QCOMPARE(primary->currentPath(), nested);
+        QCOMPARE(primary->searchQuery(), QStringLiteral("needle"));
+        QCOMPARE(primary->viewMode(), QStringLiteral("list"));
+        QVERIFY(workspace.saveLayout());
+        QCOMPARE(workspace.layoutStatusMessageId(),
+                 QStringLiteral("synapse.files.workspace.layout-saved"));
+        QFile saved(layout);
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        const QJsonDocument savedDocument = QJsonDocument::fromJson(saved.readAll());
+        QVERIFY(savedDocument.isObject());
+        QCOMPARE(savedDocument.object().value(QStringLiteral("schema")).toString(),
+                 QStringLiteral("synapse.files.layout/v1"));
+        const QFileDevice::Permissions sharedPermissions = QFileDevice::ReadGroup
+            | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther
+            | QFileDevice::WriteOther | QFileDevice::ExeOther;
+        QVERIFY((QFileInfo(layout).permissions() & sharedPermissions) == 0);
+
+        FilesWorkspace restored(backendPath, root, false, layout);
+        QVERIFY(restored.layoutLoaded());
+        QCOMPARE(restored.tabCount(), 1);
+        QVERIFY(restored.split());
+        QSignalSpy restoredInitial(&restored, &FilesWorkspace::initialLoadFinished);
+        restored.start();
+        QTRY_COMPARE_WITH_TIMEOUT(restoredInitial.size(), 1, 8000);
+        QVERIFY(restoredInitial.first().first().toBool());
+        auto *restoredPrimary = qobject_cast<FilesBackend *>(restored.primaryPane());
+        QVERIFY(restoredPrimary);
+        QTRY_COMPARE_WITH_TIMEOUT(restoredPrimary->currentPath(), nested, 8000);
+        QCOMPARE(restoredPrimary->searchQuery(), QStringLiteral("needle"));
+        QCOMPARE(restoredPrimary->viewMode(), QStringLiteral("list"));
+        for (int index = 0; index < 5; ++index) restored.addTab();
+        QCOMPARE(restored.tabCount(), 4);
+        restored.moveTab(restored.activeTab(), 0);
+        QCOMPARE(restored.activeTab(), 0);
+        restored.closeActiveTab();
+        QCOMPARE(restored.tabCount(), 3);
+
+        QFile invalid(layout);
+        QVERIFY(invalid.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        const QByteArray invalidLayout =
+            "{\"schema\":\"synapse.files.layout/v2\",\"activeTab\":0,\"tabs\":[]}";
+        QCOMPARE(invalid.write(invalidLayout), qint64(invalidLayout.size()));
+        invalid.close();
+        FilesWorkspace rejected(backendPath, root, false, layout);
+        QVERIFY(!rejected.layoutLoaded());
+        QCOMPARE(rejected.tabCount(), 1);
+        QCOMPARE(rejected.layoutStatusMessageId(),
+                 QStringLiteral("synapse.files.workspace.layout-invalid"));
+
+        const QString targetPath = temporary.path() + QStringLiteral("/layout-target");
+        QFile target(targetPath);
+        QVERIFY(target.open(QIODevice::WriteOnly));
+        QCOMPARE(target.write("sentinel\n"), qint64(9));
+        target.close();
+        const QString linkedPath = temporary.path() + QStringLiteral("/layout-link.json");
+        QVERIFY(QFile::link(targetPath, linkedPath));
+        FilesWorkspace linked(backendPath, root, false, linkedPath);
+        QCOMPARE(linked.layoutStatusMessageId(),
+                 QStringLiteral("synapse.files.workspace.layout-invalid"));
+        QSignalSpy linkedInitial(&linked, &FilesWorkspace::initialLoadFinished);
+        linked.start();
+        QTRY_COMPARE_WITH_TIMEOUT(linkedInitial.size(), 1, 8000);
+        QVERIFY(!linked.saveLayout());
+        QCOMPARE(linked.layoutStatusMessageId(),
+                 QStringLiteral("synapse.files.workspace.layout-unavailable"));
+        QVERIFY(target.open(QIODevice::ReadOnly));
+        QCOMPARE(target.readAll(), QByteArray("sentinel\n"));
+    }
+
+    void hostileWorkspaceLayoutsFailClosed() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString layout = temporary.path() + QStringLiteral("/layout.json");
+        auto writeLayout = [&layout](const QByteArray &content) {
+            QFile file(layout);
+            if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+            const bool complete = file.write(content) == content.size();
+            file.close();
+            return complete;
+        };
+        const auto onePane = [](const QString &path, const QString &filter = QString()) {
+            QJsonObject pane;
+            pane.insert(QStringLiteral("path"), path);
+            pane.insert(QStringLiteral("history"), QJsonArray{path});
+            pane.insert(QStringLiteral("historyIndex"), 0);
+            pane.insert(QStringLiteral("filter"), filter);
+            pane.insert(QStringLiteral("hidden"), false);
+            pane.insert(QStringLiteral("view"), QStringLiteral("grid"));
+            QJsonObject tab;
+            tab.insert(QStringLiteral("panes"), QJsonArray{pane});
+            return tab;
+        };
+        auto documentFor = [](const QJsonArray &tabs) {
+            QJsonObject root;
+            root.insert(QStringLiteral("schema"), QStringLiteral("synapse.files.layout/v1"));
+            root.insert(QStringLiteral("activeTab"), 0);
+            root.insert(QStringLiteral("tabs"), tabs);
+            return QJsonDocument(root).toJson(QJsonDocument::Compact);
+        };
+
+        QJsonArray excessiveTabs;
+        for (int index = 0; index < 5; ++index) excessiveTabs.append(onePane(QStringLiteral("/")));
+        QVERIFY(writeLayout(documentFor(excessiveTabs)));
+        FilesWorkspace tabsRejected(QStringLiteral("/bin/true"), QStringLiteral("/"), false, layout);
+        QVERIFY(!tabsRejected.layoutLoaded());
+        QCOMPARE(tabsRejected.layoutStatusMessageId(),
+                 QStringLiteral("synapse.files.workspace.layout-invalid"));
+
+        QVERIFY(writeLayout(documentFor(QJsonArray{onePane(QStringLiteral("/tmp/../etc"))})));
+        FilesWorkspace traversalRejected(QStringLiteral("/bin/true"), QStringLiteral("/"), false,
+                                         layout);
+        QVERIFY(!traversalRejected.layoutLoaded());
+
+        QVERIFY(writeLayout(documentFor(QJsonArray{onePane(QStringLiteral("/"),
+                                                          QString(256, QLatin1Char('x')))})));
+        FilesWorkspace filterRejected(QStringLiteral("/bin/true"), QStringLiteral("/"), false,
+                                      layout);
+        QVERIFY(!filterRejected.layoutLoaded());
+
+        QVERIFY(writeLayout(QByteArray(256 * 1024 + 1, 'x')));
+        FilesWorkspace sizeRejected(QStringLiteral("/bin/true"), QStringLiteral("/"), false,
+                                    layout);
+        QVERIFY(!sizeRejected.layoutLoaded());
+        QCOMPARE(sizeRejected.tabCount(), 1);
     }
 
     void unknownSchemaMajorFailsClosed() {

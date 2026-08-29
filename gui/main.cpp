@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "backend.h"
 #include "localization.h"
+#include "workspace.h"
 
 #include <QCommandLineOption>
 #include <QCommandLineParser>
@@ -17,10 +18,13 @@
 #include <QQuickImageProvider>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStandardPaths>
 #include <QTimer>
 
+#include <memory>
+
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.1.0-alpha.2"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.1"
 #endif
 
 class ThemeIconProvider final : public QQuickImageProvider {
@@ -143,14 +147,18 @@ int main(int argc, char **argv) {
         QStringLiteral("Show hidden entries initially."));
     const QCommandLineOption localeOption(QStringLiteral("locale"),
         QStringLiteral("Interface locale (it_IT or en_US)."), QStringLiteral("locale"));
+    const QCommandLineOption workspaceOption(QStringLiteral("workspace-preview"),
+        QStringLiteral("Open the bounded read-only tabs and split-panes preview."));
+    const QCommandLineOption layoutOption(QStringLiteral("layout"),
+        QStringLiteral("Absolute workspace layout path (preview only)."), QStringLiteral("path"));
     const QCommandLineOption testTimeoutOption(QStringLiteral("test-ready-timeout"),
         QStringLiteral("Exit after the initial directory contract is validated."),
         QStringLiteral("milliseconds"));
     const QCommandLineOption testScreenshotOption(QStringLiteral("test-screenshot"),
         QStringLiteral("Capture the validated test window before exiting."),
         QStringLiteral("absolute-path"));
-    parser.addOptions({backendOption, startOption, hiddenOption, localeOption, testTimeoutOption,
-                       testScreenshotOption});
+    parser.addOptions({backendOption, startOption, hiddenOption, localeOption, workspaceOption,
+                       layoutOption, testTimeoutOption, testScreenshotOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -182,7 +190,31 @@ int main(int argc, char **argv) {
     const QString initialPath = parser.isSet(startOption) ? parser.value(startOption)
         : (!parser.positionalArguments().isEmpty() ? parser.positionalArguments().first()
                                                    : QDir::homePath());
-    FilesBackend backend(backendPath, initialPath, parser.isSet(hiddenOption));
+    const bool workspacePreview = parser.isSet(workspaceOption);
+    if (parser.isSet(layoutOption) && !workspacePreview) {
+        qCritical("synapse-files-gui: --layout requires --workspace-preview");
+        return 2;
+    }
+    QString layoutPath = parser.value(layoutOption);
+    if (layoutPath.isEmpty()) {
+        layoutPath = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+            + QStringLiteral("/synapse-files/layout-v1.json");
+    }
+    if (workspacePreview && (!QFileInfo(layoutPath).isAbsolute()
+        || layoutPath.contains(QChar::Null) || layoutPath.toUtf8().size() >= 4096)) {
+        qCritical("synapse-files-gui: workspace layout path must be bounded and absolute");
+        return 2;
+    }
+
+    std::unique_ptr<FilesBackend> backend;
+    std::unique_ptr<FilesWorkspace> workspace;
+    if (workspacePreview) {
+        workspace = std::make_unique<FilesWorkspace>(backendPath, initialPath,
+            parser.isSet(hiddenOption), layoutPath);
+    } else {
+        backend = std::make_unique<FilesBackend>(backendPath, initialPath,
+            parser.isSet(hiddenOption));
+    }
     LocalizationManager localization;
     if (!localization.initialize(parser.value(localeOption))) {
         qCritical("synapse-files-gui: translation catalog unavailable");
@@ -191,10 +223,14 @@ int main(int argc, char **argv) {
 
     QQmlApplicationEngine engine;
     localization.attachEngine(&engine);
-    engine.rootContext()->setContextProperty(QStringLiteral("filesBackend"), &backend);
+    if (workspacePreview)
+        engine.rootContext()->setContextProperty(QStringLiteral("filesWorkspace"), workspace.get());
+    else
+        engine.rootContext()->setContextProperty(QStringLiteral("filesBackend"), backend.get());
     engine.rootContext()->setContextProperty(QStringLiteral("localization"), &localization);
     engine.addImageProvider(QStringLiteral("synapseicons"), new ThemeIconProvider());
-    engine.load(QUrl(QStringLiteral("qrc:/qml/Main.qml")));
+    engine.load(QUrl(workspacePreview ? QStringLiteral("qrc:/qml/Workspace.qml")
+                                     : QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 3;
 
     const QString testScreenshot = parser.value(testScreenshotOption);
@@ -210,8 +246,7 @@ int main(int argc, char **argv) {
         QObject::connect(&timeout, &QTimer::timeout, &application, [&application]() {
             application.exit(4);
         });
-        QObject::connect(&backend, &FilesBackend::initialLoadFinished, &application,
-                         [&application, &timeout, &engine, testScreenshot](bool success) {
+        const auto ready = [&application, &timeout, &engine, testScreenshot](bool success) {
             timeout.stop();
             QTimer::singleShot(testScreenshot.isEmpty() ? 50 : 500, &application,
                                [success, &application, &engine, testScreenshot]() {
@@ -224,12 +259,20 @@ int main(int argc, char **argv) {
                 }
                 application.exit(success ? 0 : 5);
             });
-        });
+        };
+        if (workspacePreview)
+            QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
+                             &application, ready);
+        else
+            QObject::connect(backend.get(), &FilesBackend::initialLoadFinished,
+                             &application, ready);
         timeout.start(testTimeout);
-        backend.start();
+        if (workspacePreview) workspace->start();
+        else backend->start();
         return application.exec();
     }
 
-    backend.start();
+    if (workspacePreview) workspace->start();
+    else backend->start();
     return application.exec();
 }

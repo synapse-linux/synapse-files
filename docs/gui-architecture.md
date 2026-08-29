@@ -68,3 +68,26 @@ Unknown schemas, malformed fields, oversized output, timeouts, source/destinatio
 mismatch and stale responses fail closed with a generic localized status. The
 CLI/TUI remains available if Qt, Wayland or graphical acceleration is absent.
 Software-rendered offscreen startup is a required image gate.
+
+## Read-only workspace preview
+
+The opt-in `--workspace-preview` surface owns a bounded collection of host-side
+`FilesBackend` sessions: at most four tabs, two panes per tab and 32 history
+entries per pane. Every pane has an independent typed item model, canonical
+location, local filter, history, hidden-file state and `grid|list` presentation
+enum. The active pane alone feeds Places and the inspector. Reordering tabs or
+swapping panes changes only host-owned references.
+
+Preview backends are constructed with an immutable read-only flag. The host
+rejects create, rename, copy, cut, paste, Trash, planning and apply calls before
+constructing backend argv. File opening remains available through the existing
+fixed opener contract. `Workspace.qml` contains no mutation method calls, and a
+static gate enforces that boundary.
+
+Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
+direct-write fallback, then restricts the file to owner read/write permissions.
+Input and output are limited to 256 KiB. Unknown majors, more than four tabs,
+more than two panes, histories longer than 32 entries, non-normalized paths,
+invalid indexes, NULs and filters beyond 255 UTF-8 bytes fail closed to a single
+safe default pane. Layout paths are direct data operands and are never evaluated
+as commands.

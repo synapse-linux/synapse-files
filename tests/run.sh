@@ -4,10 +4,11 @@ set -euo pipefail
 
 binary=${1:?synapse-files binary required}
 gui=${2:-}
+source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.1.0-alpha.2' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.1' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -330,16 +331,35 @@ SH
 fi
 
 if [[ -n $gui ]]; then
-  [[ $($gui --version) == 'synapse-files-gui 0.1.0-alpha.2' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.1' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
+  set +e
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 5s \
+      "$gui" --backend "$binary" --layout "$work/layout.json" --start "$hostile" \
+      >/dev/null 2>&1
+  invalid_layout_rc=$?
+  QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 5s \
+      "$gui" --backend "$binary" --workspace-preview --layout relative-layout.json \
+      --start "$hostile" >/dev/null 2>&1
+  relative_layout_rc=$?
+  set -e
+  if [[ $invalid_layout_rc -ne 2 ]]; then
+    echo 'GUI accepted --layout without the workspace preview' >&2
+    exit 1
+  fi
+  if [[ $relative_layout_rc -ne 2 ]]; then
+    echo 'GUI accepted a relative workspace layout path' >&2
+    exit 1
+  fi
   printf 'graphical preview\n' >"$hostile/note.txt"
   python - "$hostile/pixel.png" <<'PY'
 import base64,sys
 open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
 PY
   for locale in it_IT en_US; do
-    (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-legacy-$locale" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
       "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
       --test-ready-timeout 8000 --test-screenshot "$work/gui-$locale.png" \
       >"$work/gui-$locale.log" 2>&1)
@@ -347,12 +367,49 @@ PY
       cat "$work/gui-$locale.log" >&2
       exit 1
     fi
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-workspace-$locale" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
+      --workspace-preview --layout "$work/config-workspace-$locale/layout-v1.json" \
+      --test-ready-timeout 8000 --test-screenshot "$work/workspace-$locale.png" \
+      >"$work/workspace-$locale.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|is not a type|module .* is not installed|required propert' "$work/workspace-$locale.log"; then
+      cat "$work/workspace-$locale.log" >&2
+      exit 1
+    fi
+    mkdir -p "$work/config-split-$locale"
+    python - "$hostile" "$work/config-split-$locale/layout-v1.json" <<'PY'
+import json,sys
+root,output=sys.argv[1:]
+pane=lambda path,history,index,view: {
+  'path':path,'history':history,'historyIndex':index,'filter':'',
+  'hidden':False,'view':view,
+}
+value={'schema':'synapse.files.layout/v1','activeTab':0,'tabs':[{'panes':[
+  pane(root,[root],0,'grid'),
+  pane(root+'/subfolder',[root,root+'/subfolder'],1,'list'),
+]}]}
+open(output,'w',encoding='utf-8').write(json.dumps(value,separators=(',',':'))+'\n')
+PY
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-split-$locale" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
+      --workspace-preview --layout "$work/config-split-$locale/layout-v1.json" \
+      --test-ready-timeout 8000 --test-screenshot "$work/workspace-split-$locale.png" \
+      >"$work/workspace-split-$locale.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|is not a type|module .* is not installed|required propert' "$work/workspace-split-$locale.log"; then
+      cat "$work/workspace-split-$locale.log" >&2
+      exit 1
+    fi
   done
   (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     "$gui" --backend "$binary" --locale en_US --test-ready-timeout 8000 "$hostile" \
     >"$work/gui-positional.log" 2>&1)
   [[ -s $work/gui-it_IT.png && -s $work/gui-en_US.png ]]
+  [[ -s $work/workspace-it_IT.png && -s $work/workspace-en_US.png ]]
+  [[ -s $work/workspace-split-it_IT.png && -s $work/workspace-split-en_US.png ]]
   [[ $(sha256sum "$work/gui-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/gui-en_US.png" | cut -d' ' -f1) ]]
+  [[ $(sha256sum "$work/workspace-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/workspace-en_US.png" | cut -d' ' -f1) ]]
   [[ ! -e "$work/pwn" ]]
 
   cat >"$work/invalid-backend" <<'SH'
@@ -371,11 +428,14 @@ SH
     exit 1
   fi
 
-  python - "$(dirname "$binary")/../gui/qml/Main.qml" \
-      "$(dirname "$binary")/../gui/i18n/synapse-files_en_US.ts" \
-      "$(dirname "$binary")/../gui/i18n/synapse-files_it_IT.ts" <<'PY'
+  python - "$source_root/gui/qml/Main.qml" \
+      "$source_root/gui/qml/Workspace.qml" \
+      "$source_root/gui/i18n/synapse-files_en_US.ts" \
+      "$source_root/gui/i18n/synapse-files_it_IT.ts" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
-qml=open(sys.argv[1],encoding='utf-8').read()
+legacy=open(sys.argv[1],encoding='utf-8').read()
+workspace=open(sys.argv[2],encoding='utf-8').read()
+qml=legacy+'\n'+workspace
 static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
 dynamic={
   *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','new-folder','new-file','rename','copy','cut','paste','trash','open')),
@@ -384,10 +444,11 @@ dynamic={
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
   *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
+  *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
 }
 required=static|dynamic
 catalogs=[]
-for path in sys.argv[2:]:
+for path in sys.argv[3:]:
     root=ET.parse(path).getroot()
     messages=[m for m in root.findall('.//message') if 'id' in m.attrib]
     ids={m.attrib['id'] for m in messages}
@@ -397,6 +458,9 @@ for path in sys.argv[2:]:
     catalogs.append(ids)
 assert catalogs[0]==catalogs[1]
 assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
+for forbidden in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',
+                  'requestTrash(', 'pasteClipboard(', 'applyPendingPlan('):
+    assert forbidden not in workspace, forbidden
 PY
 fi
 

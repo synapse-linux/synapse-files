@@ -91,5 +91,19 @@
   <message id="synapse.files.open.timeout"><source>synapse.files.open.timeout</source><translation>The associated application did not respond.</translation></message>
   <message id="synapse.files.open.unassociated"><source>synapse.files.open.unassociated</source><translation>No application is associated with this file.</translation></message>
   <message id="synapse.files.open.failed"><source>synapse.files.open.failed</source><translation>The file could not be opened.</translation></message>
+  <message id="synapse.files.workspace.read-only"><source>synapse.files.workspace.read-only</source><translation>READ-ONLY WORKSPACE</translation></message>
+  <message id="synapse.files.workspace.new-tab"><source>synapse.files.workspace.new-tab</source><translation>New tab</translation></message>
+  <message id="synapse.files.workspace.close-tab"><source>synapse.files.workspace.close-tab</source><translation>Close tab</translation></message>
+  <message id="synapse.files.workspace.move-tab-left"><source>synapse.files.workspace.move-tab-left</source><translation>Move tab left</translation></message>
+  <message id="synapse.files.workspace.move-tab-right"><source>synapse.files.workspace.move-tab-right</source><translation>Move tab right</translation></message>
+  <message id="synapse.files.workspace.split"><source>synapse.files.workspace.split</source><translation>Split the active tab</translation></message>
+  <message id="synapse.files.workspace.unsplit"><source>synapse.files.workspace.unsplit</source><translation>Close the secondary pane</translation></message>
+  <message id="synapse.files.workspace.swap-panes"><source>synapse.files.workspace.swap-panes</source><translation>Swap panes</translation></message>
+  <message id="synapse.files.workspace.save-layout"><source>synapse.files.workspace.save-layout</source><translation>Save workspace layout</translation></message>
+  <message id="synapse.files.workspace.layout-saved"><source>synapse.files.workspace.layout-saved</source><translation>Workspace layout saved</translation></message>
+  <message id="synapse.files.workspace.layout-invalid"><source>synapse.files.workspace.layout-invalid</source><translation>The saved layout was invalid; a safe default was opened.</translation></message>
+  <message id="synapse.files.workspace.layout-unavailable"><source>synapse.files.workspace.layout-unavailable</source><translation>The workspace layout could not be saved.</translation></message>
+  <message id="synapse.files.workspace.layout-unready"><source>synapse.files.workspace.layout-unready</source><translation>Wait for every pane to finish loading before saving.</translation></message>
+  <message id="synapse.files.workspace.layout-too-large"><source>synapse.files.workspace.layout-too-large</source><translation>The workspace layout exceeds its storage limit.</translation></message>
 </context>
 </TS>

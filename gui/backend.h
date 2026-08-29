@@ -106,6 +106,8 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QString currentFolderName READ currentFolderName NOTIFY navigationChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
     Q_PROPERTY(bool showHidden READ showHidden NOTIFY showHiddenChanged)
+    Q_PROPERTY(bool readOnly READ readOnly CONSTANT)
+    Q_PROPERTY(QString viewMode READ viewMode NOTIFY viewModeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool mutationBusy READ mutationBusy NOTIFY mutationBusyChanged)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY navigationChanged)
@@ -131,7 +133,7 @@ class FilesBackend final : public QObject {
 
 public:
     explicit FilesBackend(QString backendPath, QString initialPath, bool showHidden,
-                          QObject *parent = nullptr);
+                          QObject *parent = nullptr, bool readOnly = false);
 
     QAbstractItemModel *items();
     QAbstractItemModel *places();
@@ -139,6 +141,8 @@ public:
     QString currentFolderName() const;
     QString searchQuery() const;
     bool showHidden() const;
+    bool readOnly() const;
+    QString viewMode() const;
     bool busy() const;
     bool mutationBusy() const;
     bool canGoBack() const;
@@ -163,6 +167,10 @@ public:
     bool planDestructive() const;
 
     void start();
+    bool configureSession(const QStringList &history, int historyIndex,
+                          const QString &filter, const QString &viewMode);
+    QStringList historyForLayout() const;
+    int historyIndexForLayout() const;
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void goBack();
@@ -173,6 +181,7 @@ public:
     Q_INVOKABLE void activateItem(int row);
     Q_INVOKABLE void openSelected();
     Q_INVOKABLE void setSearchQuery(const QString &query);
+    Q_INVOKABLE void setViewMode(const QString &mode);
     Q_INVOKABLE void toggleHidden();
     Q_INVOKABLE void copySelected();
     Q_INVOKABLE void cutSelected();
@@ -188,6 +197,7 @@ signals:
     void navigationChanged();
     void searchQueryChanged();
     void showHiddenChanged();
+    void viewModeChanged();
     void busyChanged();
     void mutationBusyChanged();
     void selectionChanged();
@@ -232,6 +242,7 @@ private:
     bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
     QVector<ItemModel::Record> selectedRecords() const;
     bool validateLeafName(const QString &name) const;
+    bool rejectReadOnlyMutation();
     void beginPlan(const QString &action, const QStringList &sources,
                    const QString &destinationArgument, const QString &destinationDisplay,
                    bool hasDestination, bool clipboardMove = false);
@@ -248,10 +259,16 @@ private:
     QString currentPath_;
     QString searchQuery_;
     bool showHidden_ = false;
+    bool readOnly_ = false;
+    QString viewMode_ = QStringLiteral("grid");
     int busyCount_ = 0;
     bool mutationBusy_ = false;
     QStringList history_;
     int historyIndex_ = -1;
+    QStringList restoreHistory_;
+    int restoreHistoryIndex_ = -1;
+    QString restoreSearch_;
+    bool started_ = false;
     quint64 listRevision_ = 0;
     quint64 previewRevision_ = 0;
     bool initialFinished_ = false;

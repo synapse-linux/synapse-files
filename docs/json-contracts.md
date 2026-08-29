@@ -89,3 +89,37 @@ only create, rename, copy, move and Trash.
 
 Trash inventory uses `synapse.files.trash/v1`; archive inventory uses
 `synapse.files.archive/v1`.
+
+## Workspace layout contract
+
+The opt-in read-only GUI preview persists `synapse.files.layout/v1` as local
+configuration data. It is not emitted by the CLI, is never executable and cannot
+carry action IDs, commands, confirmation tokens or arbitrary argv.
+
+```json
+{
+  "schema": "synapse.files.layout/v1",
+  "activeTab": 0,
+  "tabs": [
+    {
+      "panes": [
+        {
+          "path": "/home/user/Documents",
+          "history": ["/home/user", "/home/user/Documents"],
+          "historyIndex": 1,
+          "filter": "report",
+          "hidden": false,
+          "view": "grid"
+        }
+      ]
+    }
+  ]
+}
+```
+
+A layout contains 1–4 tabs and 1–2 panes per tab. Each history contains 1–32
+normalized absolute paths and `history[historyIndex]` must equal `path`. Filters
+are limited to 255 UTF-8 bytes and `view` is exactly `grid` or `list`. The whole
+file is capped at 256 KiB. Unknown schema majors and malformed or excessive
+values discard the entire layout and open one safe default pane. Saving uses an
+atomic no-fallback replacement and owner-only file permissions.

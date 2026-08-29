@@ -91,5 +91,19 @@
   <message id="synapse.files.open.timeout"><source>synapse.files.open.timeout</source><translation>L'applicazione associata non ha risposto.</translation></message>
   <message id="synapse.files.open.unassociated"><source>synapse.files.open.unassociated</source><translation>Nessuna applicazione è associata a questo file.</translation></message>
   <message id="synapse.files.open.failed"><source>synapse.files.open.failed</source><translation>Non è stato possibile aprire il file.</translation></message>
+  <message id="synapse.files.workspace.read-only"><source>synapse.files.workspace.read-only</source><translation>SPAZIO DI LAVORO IN SOLA LETTURA</translation></message>
+  <message id="synapse.files.workspace.new-tab"><source>synapse.files.workspace.new-tab</source><translation>Nuova scheda</translation></message>
+  <message id="synapse.files.workspace.close-tab"><source>synapse.files.workspace.close-tab</source><translation>Chiudi scheda</translation></message>
+  <message id="synapse.files.workspace.move-tab-left"><source>synapse.files.workspace.move-tab-left</source><translation>Sposta la scheda a sinistra</translation></message>
+  <message id="synapse.files.workspace.move-tab-right"><source>synapse.files.workspace.move-tab-right</source><translation>Sposta la scheda a destra</translation></message>
+  <message id="synapse.files.workspace.split"><source>synapse.files.workspace.split</source><translation>Dividi la scheda attiva</translation></message>
+  <message id="synapse.files.workspace.unsplit"><source>synapse.files.workspace.unsplit</source><translation>Chiudi il pannello secondario</translation></message>
+  <message id="synapse.files.workspace.swap-panes"><source>synapse.files.workspace.swap-panes</source><translation>Scambia i pannelli</translation></message>
+  <message id="synapse.files.workspace.save-layout"><source>synapse.files.workspace.save-layout</source><translation>Salva la disposizione</translation></message>
+  <message id="synapse.files.workspace.layout-saved"><source>synapse.files.workspace.layout-saved</source><translation>Disposizione dello spazio di lavoro salvata</translation></message>
+  <message id="synapse.files.workspace.layout-invalid"><source>synapse.files.workspace.layout-invalid</source><translation>La disposizione salvata non era valida; è stata aperta una configurazione sicura.</translation></message>
+  <message id="synapse.files.workspace.layout-unavailable"><source>synapse.files.workspace.layout-unavailable</source><translation>Non è stato possibile salvare la disposizione.</translation></message>
+  <message id="synapse.files.workspace.layout-unready"><source>synapse.files.workspace.layout-unready</source><translation>Attendi il caricamento di tutti i pannelli prima di salvare.</translation></message>
+  <message id="synapse.files.workspace.layout-too-large"><source>synapse.files.workspace.layout-too-large</source><translation>La disposizione supera il limite di archiviazione.</translation></message>
 </context>
 </TS>

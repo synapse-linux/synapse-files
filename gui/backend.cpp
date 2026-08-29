@@ -25,6 +25,7 @@ constexpr int kMaximumPathBytes = 4096;
 constexpr int kMaximumNameBytes = 255;
 constexpr int kMaximumPreviewBytes = 64 * 1024;
 constexpr int kMaximumOperands = 256;
+constexpr int kMaximumHistoryEntries = 32;
 
 bool boundedString(const QJsonObject &object, const QString &key, int maximumBytes,
                    QString *value) {
@@ -84,8 +85,6 @@ public:
     JsonCommand(const QString &program, const QStringList &arguments, int outputLimit,
                 int timeoutMs, Callback callback, QObject *parent)
         : QObject(parent), outputLimit_(outputLimit), callback_(std::move(callback)) {
-        process_.setParent(this);
-        timer_.setParent(this);
         timer_.setSingleShot(true);
         process_.setProgram(program);
         process_.setArguments(arguments);
@@ -129,6 +128,17 @@ public:
         connect(&timer_, &QTimer::timeout, this, [this]() { fail(QStringLiteral("timeout")); });
         timer_.start(timeoutMs);
         process_.start();
+    }
+
+    ~JsonCommand() override {
+        finished_ = true;
+        timer_.stop();
+        QObject::disconnect(&process_, nullptr, this, nullptr);
+        QObject::disconnect(&timer_, nullptr, this, nullptr);
+        if (process_.state() != QProcess::NotRunning) {
+            process_.kill();
+            (void)process_.waitForFinished(1000);
+        }
     }
 
 private:
@@ -306,9 +316,10 @@ void PlaceModel::setActivePath(const QString &path) {
     if (!records_.isEmpty()) emit dataChanged(index(0, 0), index(records_.size() - 1, 0), {ActiveRole});
 }
 
-FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent)
+FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
+                           bool readOnly)
     : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), showHidden_(showHidden) {
+      items_(this), places_(this), showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
         const QVector<ItemModel::Record> selected = selectedRecords();
@@ -327,13 +338,17 @@ QString FilesBackend::currentFolderName() const {
 }
 QString FilesBackend::searchQuery() const { return searchQuery_; }
 bool FilesBackend::showHidden() const { return showHidden_; }
+bool FilesBackend::readOnly() const { return readOnly_; }
+QString FilesBackend::viewMode() const { return viewMode_; }
 bool FilesBackend::busy() const { return busyCount_ > 0; }
 bool FilesBackend::mutationBusy() const { return mutationBusy_; }
 bool FilesBackend::canGoBack() const { return historyIndex_ > 0; }
 bool FilesBackend::canGoForward() const { return historyIndex_ >= 0 && historyIndex_ + 1 < history_.size(); }
 bool FilesBackend::canGoUp() const { return !currentPath_.isEmpty() && currentPath_ != QStringLiteral("/"); }
 int FilesBackend::selectedCount() const { return items_.selectedCount(); }
-bool FilesBackend::canPaste() const { return !clipboardPaths_.isEmpty() && !currentPath_.isEmpty(); }
+bool FilesBackend::canPaste() const {
+    return !readOnly_ && !clipboardPaths_.isEmpty() && !currentPath_.isEmpty();
+}
 QString FilesBackend::statusMessageId() const { return statusMessageId_; }
 QString FilesBackend::statusArgument() const { return statusArgument_; }
 QString FilesBackend::previewName() const { return previewName_; }
@@ -353,9 +368,36 @@ int FilesBackend::planCount() const { return pendingPlan_.count; }
 bool FilesBackend::planDestructive() const { return pendingPlan_.destructive; }
 
 void FilesBackend::start() {
+    if (started_) return;
+    started_ = true;
     loadPlaces();
     loadDirectory(initialPath_.isEmpty() ? QDir::homePath() : initialPath_, HistoryMode::Initial);
 }
+
+bool FilesBackend::configureSession(const QStringList &history, int historyIndex,
+                                    const QString &filter, const QString &viewMode) {
+    if (started_ || filter.contains(QChar::Null) || filter.toUtf8().size() > 255
+        || (viewMode != QStringLiteral("grid") && viewMode != QStringLiteral("list"))
+        || history.size() > kMaximumHistoryEntries) return false;
+    if (history.isEmpty()) {
+        if (historyIndex != -1) return false;
+    } else if (historyIndex < 0 || historyIndex >= history.size()) {
+        return false;
+    }
+    for (const QString &path : history) {
+        if (!validAbsolutePath(path) || normalizedAbsolute(path) != path) return false;
+    }
+    if (!history.isEmpty()
+        && normalizedAbsolute(history.at(historyIndex)) != normalizedAbsolute(initialPath_)) return false;
+    restoreHistory_ = history;
+    restoreHistoryIndex_ = historyIndex;
+    restoreSearch_ = filter;
+    viewMode_ = viewMode;
+    return true;
+}
+
+QStringList FilesBackend::historyForLayout() const { return history_; }
+int FilesBackend::historyIndexForLayout() const { return historyIndex_; }
 
 void FilesBackend::runJson(const QStringList &arguments, int outputLimit, int timeoutMs,
                            JsonCallback callback) {
@@ -408,12 +450,21 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         }
 
         if (mode == HistoryMode::Initial) {
-            history_ = {canonicalPath};
-            historyIndex_ = 0;
+            if (!restoreHistory_.isEmpty() && restoreHistoryIndex_ >= 0
+                && restoreHistoryIndex_ < restoreHistory_.size()
+                && normalizedAbsolute(restoreHistory_.at(restoreHistoryIndex_))
+                    == normalizedAbsolute(canonicalPath)) {
+                history_ = restoreHistory_;
+                historyIndex_ = restoreHistoryIndex_;
+            } else {
+                history_ = {canonicalPath};
+                historyIndex_ = 0;
+            }
         } else if (mode == HistoryMode::Push) {
             if (historyIndex_ + 1 < history_.size())
                 history_.erase(history_.begin() + historyIndex_ + 1, history_.end());
             if (history_.isEmpty() || history_.last() != canonicalPath) history_.append(canonicalPath);
+            while (history_.size() > kMaximumHistoryEntries) history_.removeFirst();
             historyIndex_ = history_.size() - 1;
         } else if (mode == HistoryMode::Existing) {
             if (historyIndex < 0 || historyIndex >= history_.size()
@@ -425,10 +476,18 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         }
 
         currentPath_ = canonicalPath;
-        searchQuery_.clear();
-        emit searchQueryChanged();
-        items_.setFilter(QString());
+        const QString nextSearch = mode == HistoryMode::Initial ? restoreSearch_ : QString();
+        if (searchQuery_ != nextSearch) {
+            searchQuery_ = nextSearch;
+            emit searchQueryChanged();
+        }
+        items_.setFilter(searchQuery_);
         items_.replace(std::move(records), truncated);
+        if (mode == HistoryMode::Initial) {
+            restoreHistory_.clear();
+            restoreHistoryIndex_ = -1;
+            restoreSearch_.clear();
+        }
         places_.setActivePath(currentPath_);
         setStatus(truncated ? QStringLiteral("synapse.files.status.truncated")
                             : QStringLiteral("synapse.files.status.items"),
@@ -516,6 +575,13 @@ void FilesBackend::setSearchQuery(const QString &query) {
               QString::number(items_.rowCount()));
 }
 
+void FilesBackend::setViewMode(const QString &mode) {
+    if ((mode != QStringLiteral("grid") && mode != QStringLiteral("list"))
+        || viewMode_ == mode) return;
+    viewMode_ = mode;
+    emit viewModeChanged();
+}
+
 void FilesBackend::toggleHidden() {
     showHidden_ = !showHidden_;
     emit showHiddenChanged();
@@ -524,7 +590,14 @@ void FilesBackend::toggleHidden() {
 
 QVector<ItemModel::Record> FilesBackend::selectedRecords() const { return items_.selectedRecords(); }
 
+bool FilesBackend::rejectReadOnlyMutation() {
+    if (!readOnly_) return false;
+    setStatus(QStringLiteral("synapse.files.status.invalid-operation"));
+    return true;
+}
+
 void FilesBackend::copySelected() {
+    if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.isEmpty()) return;
     clipboardPaths_.clear();
@@ -535,6 +608,7 @@ void FilesBackend::copySelected() {
 }
 
 void FilesBackend::cutSelected() {
+    if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.isEmpty()) return;
     clipboardPaths_.clear();
@@ -545,7 +619,7 @@ void FilesBackend::cutSelected() {
 }
 
 void FilesBackend::pasteClipboard() {
-    if (!canPaste()) return;
+    if (rejectReadOnlyMutation() || !canPaste()) return;
     beginPlan(clipboardMove_ ? QStringLiteral("move") : QStringLiteral("copy"),
               clipboardPaths_, currentPath_, currentPath_, true, clipboardMove_);
 }
@@ -558,6 +632,7 @@ bool FilesBackend::validateLeafName(const QString &name) const {
 }
 
 void FilesBackend::requestCreateFolder(const QString &name) {
+    if (rejectReadOnlyMutation()) return;
     if (!validateLeafName(name)) {
         setStatus(QStringLiteral("synapse.files.status.invalid-name"));
         return;
@@ -567,6 +642,7 @@ void FilesBackend::requestCreateFolder(const QString &name) {
 }
 
 void FilesBackend::requestCreateFile(const QString &name) {
+    if (rejectReadOnlyMutation()) return;
     if (!validateLeafName(name)) {
         setStatus(QStringLiteral("synapse.files.status.invalid-name"));
         return;
@@ -576,6 +652,7 @@ void FilesBackend::requestCreateFile(const QString &name) {
 }
 
 void FilesBackend::requestRename(const QString &name) {
+    if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.size() != 1 || !validateLeafName(name)) {
         setStatus(QStringLiteral("synapse.files.status.invalid-name"));
@@ -586,6 +663,7 @@ void FilesBackend::requestRename(const QString &name) {
 }
 
 void FilesBackend::requestTrash() {
+    if (rejectReadOnlyMutation()) return;
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.isEmpty()) return;
     QStringList paths;
@@ -596,6 +674,7 @@ void FilesBackend::requestTrash() {
 void FilesBackend::beginPlan(const QString &action, const QStringList &sources,
                              const QString &destinationArgument, const QString &destinationDisplay,
                              bool hasDestination, bool clipboardMove) {
+    if (rejectReadOnlyMutation()) return;
     static const QSet<QString> allowed = {QStringLiteral("mkdir"), QStringLiteral("touch"),
         QStringLiteral("rename"), QStringLiteral("copy"), QStringLiteral("move"),
         QStringLiteral("trash")};
@@ -736,7 +815,7 @@ QStringList FilesBackend::planArguments(const PendingPlan &plan, bool apply) con
 }
 
 void FilesBackend::applyPendingPlan(const QString &typedConfirmation) {
-    if (!pendingPlan_.valid || mutationBusy_) return;
+    if (rejectReadOnlyMutation() || !pendingPlan_.valid || mutationBusy_) return;
     if (pendingPlan_.contextRevision != listRevision_) {
         clearPlan();
         setStatus(QStringLiteral("synapse.files.status.plan-stale"));

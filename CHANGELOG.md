@@ -1,6 +1,22 @@
 # Changelog
 
-## 0.1.0-alpha.2 (unreleased)
+## 0.2.0-alpha.1 (unreleased)
+
+- Add an opt-in, read-only tabs and split-panes workspace preview without changing
+  the accepted CLI/TUI or Alpha 2 graphical mutation surface.
+- Bound workspaces to four tabs, two panes per tab and 32 history entries per
+  pane; keep location, local filter, hidden-file state and grid/list mode
+  independent for every pane.
+- Add tab reordering, pane swapping, shared Places and inspector presentation,
+  and an atomically saved `synapse.files.layout/v1` workspace contract.
+- Reject unknown layout majors, malformed paths, excessive histories and layouts
+  over 256 KiB; store accepted layouts with owner-only file permissions.
+- Enforce read-only workspace panes in the Qt host so presentation cannot invoke
+  create, rename, copy, move, Trash or apply operations.
+- Stop outstanding bounded backend processes safely when tabs or workspaces are
+  closed, eliminating destruction-time process races.
+
+## 0.1.0-alpha.2
 
 - Add a polished Qt 6/Qt Quick graphical file browser while retaining the C11
   CLI/TUI as the filesystem authority.

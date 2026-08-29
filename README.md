@@ -15,6 +15,9 @@ build/synapse-files --version
 build/synapse-files tui "$HOME"
 build/synapse-files-gui --start "$HOME"
 
+# Offline Phase 1 preview: bounded read-only tabs, split panes and saved layout.
+build/synapse-files-gui --workspace-preview --start "$HOME"
+
 # CLI-only systems and recovery media remain supported.
 CORE_ROOT=/path/to/staged/libsynapse-core make BUILD_GUI=0 all test
 ```
@@ -53,6 +56,14 @@ Permanent delete and archive creation/extraction remain available in the guarded
 CLI/TUI but are deliberately not exposed by this first GUI slice. Removable-media
 mount/eject and PDF rendering remain later, independently gated capabilities.
 
+The opt-in 0.2 workspace preview adds at most four tabs and two independently
+navigable panes per tab. Each pane owns its bounded location history, local
+filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be
+swapped, and a versioned layout can be saved atomically. The host marks every
+preview pane read-only and rejects all mutation entry points even if presentation
+attempts to call them. The accepted Alpha 2 GUI remains the default; this preview
+is offline source work and is neither packaged nor installed.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus
@@ -65,7 +76,9 @@ publishing typed models to QML.
 QML receives no executable path and cannot construct shell commands or mutation
 argv. Item paths remain private to the host model; QML receives display roles and
 opaque row selection. Every mutation is planned by the C core and applied with
-the exact retained backend token. Unknown schema majors fail closed.
+the exact retained backend token. Unknown schema majors fail closed. Workspace
+state uses `synapse.files.layout/v1`, is limited to 256 KiB, and contains only
+bounded paths, histories, filters and presentation enums; it is never executable.
 
 User-visible QML text uses stable translation IDs. Machine JSON keys, enums,
 action IDs and error IDs are locale-neutral. `it_IT` is complete and `en_US` is

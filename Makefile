@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.1.0-alpha.2
+VERSION := 0.2.0-alpha.1
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -62,9 +62,9 @@ SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
-GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/localization.cpp
-GUI_HEADERS := gui/backend.h gui/localization.h
-GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_localization.cpp
+GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp
+GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h
+GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp $(BUILD_DIR)/moc_localization.cpp
 GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
 GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
@@ -97,6 +97,9 @@ $(BINARY): $(SOURCES) $(HEADERS) | $(BUILD_DIR)
 $(BUILD_DIR)/moc_backend.cpp: gui/backend.h | $(BUILD_DIR)
 	"$(MOC6)" -f backend.h -o "$@" "$<"
 
+$(BUILD_DIR)/moc_workspace.cpp: gui/workspace.h | $(BUILD_DIR)
+	"$(MOC6)" -f workspace.h -o "$@" "$<"
+
 $(BUILD_DIR)/moc_localization.cpp: gui/localization.h | $(BUILD_DIR)
 	"$(MOC6)" -f localization.h -o "$@" "$<"
 
@@ -104,9 +107,10 @@ $(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
 	install -d -m 0755 "$(BUILD_DIR)/i18n"
 	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
 
-$(GUI_QRC_FILE): gui/qml/Main.qml $(GUI_QM) | $(BUILD_DIR)
+$(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml $(GUI_QM) | $(BUILD_DIR)
 	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
 		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
+		'<file alias="qml/Workspace.qml">$(abspath gui/qml/Workspace.qml)</file>' \
 		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
 		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
 		'</qresource></RCC>' >"$@"
@@ -123,11 +127,12 @@ $(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $
 $(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
 	"$(MOC6)" -o "$@" "$<"
 
-$(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h \
-		$(BUILD_DIR)/moc_backend.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
+$(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui/workspace.cpp gui/workspace.h \
+		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) -Igui -I$(BUILD_DIR) \
 		$$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
-		tests/test_gui_backend.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
+		tests/test_gui_backend.cpp gui/backend.cpp gui/workspace.cpp \
+		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
 test: $(ALL_TARGETS) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
