@@ -184,6 +184,7 @@ ApplicationWindow {
         DropArea {
             anchors.fill: parent
             z: 100
+            enabled: pane && (pane.viewMode === "grid" || pane.viewMode === "list")
             keys: ["application/x-synapse-files-token"]
             onDropped: function(drop) {
                 const token = drop.getDataAsString("application/x-synapse-files-token")
@@ -301,9 +302,10 @@ ApplicationWindow {
                 StackLayout {
                     anchors.fill: parent
                     currentIndex: !pane || pane.viewMode === "grid" ? 0
-                        : (pane.viewMode === "list" || pane.viewMode === "details" ? 1
-                            : (pane.viewMode === "columns" ? 2
-                                : (pane.viewMode === "tree" ? 3 : 4)))
+                        : (pane.viewMode === "list" ? 1
+                            : (pane.viewMode === "details" ? 2
+                                : (pane.viewMode === "columns" ? 3
+                                    : (pane.viewMode === "tree" ? 4 : 5))))
 
                     GridView {
                     id: gridView
@@ -349,6 +351,8 @@ ApplicationWindow {
                         Drag.hotSpot.y: height / 2
                         DragHandler {
                             id: tileDragHandler
+                            target: null
+                            enabled: pane && pane.viewMode === "grid"
                             acceptedButtons: Qt.LeftButton
                             onActiveChanged: {
                                 if (active) {
@@ -461,6 +465,8 @@ ApplicationWindow {
                         Drag.hotSpot.y: height / 2
                         DragHandler {
                             id: rowDragHandler
+                            target: null
+                            enabled: pane && pane.viewMode === "list"
                             acceptedButtons: Qt.LeftButton
                             onActiveChanged: {
                                 if (active) {
@@ -534,6 +540,116 @@ ApplicationWindow {
                             onDoubleClicked: pane.activateItem(rowDelegate.index)
                         }
                     }
+                    }
+
+                    ListView {
+                        id: detailsView
+                        property bool pointerSelection: false
+                        clip: true
+                        activeFocusOnTab: true
+                        keyNavigationEnabled: true
+                        keyNavigationWraps: false
+                        spacing: 1
+                        model: pane ? pane.items : null
+                        contentWidth: Math.max(width, 970)
+                        flickableDirection: Flickable.AutoFlickDirection
+                        boundsBehavior: Flickable.StopAtBounds
+                        headerPositioning: ListView.OverlayHeader
+                        ScrollBar.vertical: ScrollBar {}
+                        ScrollBar.horizontal: ScrollBar {}
+                        Keys.onReturnPressed: if (currentIndex >= 0) pane.activateItem(currentIndex)
+                        Keys.onEnterPressed: if (currentIndex >= 0) pane.activateItem(currentIndex)
+                        Keys.onSpacePressed: if (currentIndex >= 0) pane.selectItem(currentIndex, true)
+                        onActiveFocusChanged: if (activeFocus) filesWorkspace.activatePane(paneRoot.slot)
+                        onCurrentIndexChanged: if (activeFocus && !pointerSelection && currentIndex >= 0)
+                            pane.selectItem(currentIndex, false)
+                        header: Rectangle {
+                            width: detailsView.contentWidth
+                            height: 36
+                            z: 4
+                            color: window.panel
+                            border.color: window.border
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+                                Text { Layout.preferredWidth: 190; text: qsTrId("synapse.files.details.name"); color: window.textSecondary; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 90; text: qsTrId("synapse.files.details.type"); color: window.textSecondary; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 75; text: qsTrId("synapse.files.details.logical-size"); color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 75; text: qsTrId("synapse.files.details.allocated"); color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 135; text: qsTrId("synapse.files.details.modified"); color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 90; text: qsTrId("synapse.files.details.permissions"); color: window.textSecondary; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 75; text: qsTrId("synapse.files.details.owner"); color: window.textSecondary; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 38; text: qsTrId("synapse.files.details.links"); color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10; font.weight: Font.DemiBold }
+                                Text { Layout.preferredWidth: 105; text: qsTrId("synapse.files.details.inode"); color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10; font.weight: Font.DemiBold }
+                            }
+                        }
+                        delegate: Rectangle {
+                            id: detailRow
+                            required property int index
+                            required property string name
+                            required property string kind
+                            required property string iconName
+                            required property string size
+                            required property string allocatedSize
+                            required property double modifiedEpoch
+                            required property string permissions
+                            required property string owner
+                            required property double linkCount
+                            required property string inode
+                            required property bool navigable
+                            required property bool selected
+                            width: detailsView.contentWidth
+                            height: 42
+                            radius: 7
+                            color: selected ? window.accentSoft
+                                : (detailMouse.containsMouse ? window.panelRaised : "transparent")
+                            border.color: selected ? window.accent : "transparent"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 10
+                                anchors.rightMargin: 10
+                                spacing: 8
+                                RowLayout {
+                                    Layout.preferredWidth: 190
+                                    spacing: 8
+                                    Image {
+                                        Layout.preferredWidth: 24
+                                        Layout.preferredHeight: 24
+                                        source: window.iconSource(detailRow.iconName, 48)
+                                        sourceSize: Qt.size(48, 48)
+                                    }
+                                    Text { Layout.fillWidth: true; text: detailRow.name; color: window.textPrimary; elide: Text.ElideMiddle; font.pixelSize: 12 }
+                                }
+                                Text { Layout.preferredWidth: 90; text: qsTrId("synapse.files.kind." + detailRow.kind); color: window.textSecondary; elide: Text.ElideRight; font.pixelSize: 11 }
+                                Text { Layout.preferredWidth: 75; text: detailRow.navigable ? "-" : detailRow.size; color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 11 }
+                                Text { Layout.preferredWidth: 75; text: detailRow.allocatedSize; color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 11 }
+                                Text { Layout.preferredWidth: 135; text: new Date(detailRow.modifiedEpoch * 1000).toLocaleString(Qt.locale(localization.currentLocale), Locale.ShortFormat); color: window.textSecondary; horizontalAlignment: Text.AlignRight; elide: Text.ElideRight; font.pixelSize: 11 }
+                                Text { Layout.preferredWidth: 90; text: detailRow.permissions; color: window.textSecondary; font.family: "monospace"; font.pixelSize: 10 }
+                                Text { Layout.preferredWidth: 75; text: detailRow.owner; color: window.textSecondary; elide: Text.ElideRight; font.family: "monospace"; font.pixelSize: 10 }
+                                Text { Layout.preferredWidth: 38; text: detailRow.linkCount; color: window.textSecondary; horizontalAlignment: Text.AlignRight; font.pixelSize: 10 }
+                                Text { Layout.preferredWidth: 105; text: detailRow.inode; color: window.textSecondary; horizontalAlignment: Text.AlignRight; elide: Text.ElideLeft; font.family: "monospace"; font.pixelSize: 10 }
+                            }
+                            MouseArea {
+                                id: detailMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                onClicked: function(mouse) {
+                                    filesWorkspace.activatePane(paneRoot.slot)
+                                    detailsView.pointerSelection = true
+                                    detailsView.currentIndex = detailRow.index
+                                    detailsView.forceActiveFocus()
+                                    detailsView.pointerSelection = false
+                                    pane.selectItem(detailRow.index, mouse.button === Qt.LeftButton
+                                        && (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                    if (mouse.button === Qt.RightButton)
+                                        window.openContextActions(pane)
+                                }
+                                onDoubleClicked: pane.activateItem(detailRow.index)
+                            }
+                        }
                     }
 
                     GridView {
@@ -620,97 +736,136 @@ ApplicationWindow {
                         }
                     }
 
-                    ColumnLayout {
-                        spacing: 6
-                        Rectangle {
-                            Layout.fillWidth: true
-                            Layout.preferredHeight: Math.min(150,
-                                Math.max(38, treeBranch.contentHeight + 8))
-                            radius: 9
-                            color: window.panel
-                            border.color: window.border
-                            ListView {
-                                id: treeBranch
-                                anchors.fill: parent
-                                anchors.margins: 4
-                                clip: true
-                                spacing: 2
-                                model: pane ? pane.millerColumns : null
-                                delegate: ItemDelegate {
+                    ListView {
+                        id: directoryTree
+                        clip: true
+                        activeFocusOnTab: true
+                        keyNavigationEnabled: true
+                        spacing: 0
+                        model: pane ? pane.treeRows : null
+                        currentIndex: pane ? pane.treeCurrentRow : -1
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        Keys.onReturnPressed: if (currentIndex >= 0) pane.activateTreeItem(currentIndex)
+                        Keys.onEnterPressed: if (currentIndex >= 0) pane.activateTreeItem(currentIndex)
+                        onCurrentIndexChanged: if (currentIndex >= 0)
+                            Qt.callLater(function() {
+                                directoryTree.positionViewAtIndex(currentIndex, ListView.Center)
+                            })
+                        onActiveFocusChanged: if (activeFocus)
+                            filesWorkspace.activatePane(paneRoot.slot)
+                        delegate: Rectangle {
+                            id: treeNode
+                            required property int index
+                            required property string name
+                            required property string iconName
+                            required property int depth
+                            required property bool expandable
+                            required property bool expanded
+                            required property bool currentNode
+                            required property bool lastSibling
+                            required property int guideMask
+                            width: ListView.view.width
+                            height: 40
+                            radius: 8
+                            color: currentNode ? window.accentSoft
+                                : (treeNodeMouse.containsMouse ? window.panelRaised : "transparent")
+                            border.color: currentNode ? window.accent : "transparent"
+
+                            Repeater {
+                                model: treeNode.depth
+                                Rectangle {
                                     required property int index
-                                    required property string columnTitle
-                                    width: ListView.view.width
-                                    height: 32
-                                    leftPadding: 8 + Math.min(index, 6) * 14
-                                    text: columnTitle
-                                    onClicked: if (pane) pane.activateMillerColumn(index)
-                                    contentItem: RowLayout {
-                                        spacing: 6
-                                        Image {
-                                            Layout.preferredWidth: 19
-                                            Layout.preferredHeight: 19
-                                            source: window.iconSource("file-folder", 38)
-                                            sourceSize: Qt.size(38, 38)
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: parent.parent.text
-                                            color: window.textPrimary
-                                            elide: Text.ElideMiddle
-                                            font.pixelSize: 12
-                                        }
-                                    }
-                                    background: Rectangle {
-                                        radius: 7
-                                        color: hovered ? window.panelHover : "transparent"
+                                    x: 17 + index * 18
+                                    y: 0
+                                    width: 1
+                                    height: treeNode.height
+                                    visible: (treeNode.guideMask & (1 << index)) !== 0
+                                    color: window.border
+                                }
+                            }
+                            Rectangle {
+                                x: 17 + Math.max(0, treeNode.depth - 1) * 18
+                                y: 0
+                                width: 1
+                                height: treeNode.lastSibling ? treeNode.height / 2 : treeNode.height
+                                visible: treeNode.depth > 0
+                                color: window.border
+                            }
+                            Rectangle {
+                                x: 17 + Math.max(0, treeNode.depth - 1) * 18
+                                y: treeNode.height / 2
+                                width: 18
+                                height: 1
+                                visible: treeNode.depth > 0
+                                color: window.border
+                            }
+                            Rectangle {
+                                id: treeToggle
+                                x: 8 + treeNode.depth * 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 18
+                                height: 18
+                                radius: 5
+                                color: treeToggleMouse.containsMouse ? window.panelHover : window.panel
+                                border.color: treeNode.currentNode ? window.accent : window.border
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 8
+                                    height: 1
+                                    color: window.textSecondary
+                                }
+                                Rectangle {
+                                    anchors.centerIn: parent
+                                    width: 1
+                                    height: 8
+                                    visible: !treeNode.expanded
+                                    color: window.textSecondary
+                                }
+                                MouseArea {
+                                    id: treeToggleMouse
+                                    anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: treeNode.expandable
+                                    onClicked: {
+                                        filesWorkspace.activatePane(paneRoot.slot)
+                                        pane.toggleTreeItem(treeNode.index)
                                     }
                                 }
                             }
-                        }
-                        ListView {
-                            id: treeItems
-                            Layout.fillWidth: true
-                            Layout.fillHeight: true
-                            clip: true
-                            spacing: 2
-                            model: pane ? pane.items : null
-                            ScrollBar.vertical: ScrollBar {}
-                            delegate: ItemDelegate {
-                                required property int index
-                                required property string name
-                                required property string iconName
-                                required property bool navigable
-                                required property bool selected
-                                width: ListView.view.width
-                                height: 38
-                                leftPadding: 18
+                            Image {
+                                id: treeIcon
+                                x: 34 + treeNode.depth * 18
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 24
+                                height: 24
+                                source: window.iconSource(treeNode.iconName, 48)
+                                sourceSize: Qt.size(48, 48)
+                            }
+                            Text {
+                                anchors.left: treeIcon.right
+                                anchors.leftMargin: 8
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: treeNode.name
+                                color: window.textPrimary
+                                elide: Text.ElideMiddle
+                                font.pixelSize: 12
+                                font.weight: treeNode.currentNode ? Font.DemiBold : Font.Normal
+                            }
+                            MouseArea {
+                                id: treeNodeMouse
+                                anchors.left: treeIcon
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom
+                                hoverEnabled: true
                                 onClicked: {
                                     filesWorkspace.activatePane(paneRoot.slot)
-                                    pane.selectItem(index, false)
+                                    directoryTree.forceActiveFocus()
                                 }
-                                onDoubleClicked: pane.activateItem(index)
-                                contentItem: RowLayout {
-                                    spacing: 8
-                                    Image {
-                                        Layout.preferredWidth: 23
-                                        Layout.preferredHeight: 23
-                                        source: window.iconSource(iconName, 46)
-                                        sourceSize: Qt.size(46, 46)
-                                    }
-                                    Text {
-                                        Layout.fillWidth: true
-                                        text: name
-                                        color: window.textPrimary
-                                        elide: Text.ElideMiddle
-                                        font.pixelSize: 12
-                                    }
-                                }
-                                background: Rectangle {
-                                    radius: 8
-                                    color: selected ? window.accentSoft
-                                        : (hovered ? window.panelHover : "transparent")
-                                    border.color: selected ? window.accent : "transparent"
-                                }
+                                onDoubleClicked: pane.activateTreeItem(treeNode.index)
                             }
                         }
                     }
@@ -801,13 +956,6 @@ ApplicationWindow {
                                                 color: window.textPrimary
                                                 elide: Text.ElideMiddle
                                                 font.pixelSize: 11
-                                            }
-                                            Image {
-                                                visible: millerItem.navigable
-                                                Layout.preferredWidth: 15
-                                                Layout.preferredHeight: 15
-                                                source: window.iconSource("action-forward", 30)
-                                                sourceSize: Qt.size(30, 30)
                                             }
                                         }
                                         background: Rectangle {

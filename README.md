@@ -160,6 +160,17 @@ round trips; irreversible or identity-unsafe actions are intentionally not
 journaled. This remains offline source work: release-gate work and physical
 functional acceptance are still required before packaging.
 
+The 0.2.0-alpha.11 correction responds to the Alpha 10 physical review. Tree is
+now a connected directory hierarchy projected from host-private paths, with
+branch rails, bounded depth and explicit plus/minus expansion rather than a flat
+ancestor card. Miller Columns no longer append arrow icons. Details is a
+horizontally reachable typed table that includes type, logical and allocated
+size, modification time, permissions, numeric owner, hard-link count and inode.
+Internal drag no longer moves a delegate; drag sources and pane drop targets are
+restricted to Grid and List so Details, Columns, Tree and Miller retain their own
+selection/navigation behavior. Folder Occupation is being added as a separate
+bounded first-party view before the next physical candidate.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

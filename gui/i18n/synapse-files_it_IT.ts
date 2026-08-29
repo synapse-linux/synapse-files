@@ -117,6 +117,15 @@
   <message id="synapse.files.plan.delete"><source>synapse.files.plan.delete</source><translation>Elimina definitivamente gli elementi</translation></message>
   <message id="synapse.files.plan.archive"><source>synapse.files.plan.archive</source><translation>Crea archivio</translation></message>
   <message id="synapse.files.plan.extract"><source>synapse.files.plan.extract</source><translation>Estrai archivio</translation></message>
+  <message id="synapse.files.details.name"><source>synapse.files.details.name</source><translation>Nome</translation></message>
+  <message id="synapse.files.details.type"><source>synapse.files.details.type</source><translation>Tipo</translation></message>
+  <message id="synapse.files.details.logical-size"><source>synapse.files.details.logical-size</source><translation>Dimensione logica</translation></message>
+  <message id="synapse.files.details.allocated"><source>synapse.files.details.allocated</source><translation>Occupato</translation></message>
+  <message id="synapse.files.details.modified"><source>synapse.files.details.modified</source><translation>Modificato</translation></message>
+  <message id="synapse.files.details.permissions"><source>synapse.files.details.permissions</source><translation>Permessi</translation></message>
+  <message id="synapse.files.details.owner"><source>synapse.files.details.owner</source><translation>Proprietario</translation></message>
+  <message id="synapse.files.details.links"><source>synapse.files.details.links</source><translation>Link</translation></message>
+  <message id="synapse.files.details.inode"><source>synapse.files.details.inode</source><translation>Inode</translation></message>
   <message id="synapse.files.kind.folder"><source>synapse.files.kind.folder</source><translation>Cartella</translation></message>
   <message id="synapse.files.kind.directory"><source>synapse.files.kind.directory</source><translation>Cartella</translation></message>
   <message id="synapse.files.kind.file"><source>synapse.files.kind.file</source><translation>File</translation></message>

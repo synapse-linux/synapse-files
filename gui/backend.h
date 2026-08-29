@@ -25,6 +25,12 @@ public:
         SizeRole,
         SizeBytesRole,
         ModifiedEpochRole,
+        PermissionsRole,
+        OwnerRole,
+        AllocatedSizeRole,
+        AllocatedBytesRole,
+        LinkCountRole,
+        InodeRole,
         NavigableRole,
         SelectedRole
     };
@@ -37,6 +43,12 @@ public:
         QString size;
         qint64 sizeBytes = 0;
         qint64 modifiedEpoch = 0;
+        QString permissions;
+        QString owner;
+        QString allocatedSize;
+        qint64 allocatedBytes = 0;
+        qint64 linkCount = 0;
+        QString inode;
         bool navigable = false;
     };
 
@@ -54,6 +66,7 @@ public:
     void clearSelection();
     int selectedCount() const;
     bool truncated() const;
+    const QVector<Record> &records() const;
 
 signals:
     void selectionChanged();
@@ -222,6 +235,9 @@ public:
     void setRecords(int column, QVector<ItemModel::Record> records, bool truncated);
     const ItemModel::Record *recordAt(int column, int row) const;
     QString pathAt(int column) const;
+    QString titleAt(int column) const;
+    QString selectedPathAt(int column) const;
+    QVector<ItemModel::Record> recordsAt(int column) const;
 
 private:
     struct Column {
@@ -234,6 +250,45 @@ private:
 
     void clear();
     QVector<Column> columns_;
+};
+
+class TreeRowModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        IconNameRole,
+        DepthRole,
+        ExpandableRole,
+        ExpandedRole,
+        CurrentRole,
+        LastSiblingRole,
+        GuideMaskRole
+    };
+
+    struct Record {
+        QString name;
+        QString path;
+        QString iconName;
+        int depth = 0;
+        quint32 guideMask = 0;
+        bool expandable = false;
+        bool expanded = false;
+        bool current = false;
+        bool lastSibling = false;
+    };
+
+    explicit TreeRowModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    const Record *recordAt(int row) const;
+    int currentRow() const;
+
+private:
+    QVector<Record> records_;
 };
 
 class ArchiveEntryModel final : public QAbstractListModel {
@@ -298,6 +353,8 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QAbstractItemModel *items READ items CONSTANT)
     Q_PROPERTY(QAbstractItemModel *places READ places CONSTANT)
     Q_PROPERTY(QAbstractItemModel *millerColumns READ millerColumns CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *treeRows READ treeRows CONSTANT)
+    Q_PROPERTY(int treeCurrentRow READ treeCurrentRow NOTIFY treeProjectionChanged)
     Q_PROPERTY(QAbstractItemModel *recursiveResults READ recursiveResults CONSTANT)
     Q_PROPERTY(QAbstractItemModel *archiveEntries READ archiveEntries CONSTANT)
     Q_PROPERTY(bool archiveVisible READ archiveVisible NOTIFY archiveChanged)
@@ -360,6 +417,8 @@ public:
     QAbstractItemModel *items();
     QAbstractItemModel *places();
     QAbstractItemModel *millerColumns();
+    QAbstractItemModel *treeRows();
+    int treeCurrentRow() const;
     QAbstractItemModel *recursiveResults();
     QAbstractItemModel *archiveEntries();
     bool archiveVisible() const;
@@ -438,6 +497,8 @@ public:
     Q_INVOKABLE void activateMillerColumn(int column);
     Q_INVOKABLE void selectMillerItem(int column, int row);
     Q_INVOKABLE void openMillerItem(int column, int row);
+    Q_INVOKABLE void toggleTreeItem(int row);
+    Q_INVOKABLE void activateTreeItem(int row);
     Q_INVOKABLE void requestRecursiveSearch(const QString &query, const QString &type,
                                             const QString &extension);
     Q_INVOKABLE void cancelRecursiveSearch();
@@ -488,6 +549,7 @@ signals:
     void archiveChanged();
     void journalChanged();
     void recursiveSearchChanged();
+    void treeProjectionChanged();
     void initialLoadFinished(bool success);
 
 private:
@@ -550,6 +612,7 @@ private:
                             const QString &extension, bool tryIndex);
     void rebuildMillerColumns();
     void loadMillerColumn(int column, const QString &path, quint64 revision);
+    void rebuildTreeProjection();
     void setStatus(const QString &messageId, const QString &argument = QString());
     void setBusyDelta(int delta);
     void setMutationBusy(bool busy);
@@ -601,6 +664,7 @@ private:
     ItemModel items_;
     PlaceModel places_;
     MillerColumnModel millerColumns_;
+    TreeRowModel treeRows_;
     SearchResultModel recursiveResults_;
     ArchiveEntryModel archiveEntries_;
     BatchRenameModel batchRenameRows_;
@@ -624,6 +688,7 @@ private:
     quint64 previewRevision_ = 0;
     QString pendingMillerSelection_;
     bool pendingMillerOpen_ = false;
+    QSet<QString> collapsedTreePaths_;
     quint64 recursiveSearchRevision_ = 0;
     QObject *recursiveSearchCommand_ = nullptr;
     bool recursiveSearchBusy_ = false;

@@ -724,6 +724,24 @@ private slots:
         backend.setViewMode(QStringLiteral("unsupported"));
         QCOMPARE(backend.viewMode(), QStringLiteral("miller"));
 
+        auto *items = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(items);
+        const int initialNestedRow = rowNamed(items, QStringLiteral("nested"));
+        QVERIFY(initialNestedRow >= 0);
+        const QModelIndex nestedIndex = items->index(initialNestedRow, 0);
+        QVERIFY(items->data(nestedIndex, ItemModel::PermissionsRole).toString().startsWith(QLatin1Char('d')));
+        QVERIFY(items->data(nestedIndex, ItemModel::OwnerRole).toString().contains(QLatin1Char(':')));
+        QVERIFY(!items->data(nestedIndex, ItemModel::AllocatedSizeRole).toString().isEmpty());
+        QVERIFY(!items->data(nestedIndex, ItemModel::InodeRole).toString().isEmpty());
+
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        QTRY_VERIFY_WITH_TIMEOUT(tree->rowCount() >= 1, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.treeCurrentRow() >= 0, 8000);
+        QCOMPARE(tree->roleNames().value(TreeRowModel::DepthRole), QByteArray("depth"));
+        QVERIFY(!tree->roleNames().values().contains(QByteArray("path")));
+        QCOMPARE(backend.metaObject()->indexOfProperty("treePath"), -1);
+
         auto *columns = qobject_cast<MillerColumnModel *>(backend.millerColumns());
         QVERIFY(columns);
         QTRY_VERIFY_WITH_TIMEOUT(columns->rowCount() >= 1, 8000);

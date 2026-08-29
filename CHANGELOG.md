@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0-alpha.11 (hierarchy and occupation correction in progress)
+
+- Record physical rejection of Alpha 10's flat pseudo-tree, intrusive Miller arrows, sparse Details table and view-agnostic drop target.
+- Replace the pseudo-tree with a host-owned connected directory hierarchy using explicit expanded/collapsed nodes, branch guides and plus/minus controls; paths remain private.
+- Remove Miller navigation arrows in favor of a restrained selected-branch rail.
+- Give Details a horizontally reachable typed table for logical/allocated size, type, modification time, permissions, numeric owner, hard-link count and inode.
+- Stop drag handlers from moving delegates, disable drag sources outside Grid/List and disable pane drops outside Grid/List so view-specific interaction remains stable.
+- Add the bounded Folder Occupation work as a separate first-party capability before another physical candidate.
+
 ## 0.2.0-alpha.10 (advanced integration in progress)
 
 - Replace the workspace's immutable read-only panes with the same guarded plan/apply backend used by the legacy GUI.

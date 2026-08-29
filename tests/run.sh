@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.10' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.11' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -34,7 +34,12 @@ assert listing['schema']=='synapse.files.list/v1'
 assert listing['returnedCount']==4 and listing['truncated'] is False
 assert listing['items'][0]['kind']=='directory'
 assert {item['name'] for item in listing['items']}=={'subdir','readme.txt','data.bin','broken-link'}
+expected={'name','path','kind','icon','size','sizeBytes','allocatedSize','allocatedBytes',
+          'modifiedEpoch','permissions','uid','gid','linkCount','inode','navigable'}
+assert all(set(item)==expected for item in listing['items'])
 assert all(isinstance(item['modifiedEpoch'],int) and isinstance(item['navigable'],bool) for item in listing['items'])
+assert all(len(item['permissions'])==10 and item['inode'].isdigit() for item in listing['items'])
+assert all(isinstance(item['allocatedBytes'],int) and item['allocatedBytes']>=0 for item in listing['items'])
 assert limited['schema']=='synapse.files.list/v1' and limited['returnedCount']==1 and limited['truncated'] is True
 assert places['schema']=='synapse.files.places/v1'
 assert {'home','root','trash','temporary'} <= {item['id'] for item in places['items']}
@@ -517,7 +522,7 @@ fi
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.10' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.11' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
@@ -915,6 +920,14 @@ assert 'model: ["grid", "list", "details", "columns", "tree", "miller"]' in work
 assert 'pane.millerColumns' in workspace
 assert 'pane.selectMillerItem(' in workspace
 assert 'pane.openMillerItem(' in workspace
+assert 'pane.treeRows' in workspace
+assert 'pane.toggleTreeItem(' in workspace
+assert 'pane.activateTreeItem(' in workspace
+assert 'source: window.iconSource("action-forward", 30)' not in workspace
+assert workspace.count('target: null') == 2
+assert 'enabled: pane && pane.viewMode === "grid"' in workspace
+assert 'enabled: pane && pane.viewMode === "list"' in workspace
+assert 'enabled: pane && (pane.viewMode === "grid" || pane.viewMode === "list")' in workspace
 assert 'parent.width - 24' in goto and 'parent.height - 24' in goto
 assert 'parent.width - 24' in palette and 'parent.height - 24' in palette
 assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'

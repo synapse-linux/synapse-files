@@ -117,6 +117,15 @@
   <message id="synapse.files.plan.delete"><source>synapse.files.plan.delete</source><translation>Delete items permanently</translation></message>
   <message id="synapse.files.plan.archive"><source>synapse.files.plan.archive</source><translation>Create archive</translation></message>
   <message id="synapse.files.plan.extract"><source>synapse.files.plan.extract</source><translation>Extract archive</translation></message>
+  <message id="synapse.files.details.name"><source>synapse.files.details.name</source><translation>Name</translation></message>
+  <message id="synapse.files.details.type"><source>synapse.files.details.type</source><translation>Type</translation></message>
+  <message id="synapse.files.details.logical-size"><source>synapse.files.details.logical-size</source><translation>Logical size</translation></message>
+  <message id="synapse.files.details.allocated"><source>synapse.files.details.allocated</source><translation>Allocated</translation></message>
+  <message id="synapse.files.details.modified"><source>synapse.files.details.modified</source><translation>Modified</translation></message>
+  <message id="synapse.files.details.permissions"><source>synapse.files.details.permissions</source><translation>Permissions</translation></message>
+  <message id="synapse.files.details.owner"><source>synapse.files.details.owner</source><translation>Owner</translation></message>
+  <message id="synapse.files.details.links"><source>synapse.files.details.links</source><translation>Links</translation></message>
+  <message id="synapse.files.details.inode"><source>synapse.files.details.inode</source><translation>Inode</translation></message>
   <message id="synapse.files.kind.folder"><source>synapse.files.kind.folder</source><translation>Folder</translation></message>
   <message id="synapse.files.kind.directory"><source>synapse.files.kind.directory</source><translation>Folder</translation></message>
   <message id="synapse.files.kind.file"><source>synapse.files.kind.file</source><translation>File</translation></message>

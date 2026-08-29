@@ -38,7 +38,7 @@
 #define COMPLETION_SCAN_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.10"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.11"
 #endif
 
 typedef struct {
@@ -233,9 +233,34 @@ static void human_size(off_t size, char *buffer, size_t capacity) {
     else snprintf(buffer, capacity, "%.1f %s", value, units[unit]);
 }
 
+static void permission_text(mode_t mode, char output[10]);
+
+static char mode_type_character(mode_t mode) {
+    if (S_ISDIR(mode)) return 'd';
+    if (S_ISLNK(mode)) return 'l';
+    if (S_ISBLK(mode)) return 'b';
+    if (S_ISCHR(mode)) return 'c';
+    if (S_ISFIFO(mode)) return 'p';
+    if (S_ISSOCK(mode)) return 's';
+    return '-';
+}
+
 static void print_entry_json(const file_entry *entry) {
     char size[64];
+    char allocated_size[64];
+    char permission_bits[10];
+    char permissions[11];
     human_size(entry->info.st_size, size, sizeof(size));
+    uint64_t allocated_bytes = 0;
+    if (entry->info.st_blocks > 0) {
+        const uint64_t blocks = (uint64_t)entry->info.st_blocks;
+        allocated_bytes = blocks > UINT64_C(9007199254740991) / UINT64_C(512)
+            ? UINT64_C(9007199254740991) : blocks * UINT64_C(512);
+    }
+    human_size((off_t)allocated_bytes, allocated_size, sizeof(allocated_size));
+    permission_text(entry->info.st_mode, permission_bits);
+    permissions[0] = mode_type_character(entry->info.st_mode);
+    memcpy(permissions + 1, permission_bits, sizeof(permission_bits));
     fputs("{\"name\":", stdout); synapse_json_string(stdout, entry->name);
     fputs(",\"path\":", stdout); synapse_json_string(stdout, entry->path);
     fputs(",\"kind\":", stdout); synapse_json_string(stdout, file_kind(entry->info.st_mode));
@@ -244,8 +269,14 @@ static void print_entry_json(const file_entry *entry) {
     struct stat target;
     int navigable = S_ISDIR(entry->info.st_mode)
         || (S_ISLNK(entry->info.st_mode) && stat(entry->path, &target) == 0 && S_ISDIR(target.st_mode));
-    fprintf(stdout, ",\"sizeBytes\":%lld,\"modifiedEpoch\":%lld,\"navigable\":%s}",
-            (long long)entry->info.st_size, (long long)entry->info.st_mtime,
+    fprintf(stdout, ",\"sizeBytes\":%lld,\"allocatedSize\":", (long long)entry->info.st_size);
+    synapse_json_string(stdout, allocated_size);
+    fprintf(stdout, ",\"allocatedBytes\":%" PRIu64 ",\"modifiedEpoch\":%lld,\"permissions\":",
+            allocated_bytes, (long long)entry->info.st_mtime);
+    synapse_json_string(stdout, permissions);
+    fprintf(stdout, ",\"uid\":%ju,\"gid\":%ju,\"linkCount\":%ju,\"inode\":\"%ju\",\"navigable\":%s}",
+            (uintmax_t)entry->info.st_uid, (uintmax_t)entry->info.st_gid,
+            (uintmax_t)entry->info.st_nlink, (uintmax_t)entry->info.st_ino,
             navigable ? "true" : "false");
 }
 

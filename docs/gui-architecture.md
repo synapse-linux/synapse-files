@@ -211,8 +211,13 @@ closed during that interval, while QML displays only typed plan fields and the
 host-derived confirmation phrase. The direct `FilesBackend` read-only constructor
 mode remains tested for callers that deliberately need a non-mutating session.
 
-Details and vertical Columns reuse the current typed item model. Tree presents a
-bounded selected ancestor branch plus the active directory. Miller Columns owns
+Details is a horizontally reachable typed table over the current item model. In
+addition to name/type/time it exposes validated logical and allocated size,
+permission bits, numeric owner, hard-link count and inode; canonical paths remain
+private. Vertical Columns reuses the same typed item model. Tree is a connected,
+flattened directory hierarchy with bounded depth, explicit host-owned expanded
+state, guide masks and plus/minus affordances. QML receives name/icon/depth/guide
+roles and row indexes, never a node path. Miller Columns owns
 at most four host-side ancestor/current columns, each loaded through the same
 4,096-item/8 MiB exact-major list boundary. Column canonical paths and selected
 paths are private C++ fields; roles expose only a bounded title, an `ItemModel`
@@ -249,8 +254,11 @@ handlers and third-party actions are absent.
 Internal pointer drag publishes only a one-use opaque UUID token. `FilesWorkspace`
 retains the selected validated paths, checks the exact token and target pane,
 then creates the same copy/move clipboard plan used by keyboard operations.
-Tokens are cleared after drop, cancellation or any workspace structural change;
-raw paths never enter drag MIME data or QML.
+Both source handlers and pane drop targets are enabled only in Grid and List;
+handlers have no visual target and therefore never translate or displace a view
+delegate. Details, Columns, Tree and Miller preserve their own navigation and
+selection gestures. Tokens are cleared after drop, cancellation or any workspace
+structural change; raw paths never enter drag MIME data or QML.
 
 ## Persistent workspace and inspector lifecycle
 

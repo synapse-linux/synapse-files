@@ -256,6 +256,12 @@ QVariant ItemModel::data(const QModelIndex &index, int role) const {
     case SizeRole: return record->size;
     case SizeBytesRole: return record->sizeBytes;
     case ModifiedEpochRole: return record->modifiedEpoch;
+    case PermissionsRole: return record->permissions;
+    case OwnerRole: return record->owner;
+    case AllocatedSizeRole: return record->allocatedSize;
+    case AllocatedBytesRole: return record->allocatedBytes;
+    case LinkCountRole: return record->linkCount;
+    case InodeRole: return record->inode;
     case NavigableRole: return record->navigable;
     case SelectedRole: return selectedPaths_.contains(record->path);
     default: return {};
@@ -266,8 +272,10 @@ QHash<int, QByteArray> ItemModel::roleNames() const {
     return {
         {NameRole, "name"}, {KindRole, "kind"}, {IconNameRole, "iconName"},
         {SizeRole, "size"}, {SizeBytesRole, "sizeBytes"},
-        {ModifiedEpochRole, "modifiedEpoch"}, {NavigableRole, "navigable"},
-        {SelectedRole, "selected"}
+        {ModifiedEpochRole, "modifiedEpoch"}, {PermissionsRole, "permissions"},
+        {OwnerRole, "owner"}, {AllocatedSizeRole, "allocatedSize"},
+        {AllocatedBytesRole, "allocatedBytes"}, {LinkCountRole, "linkCount"},
+        {InodeRole, "inode"}, {NavigableRole, "navigable"}, {SelectedRole, "selected"}
     };
 }
 
@@ -344,6 +352,7 @@ void ItemModel::clearSelection() {
 
 int ItemModel::selectedCount() const { return selectedPaths_.size(); }
 bool ItemModel::truncated() const { return truncated_; }
+const QVector<ItemModel::Record> &ItemModel::records() const { return records_; }
 
 void ItemModel::rebuildVisible() {
     beginResetModel();
@@ -423,6 +432,66 @@ const ItemModel::Record *MillerColumnModel::recordAt(int column, int row) const 
 
 QString MillerColumnModel::pathAt(int column) const {
     return column >= 0 && column < columns_.size() ? columns_.at(column).path : QString();
+}
+
+QString MillerColumnModel::titleAt(int column) const {
+    return column >= 0 && column < columns_.size() ? columns_.at(column).title : QString();
+}
+
+QString MillerColumnModel::selectedPathAt(int column) const {
+    return column >= 0 && column < columns_.size()
+        ? columns_.at(column).selectedPath : QString();
+}
+
+QVector<ItemModel::Record> MillerColumnModel::recordsAt(int column) const {
+    return column >= 0 && column < columns_.size()
+        ? columns_.at(column).items->records() : QVector<ItemModel::Record>();
+}
+
+TreeRowModel::TreeRowModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int TreeRowModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant TreeRowModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case NameRole: return record->name;
+    case IconNameRole: return record->iconName;
+    case DepthRole: return record->depth;
+    case ExpandableRole: return record->expandable;
+    case ExpandedRole: return record->expanded;
+    case CurrentRole: return record->current;
+    case LastSiblingRole: return record->lastSibling;
+    case GuideMaskRole: return static_cast<quint32>(record->guideMask);
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> TreeRowModel::roleNames() const {
+    return {{NameRole, "name"}, {IconNameRole, "iconName"}, {DepthRole, "depth"},
+            {ExpandableRole, "expandable"}, {ExpandedRole, "expanded"},
+            {CurrentRole, "currentNode"}, {LastSiblingRole, "lastSibling"},
+            {GuideMaskRole, "guideMask"}};
+}
+
+void TreeRowModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+const TreeRowModel::Record *TreeRowModel::recordAt(int row) const {
+    return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
+}
+
+int TreeRowModel::currentRow() const {
+    for (int row = 0; row < records_.size(); ++row) {
+        if (records_.at(row).current) return row;
+    }
+    return -1;
 }
 
 ArchiveEntryModel::ArchiveEntryModel(QObject *parent) : QAbstractListModel(parent) {}
@@ -734,8 +803,9 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
                            bool readOnly, QString indexProviderPath)
     : QObject(parent), backendPath_(std::move(backendPath)),
       indexProviderPath_(std::move(indexProviderPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), millerColumns_(this), recursiveResults_(this),
-      archiveEntries_(this), batchRenameRows_(this), locationCompletions_(this), commands_(this),
+      items_(this), places_(this), millerColumns_(this), treeRows_(this),
+      recursiveResults_(this), archiveEntries_(this), batchRenameRows_(this),
+      locationCompletions_(this), commands_(this),
       showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
@@ -770,6 +840,8 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
 QAbstractItemModel *FilesBackend::items() { return &items_; }
 QAbstractItemModel *FilesBackend::places() { return &places_; }
 QAbstractItemModel *FilesBackend::millerColumns() { return &millerColumns_; }
+QAbstractItemModel *FilesBackend::treeRows() { return &treeRows_; }
+int FilesBackend::treeCurrentRow() const { return treeRows_.currentRow(); }
 QAbstractItemModel *FilesBackend::recursiveResults() { return &recursiveResults_; }
 QAbstractItemModel *FilesBackend::archiveEntries() { return &archiveEntries_; }
 bool FilesBackend::archiveVisible() const { return !archiveName_.isEmpty(); }
@@ -1186,6 +1258,8 @@ void FilesBackend::rebuildMillerColumns() {
     const quint64 revision = ++millerRevision_;
     if (currentPath_.isEmpty()) {
         millerColumns_.reset({});
+        treeRows_.replace({});
+        emit treeProjectionChanged();
         return;
     }
     QVector<QString> paths;
@@ -1213,6 +1287,7 @@ void FilesBackend::rebuildMillerColumns() {
         definitions.append(std::move(definition));
     }
     millerColumns_.reset(definitions);
+    rebuildTreeProjection();
     for (int index = 0; index < paths.size(); ++index)
         loadMillerColumn(index, paths.at(index), revision);
 }
@@ -1233,11 +1308,117 @@ void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 rev
             !parseListing(object, &records, &canonicalPath, &truncated) ||
             canonicalPath != QDir::cleanPath(path)) {
             millerColumns_.setRecords(column, {}, false);
+            rebuildTreeProjection();
             setStatus(QStringLiteral("synapse.files.status.contract-error"));
             return;
         }
         millerColumns_.setRecords(column, std::move(records), truncated);
+        rebuildTreeProjection();
     });
+}
+
+void FilesBackend::rebuildTreeProjection() {
+    QVector<TreeRowModel::Record> rows;
+    const int columnCount = millerColumns_.rowCount();
+    if (columnCount <= 0) {
+        treeRows_.replace({});
+        emit treeProjectionChanged();
+        return;
+    }
+
+    TreeRowModel::Record root;
+    root.name = millerColumns_.titleAt(0);
+    root.path = millerColumns_.pathAt(0);
+    root.iconName = QStringLiteral("file-folder-open");
+    root.depth = 0;
+    root.expandable = true;
+    root.expanded = !collapsedTreePaths_.contains(root.path);
+    root.current = normalizedAbsolute(root.path) == normalizedAbsolute(currentPath_);
+    root.lastSibling = true;
+    rows.append(root);
+
+    std::function<void(int, int, quint32)> appendChildren;
+    appendChildren = [this, &rows, columnCount, &appendChildren](int column, int depth,
+                                                                 quint32 guideMask) {
+        if (column < 0 || column >= columnCount || depth > 12 || rows.size() >= kMaximumItems)
+            return;
+        QVector<ItemModel::Record> directories;
+        for (const ItemModel::Record &record : millerColumns_.recordsAt(column)) {
+            if (record.navigable) directories.append(record);
+        }
+        const QString selectedPath = millerColumns_.selectedPathAt(column);
+        for (int index = 0; index < directories.size() && rows.size() < kMaximumItems; ++index) {
+            const ItemModel::Record &source = directories.at(index);
+            const bool last = index + 1 == directories.size();
+            const bool selectedBranch = source.path == selectedPath && column + 1 < columnCount;
+            const bool expanded = selectedBranch && !collapsedTreePaths_.contains(source.path);
+            TreeRowModel::Record record;
+            record.name = source.name;
+            record.path = source.path;
+            record.iconName = expanded ? QStringLiteral("file-folder-open")
+                                       : QStringLiteral("file-folder");
+            record.depth = depth;
+            record.guideMask = guideMask;
+            record.expandable = true;
+            record.expanded = expanded;
+            record.current = normalizedAbsolute(source.path) == normalizedAbsolute(currentPath_);
+            record.lastSibling = last;
+            rows.append(std::move(record));
+            if (expanded) {
+                quint32 childMask = guideMask;
+                if (!last && depth < 31) childMask |= quint32(1) << depth;
+                appendChildren(column + 1, depth + 1, childMask);
+            }
+        }
+    };
+    if (root.expanded) appendChildren(0, 1, 0);
+    const bool hasCurrent = std::any_of(rows.cbegin(), rows.cend(),
+        [](const TreeRowModel::Record &record) { return record.current; });
+    if (!hasCurrent && rows.size() < kMaximumItems) {
+        TreeRowModel::Record current;
+        current.name = millerColumns_.titleAt(columnCount - 1);
+        current.path = millerColumns_.pathAt(columnCount - 1);
+        current.iconName = QStringLiteral("file-folder-open");
+        current.depth = std::min(columnCount - 1, 12);
+        current.expandable = true;
+        current.expanded = !collapsedTreePaths_.contains(current.path);
+        current.current = true;
+        current.lastSibling = true;
+        rows.append(std::move(current));
+    }
+    treeRows_.replace(std::move(rows));
+    emit treeProjectionChanged();
+}
+
+void FilesBackend::toggleTreeItem(int row) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const TreeRowModel::Record *record = treeRows_.recordAt(row);
+    if (!record || !record->expandable) return;
+    const QString path = record->path;
+    if (record->expanded) {
+        if (collapsedTreePaths_.size() >= 64) collapsedTreePaths_.clear();
+        collapsedTreePaths_.insert(path);
+        rebuildTreeProjection();
+        return;
+    }
+    collapsedTreePaths_.remove(path);
+    if (normalizedAbsolute(path) == normalizedAbsolute(currentPath_)) {
+        rebuildTreeProjection();
+        return;
+    }
+    loadDirectory(path, HistoryMode::Push);
+}
+
+void FilesBackend::activateTreeItem(int row) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const TreeRowModel::Record *record = treeRows_.recordAt(row);
+    if (!record) return;
+    const QString path = record->path;
+    collapsedTreePaths_.remove(path);
+    if (normalizedAbsolute(path) != normalizedAbsolute(currentPath_))
+        loadDirectory(path, HistoryMode::Push);
+    else
+        rebuildTreeProjection();
 }
 
 void FilesBackend::activateMillerColumn(int column) {
@@ -2508,6 +2689,43 @@ bool FilesBackend::parseListing(const QJsonObject &object, QVector<ItemModel::Re
         record.sizeBytes = static_cast<qint64>(item.value(QStringLiteral("sizeBytes")).toDouble());
         record.modifiedEpoch = static_cast<qint64>(item.value(QStringLiteral("modifiedEpoch")).toDouble());
         record.navigable = item.value(QStringLiteral("navigable")).toBool();
+        record.permissions = QStringLiteral("----------");
+        record.owner = QStringLiteral("-");
+        record.allocatedSize = record.size;
+        record.allocatedBytes = record.sizeBytes;
+        record.inode = QStringLiteral("-");
+        const bool hasExtended = item.contains(QStringLiteral("permissions"))
+            || item.contains(QStringLiteral("uid")) || item.contains(QStringLiteral("gid"))
+            || item.contains(QStringLiteral("allocatedSize"))
+            || item.contains(QStringLiteral("allocatedBytes"))
+            || item.contains(QStringLiteral("linkCount"))
+            || item.contains(QStringLiteral("inode"));
+        if (hasExtended) {
+            QString permissions;
+            QString allocatedSize;
+            QString inode;
+            qint64 uid = 0, gid = 0, allocatedBytes = 0, linkCount = 0;
+            static const QRegularExpression permissionPattern(
+                QStringLiteral("^[bcdlps-][rwx-]{9}$"));
+            static const QRegularExpression inodePattern(QStringLiteral("^[0-9]{1,20}$"));
+            if (!boundedString(item, QStringLiteral("permissions"), 10, &permissions)
+                || !permissionPattern.match(permissions).hasMatch()
+                || !boundedString(item, QStringLiteral("allocatedSize"), 64, &allocatedSize)
+                || !exactJsonInteger(item.value(QStringLiteral("uid")), 0, 4294967295LL, &uid)
+                || !exactJsonInteger(item.value(QStringLiteral("gid")), 0, 4294967295LL, &gid)
+                || !exactJsonInteger(item.value(QStringLiteral("allocatedBytes")), 0,
+                                     INT64_C(9007199254740991), &allocatedBytes)
+                || !exactJsonInteger(item.value(QStringLiteral("linkCount")), 0,
+                                     INT64_C(9007199254740991), &linkCount)
+                || !boundedString(item, QStringLiteral("inode"), 20, &inode)
+                || !inodePattern.match(inode).hasMatch()) return false;
+            record.permissions = permissions;
+            record.owner = QString::number(uid) + QLatin1Char(':') + QString::number(gid);
+            record.allocatedSize = allocatedSize;
+            record.allocatedBytes = allocatedBytes;
+            record.linkCount = linkCount;
+            record.inode = inode;
+        }
         names.insert(record.name);
         parsed.append(std::move(record));
     }

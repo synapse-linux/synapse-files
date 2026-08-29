@@ -59,7 +59,14 @@ Produced by `synapse-files list PATH --limit N --format json`.
       "icon": "folder",
       "size": "4.0 KiB",
       "sizeBytes": 4096,
+      "allocatedSize": "4.0 KiB",
+      "allocatedBytes": 4096,
       "modifiedEpoch": 1787732185,
+      "permissions": "drwxr-xr-x",
+      "uid": 1001,
+      "gid": 1001,
+      "linkCount": 2,
+      "inode": "123456",
       "navigable": true
     }
   ]
@@ -67,7 +74,11 @@ Produced by `synapse-files list PATH --limit N --format json`.
 ```
 
 `--limit` is restricted to 1–4096. Directory scanning is independently capped.
-A client must disclose `truncated=true` rather than treating the view as complete.
+`sizeBytes` is logical length while `allocatedBytes` is the bounded `st_blocks`
+projection. The fixed ten-character `permissions` value includes the file type;
+owner IDs are locale-neutral integers and inode is decimal text so no JSON number
+precision is lost. A client must disclose `truncated=true` rather than treating
+the view as complete.
 
 ### `synapse.files.places/v1`
 
