@@ -134,6 +134,177 @@ private slots:
         QVERIFY(QDir(temporary.path() + QStringLiteral("/data/Trash/files")).exists());
     }
 
+    void guardedBatchRenameUsesCorePlanAndRevision() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        auto writeFixture = [](const QString &path, const QByteArray &content) {
+            QFile file(path);
+            if (!file.open(QIODevice::WriteOnly)) return false;
+            const bool complete = file.write(content) == content.size();
+            file.close();
+            return complete;
+        };
+        QVERIFY(writeFixture(root + QStringLiteral("/alpha.txt"), QByteArray("alpha\n")));
+        QVERIFY(writeFixture(root + QStringLiteral("/beta.txt"), QByteArray("beta\n")));
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        auto *items = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(items);
+        const int alpha = rowNamed(items, QStringLiteral("alpha.txt"));
+        const int beta = rowNamed(items, QStringLiteral("beta.txt"));
+        QVERIFY(alpha >= 0 && beta >= 0);
+        backend.selectItem(alpha, false);
+        backend.selectItem(beta, true);
+        QCOMPARE(backend.selectedCount(), 2);
+        backend.requestBatchRename(QStringLiteral("prefix"), QStringLiteral("review-"),
+                                   QString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.batchRenameVisible(), 10000);
+        QCOMPARE(backend.batchRenameCount(), 2);
+        QCOMPARE(backend.batchRenameConfirmation(), QStringLiteral("BATCH RENAME 2"));
+        QCOMPARE(backend.metaObject()->indexOfProperty("batchRenameConfirmationToken"), -1);
+        QCOMPARE(backend.metaObject()->indexOfProperty("batchRenameRevision"), -1);
+        auto *rows = qobject_cast<BatchRenameModel *>(backend.batchRenameRows());
+        QVERIFY(rows);
+        const QHash<int, QByteArray> batchRoles = rows->roleNames();
+        QCOMPARE(batchRoles.size(), 2);
+        QVERIFY(!batchRoles.values().contains(QByteArray("source")));
+        QVERIFY(!batchRoles.values().contains(QByteArray("destination")));
+        QCOMPARE(rows->rowCount(), 2);
+        QCOMPARE(rows->data(rows->index(0, 0), BatchRenameModel::SourceNameRole).toString(),
+                 QStringLiteral("alpha.txt"));
+        QCOMPARE(rows->data(rows->index(0, 0),
+                            BatchRenameModel::DestinationNameRole).toString(),
+                 QStringLiteral("review-alpha.txt"));
+        backend.applyPendingBatchRename(QStringLiteral("wrong"));
+        QVERIFY(backend.batchRenameVisible());
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/alpha.txt")));
+        backend.applyPendingBatchRename(backend.batchRenameConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.batchRenameVisible(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/review-alpha.txt")),
+                                 10000);
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/review-beta.txt")));
+        QCOMPARE(rows->rowCount(), 0);
+
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(items, QStringLiteral("review-alpha.txt")) >= 0, 10000);
+        const int staleRow = rowNamed(items, QStringLiteral("review-alpha.txt"));
+        backend.selectItem(staleRow, false);
+        backend.requestBatchRename(QStringLiteral("suffix"), QStringLiteral("-old"),
+                                   QString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.batchRenameVisible(), 10000);
+        QVERIFY(writeFixture(root + QStringLiteral("/unrelated.txt"), QByteArray("change\n")));
+        backend.applyPendingBatchRename(backend.batchRenameConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.batchRenameVisible(), 30000);
+        QVERIFY(QFileInfo::exists(root + QStringLiteral("/review-alpha.txt")));
+        QVERIFY(!QFileInfo::exists(root + QStringLiteral("/review-alpha-old.txt")));
+    }
+
+    void tamperedBatchRenamePlanFailsClosed() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString source = root + QStringLiteral("/keep.txt");
+        QFile item(source);
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("keep\n"), qint64(5));
+        item.close();
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray listing = QByteArray("{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + root.toUtf8() + QByteArray("\",\"returnedCount\":1,\"truncated\":false,\"items\":[")
+            + QByteArray("{\"name\":\"keep.txt\",\"path\":\"") + source.toUtf8()
+            + QByteArray("\",\"kind\":\"file\",\"icon\":\"text-x-generic\",\"size\":\"5 B\",\"sizeBytes\":5,\"modifiedEpoch\":1,\"navigable\":false}]} ");
+        const QByteArray tampered = QByteArray("{\"schema\":\"synapse.files.batch-rename.plan/v1\",\"phase\":\"plan\",\"action\":\"batch-rename\",\"destructive\":true,\"rule\":{\"kind\":\"prefix\",\"text\":\"new-\",\"match\":null,\"replacement\":null},\"revision\":\"0123456789abcdef\",\"rows\":[{\"source\":\"")
+            + source.toUtf8()
+            + QByteArray("\",\"sourceName\":\"keep.txt\",\"destination\":\"")
+            + (root + QStringLiteral("/evil.txt")).toUtf8()
+            + QByteArray("\",\"destinationName\":\"evil.txt\"}],\"confirmation\":\"batch-rename:1:0123456789abcdef\",\"appliedCount\":0,\"rollbackPerformed\":false}");
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QByteArray("{\"schema\":\"synapse.files.places/v1\",\"items\":[]}")
+            + QByteArray("';;\nlist) printf '%s\\n' '") + listing
+            + QByteArray("';;\nplan) printf '%s\\n' '") + tampered + QByteArray("';;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        QVERIFY(initial.first().first().toBool());
+        backend.selectItem(0, false);
+        backend.requestBatchRename(QStringLiteral("prefix"), QStringLiteral("new-"),
+                                   QString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.mutationBusy(), 5000);
+        QVERIFY(!backend.batchRenameVisible());
+        QCOMPARE(backend.statusMessageId(),
+                 QStringLiteral("synapse.files.status.batch-rename-plan-failed"));
+        QVERIFY(QFileInfo::exists(source));
+    }
+
+    void tamperedBatchRenameApplyFailsClosed() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString source = root + QStringLiteral("/keep.txt");
+        const QString destination = root + QStringLiteral("/new-keep.txt");
+        QFile item(source);
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("keep\n"), qint64(5));
+        item.close();
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray listing = QByteArray("{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + root.toUtf8() + QByteArray("\",\"returnedCount\":1,\"truncated\":false,\"items\":[")
+            + QByteArray("{\"name\":\"keep.txt\",\"path\":\"") + source.toUtf8()
+            + QByteArray("\",\"kind\":\"file\",\"icon\":\"text-x-generic\",\"size\":\"5 B\",\"sizeBytes\":5,\"modifiedEpoch\":1,\"navigable\":false}]} ");
+        const QByteArray row = QByteArray("{\"source\":\"") + source.toUtf8()
+            + QByteArray("\",\"sourceName\":\"keep.txt\",\"destination\":\"")
+            + destination.toUtf8()
+            + QByteArray("\",\"destinationName\":\"new-keep.txt\"}");
+        const QByteArray prefix = QByteArray("\",\"action\":\"batch-rename\",\"destructive\":true,\"rule\":{\"kind\":\"prefix\",\"text\":\"new-\",\"match\":null,\"replacement\":null},\"revision\":\"0123456789abcdef\",\"rows\":[")
+            + row + QByteArray("],\"confirmation\":\"batch-rename:1:0123456789abcdef\",");
+        const QByteArray plan = QByteArray("{\"schema\":\"synapse.files.batch-rename.plan/v1\",\"phase\":\"plan")
+            + prefix + QByteArray("\"appliedCount\":0,\"rollbackPerformed\":false}");
+        const QByteArray apply = QByteArray("{\"schema\":\"synapse.files.batch-rename.apply/v1\",\"phase\":\"apply")
+            + prefix + QByteArray("\"appliedCount\":0,\"rollbackPerformed\":false}");
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QByteArray("{\"schema\":\"synapse.files.places/v1\",\"items\":[]}")
+            + QByteArray("';;\nlist) printf '%s\\n' '") + listing
+            + QByteArray("';;\nplan) printf '%s\\n' '") + plan
+            + QByteArray("';;\napply) printf '%s\\n' '") + apply + QByteArray("';;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        QVERIFY(initial.first().first().toBool());
+        backend.selectItem(0, false);
+        backend.requestBatchRename(QStringLiteral("prefix"), QStringLiteral("new-"),
+                                   QString(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(backend.batchRenameVisible(), 5000);
+        backend.applyPendingBatchRename(backend.batchRenameConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.batchRenameVisible(), 5000);
+        QVERIFY(QFileInfo::exists(source));
+        QVERIFY(!QFileInfo::exists(destination));
+    }
+
     void tamperedPlanFailsClosed() {
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());
@@ -207,6 +378,10 @@ private slots:
         QVERIFY(QFileInfo::exists(root + QStringLiteral("/protected.txt")));
         backend.requestCreateFolder(QStringLiteral("blocked"));
         QVERIFY(!QFileInfo::exists(root + QStringLiteral("/blocked")));
+        backend.requestBatchRename(QStringLiteral("prefix"), QStringLiteral("new-"),
+                                   QString(), QString());
+        QVERIFY(!backend.batchRenameVisible());
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.invalid-operation"));
         QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
     }
 

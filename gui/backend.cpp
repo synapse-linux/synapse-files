@@ -42,6 +42,60 @@ bool validAbsolutePath(const QString &path) {
         && !path.contains(QChar::Null) && path.toUtf8().size() < kMaximumPathBytes;
 }
 
+bool validNormalizedAbsolutePath(const QString &path) {
+    if (!validAbsolutePath(path) || QDir::cleanPath(path) != path) return false;
+    for (int index = 0; index < path.size(); ++index) {
+        const QChar value = path.at(index);
+        if (value.isHighSurrogate()) {
+            if (index + 1 >= path.size() || !path.at(index + 1).isLowSurrogate()) return false;
+            ++index;
+        } else if (value.isLowSurrogate() || value.unicode() < 0x20
+                   || value.unicode() == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool validLeafContract(const QString &name) {
+    if (name.isEmpty() || name == QStringLiteral(".") || name == QStringLiteral("..")
+        || name.contains(QLatin1Char('/')) || name.contains(QChar::Null)
+        || name.toUtf8().size() > kMaximumNameBytes) return false;
+    for (int index = 0; index < name.size(); ++index) {
+        const QChar value = name.at(index);
+        if (value.isHighSurrogate()) {
+            if (index + 1 >= name.size() || !name.at(index + 1).isLowSurrogate()) return false;
+            ++index;
+        } else if (value.isLowSurrogate() || value.unicode() < 0x20 || value.unicode() == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QString pathParent(const QString &path) {
+    const int slash = path.lastIndexOf(QLatin1Char('/'));
+    return slash == 0 ? QStringLiteral("/") : path.left(slash);
+}
+
+QString expectedBatchDestinationName(const QString &sourceName, const QString &rule,
+                                     const QString &text, const QString &match,
+                                     const QString &replacement) {
+    QString destination;
+    if (rule == QStringLiteral("prefix")) {
+        destination = text + sourceName;
+    } else if (rule == QStringLiteral("suffix")) {
+        const int dot = sourceName.lastIndexOf(QLatin1Char('.'));
+        destination = dot > 0 && dot + 1 < sourceName.size()
+            ? sourceName.left(dot) + text + sourceName.mid(dot)
+            : sourceName + text;
+    } else {
+        destination = sourceName;
+        destination.replace(match, replacement, Qt::CaseSensitive);
+    }
+    return destination;
+}
+
 bool validIconName(const QString &icon) {
     static const QRegularExpression expression(
         QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"));
@@ -277,6 +331,42 @@ void ItemModel::emitAllChanged() {
         emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {SelectedRole});
 }
 
+BatchRenameModel::BatchRenameModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int BatchRenameModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant BatchRenameModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.column() != 0 || index.row() < 0
+        || index.row() >= records_.size()) return {};
+    const Record &record = records_.at(index.row());
+    switch (role) {
+    case SourceNameRole: return record.sourceName;
+    case DestinationNameRole: return record.destinationName;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> BatchRenameModel::roleNames() const {
+    return {{SourceNameRole, "sourceName"}, {DestinationNameRole, "destinationName"}};
+}
+
+void BatchRenameModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+void BatchRenameModel::clear() {
+    if (records_.isEmpty()) return;
+    beginResetModel();
+    records_.clear();
+    endResetModel();
+}
+
+const QVector<BatchRenameModel::Record> &BatchRenameModel::records() const { return records_; }
+
 PlaceModel::PlaceModel(QObject *parent) : QAbstractListModel(parent) {}
 
 int PlaceModel::rowCount(const QModelIndex &parent) const {
@@ -319,7 +409,8 @@ void PlaceModel::setActivePath(const QString &path) {
 FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
                            bool readOnly)
     : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), showHidden_(showHidden), readOnly_(readOnly) {
+      items_(this), places_(this), batchRenameRows_(this), showHidden_(showHidden),
+      readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
         const QVector<ItemModel::Record> selected = selectedRecords();
@@ -366,6 +457,12 @@ QString FilesBackend::planDestination() const { return pendingPlan_.destinationD
 QString FilesBackend::planConfirmation() const { return pendingPlan_.typedConfirmation; }
 int FilesBackend::planCount() const { return pendingPlan_.count; }
 bool FilesBackend::planDestructive() const { return pendingPlan_.destructive; }
+QAbstractItemModel *FilesBackend::batchRenameRows() { return &batchRenameRows_; }
+bool FilesBackend::batchRenameVisible() const { return pendingBatchRename_.valid; }
+QString FilesBackend::batchRenameConfirmation() const {
+    return pendingBatchRename_.typedConfirmation;
+}
+int FilesBackend::batchRenameCount() const { return pendingBatchRename_.rows.size(); }
 
 void FilesBackend::start() {
     if (started_) return;
@@ -671,6 +768,51 @@ void FilesBackend::requestTrash() {
     beginPlan(QStringLiteral("trash"), paths, QString(), QString(), false);
 }
 
+void FilesBackend::requestBatchRename(const QString &rule, const QString &text,
+                                      const QString &match, const QString &replacement) {
+    if (rejectReadOnlyMutation() || mutationBusy_ || pendingPlan_.valid
+        || pendingBatchRename_.valid) return;
+    const bool replace = rule == QStringLiteral("replace");
+    if ((rule != QStringLiteral("prefix") && rule != QStringLiteral("suffix") && !replace)
+        || (replace && (!text.isEmpty() || !validBatchText(match, false)
+            || !validBatchText(replacement, true)))
+        || (!replace && (!validBatchText(text, false) || !match.isEmpty()
+            || !replacement.isEmpty()))) {
+        setStatus(QStringLiteral("synapse.files.status.batch-rename-invalid"));
+        return;
+    }
+    const QVector<ItemModel::Record> selected = selectedRecords();
+    if (selected.isEmpty() || selected.size() > kMaximumOperands) {
+        setStatus(QStringLiteral("synapse.files.status.batch-rename-invalid"));
+        return;
+    }
+    PendingBatchRename expected;
+    expected.rule = rule;
+    expected.text = text;
+    expected.match = match;
+    expected.replacement = replacement;
+    expected.contextRevision = listRevision_;
+    for (const ItemModel::Record &record : selected) expected.sources.append(record.path);
+    setMutationBusy(true);
+    runJson(batchRenameArguments(expected, false), 8 * 1024 * 1024, 10000,
+            [this, expected](int exitCode, const QJsonObject &object, const QString &reason) {
+        setMutationBusy(false);
+        PendingBatchRename validated;
+        if (expected.contextRevision != listRevision_) {
+            setStatus(QStringLiteral("synapse.files.status.plan-stale"));
+            return;
+        }
+        if (!reason.isEmpty() || exitCode != 0
+            || !validateBatchRenamePlan(object, expected, &validated)) {
+            setStatus(QStringLiteral("synapse.files.status.batch-rename-plan-failed"));
+            return;
+        }
+        pendingBatchRename_ = validated;
+        batchRenameRows_.replace(validated.rows);
+        emit batchRenameChanged();
+    });
+}
+
 void FilesBackend::beginPlan(const QString &action, const QStringList &sources,
                              const QString &destinationArgument, const QString &destinationDisplay,
                              bool hasDestination, bool clipboardMove) {
@@ -679,7 +821,7 @@ void FilesBackend::beginPlan(const QString &action, const QStringList &sources,
         QStringLiteral("rename"), QStringLiteral("copy"), QStringLiteral("move"),
         QStringLiteral("trash")};
     if (!allowed.contains(action) || sources.isEmpty() || sources.size() > kMaximumOperands
-        || pendingPlan_.valid || mutationBusy_) {
+        || pendingPlan_.valid || pendingBatchRename_.valid || mutationBusy_) {
         setStatus(QStringLiteral("synapse.files.status.invalid-operation"));
         return;
     }
@@ -803,6 +945,203 @@ bool FilesBackend::validateApply(const QJsonObject &object, const PendingPlan &e
     return object.value(QStringLiteral("trashIds")).isArray();
 }
 
+bool FilesBackend::validBatchText(const QString &text, bool allowEmpty) const {
+    if ((!allowEmpty && text.isEmpty()) || text.contains(QChar::Null)
+        || text.contains(QLatin1Char('/')) || text.toUtf8().size() > 128) return false;
+    for (int index = 0; index < text.size(); ++index) {
+        const QChar value = text.at(index);
+        if (value.isHighSurrogate()) {
+            if (index + 1 >= text.size() || !text.at(index + 1).isLowSurrogate()) return false;
+            ++index;
+        } else if (value.isLowSurrogate() || value.unicode() < 0x20
+                   || value.unicode() == 0x7f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+QStringList FilesBackend::batchRenameArguments(const PendingBatchRename &plan, bool apply) const {
+    QStringList arguments = {apply ? QStringLiteral("apply") : QStringLiteral("plan"),
+                             QStringLiteral("batch-rename")};
+    arguments.append(plan.sources);
+    arguments.append({QStringLiteral("--rule"), plan.rule});
+    if (plan.rule == QStringLiteral("replace")) {
+        arguments.append({QStringLiteral("--match"), plan.match,
+                          QStringLiteral("--replacement"), plan.replacement});
+    } else {
+        arguments.append({QStringLiteral("--text"), plan.text});
+    }
+    if (apply)
+        arguments.append({QStringLiteral("--confirm"), plan.confirmationToken});
+    arguments.append({QStringLiteral("--format"), QStringLiteral("json")});
+    return arguments;
+}
+
+bool FilesBackend::validateBatchRenamePlan(const QJsonObject &object,
+                                           const PendingBatchRename &expected,
+                                           PendingBatchRename *validated) const {
+    QString schema;
+    QString phase;
+    QString action;
+    QString revision;
+    QString confirmation;
+    if (!boundedString(object, QStringLiteral("schema"), 128, &schema)
+        || schema != QStringLiteral("synapse.files.batch-rename.plan/v1")
+        || !boundedString(object, QStringLiteral("phase"), 16, &phase)
+        || phase != QStringLiteral("plan")
+        || !boundedString(object, QStringLiteral("action"), 32, &action)
+        || action != QStringLiteral("batch-rename")
+        || !object.value(QStringLiteral("destructive")).isBool()
+        || !object.value(QStringLiteral("destructive")).toBool()
+        || !boundedString(object, QStringLiteral("revision"), 16, &revision)
+        || !QRegularExpression(QStringLiteral("^[0-9a-f]{16}$")).match(revision).hasMatch()
+        || !boundedString(object, QStringLiteral("confirmation"), 64, &confirmation)
+        || confirmation != QStringLiteral("batch-rename:%1:%2")
+            .arg(expected.sources.size()).arg(revision)
+        || !object.value(QStringLiteral("appliedCount")).isDouble()
+        || object.value(QStringLiteral("appliedCount")).toInt(-1) != 0
+        || !object.value(QStringLiteral("rollbackPerformed")).isBool()
+        || object.value(QStringLiteral("rollbackPerformed")).toBool()
+        || !object.value(QStringLiteral("rule")).isObject()
+        || !object.value(QStringLiteral("rows")).isArray()) return false;
+
+    const QJsonObject rule = object.value(QStringLiteral("rule")).toObject();
+    QString kind;
+    if (!boundedString(rule, QStringLiteral("kind"), 16, &kind) || kind != expected.rule)
+        return false;
+    if (kind == QStringLiteral("replace")) {
+        QString match;
+        QString replacement;
+        if (!rule.value(QStringLiteral("text")).isNull()
+            || !boundedString(rule, QStringLiteral("match"), 128, &match)
+            || !boundedString(rule, QStringLiteral("replacement"), 128, &replacement)
+            || match != expected.match || replacement != expected.replacement) return false;
+    } else {
+        QString text;
+        if (!boundedString(rule, QStringLiteral("text"), 128, &text)
+            || text != expected.text || !rule.value(QStringLiteral("match")).isNull()
+            || !rule.value(QStringLiteral("replacement")).isNull()) return false;
+    }
+
+    const QJsonArray rows = object.value(QStringLiteral("rows")).toArray();
+    if (rows.size() != expected.sources.size() || rows.isEmpty()
+        || rows.size() > kMaximumOperands) return false;
+    QSet<QString> remaining(expected.sources.cbegin(), expected.sources.cend());
+    QSet<QString> destinations;
+    QVector<BatchRenameModel::Record> parsed;
+    parsed.reserve(rows.size());
+    QByteArray previousSource;
+    for (const QJsonValue &value : rows) {
+        if (!value.isObject()) return false;
+        const QJsonObject row = value.toObject();
+        BatchRenameModel::Record record;
+        if (!boundedString(row, QStringLiteral("source"), kMaximumPathBytes - 1,
+                           &record.source)
+            || !boundedString(row, QStringLiteral("destination"), kMaximumPathBytes - 1,
+                              &record.destination)
+            || !boundedString(row, QStringLiteral("sourceName"), kMaximumNameBytes,
+                              &record.sourceName)
+            || !boundedString(row, QStringLiteral("destinationName"), kMaximumNameBytes,
+                              &record.destinationName)
+            || !validNormalizedAbsolutePath(record.source)
+            || !validNormalizedAbsolutePath(record.destination)
+            || !validLeafContract(record.sourceName)
+            || !validLeafContract(record.destinationName)
+            || !remaining.remove(record.source)
+            || destinations.contains(record.destination)
+            || pathParent(record.source) != pathParent(record.destination)
+            || record.source.mid(record.source.lastIndexOf(QLatin1Char('/')) + 1)
+                != record.sourceName
+            || record.destination.mid(record.destination.lastIndexOf(QLatin1Char('/')) + 1)
+                != record.destinationName
+            || record.destinationName != expectedBatchDestinationName(
+                record.sourceName, expected.rule, expected.text, expected.match,
+                expected.replacement)
+            || record.source == record.destination) return false;
+        const QByteArray sourceBytes = record.source.toUtf8();
+        if (!previousSource.isEmpty() && previousSource.compare(sourceBytes) >= 0)
+            return false;
+        previousSource = sourceBytes;
+        destinations.insert(record.destination);
+        parsed.append(std::move(record));
+    }
+    if (!remaining.isEmpty()) return false;
+    *validated = expected;
+    validated->valid = true;
+    validated->rows = std::move(parsed);
+    validated->revision = revision;
+    validated->confirmationToken = confirmation;
+    validated->typedConfirmation = QStringLiteral("BATCH RENAME %1").arg(rows.size());
+    return true;
+}
+
+bool FilesBackend::validateBatchRenameApply(const QJsonObject &object,
+                                            const PendingBatchRename &expected) const {
+    QString schema;
+    QString phase;
+    QString action;
+    QString revision;
+    QString confirmation;
+    if (!boundedString(object, QStringLiteral("schema"), 128, &schema)
+        || schema != QStringLiteral("synapse.files.batch-rename.apply/v1")
+        || !boundedString(object, QStringLiteral("phase"), 16, &phase)
+        || phase != QStringLiteral("apply")
+        || !boundedString(object, QStringLiteral("action"), 32, &action)
+        || action != QStringLiteral("batch-rename")
+        || !object.value(QStringLiteral("destructive")).isBool()
+        || !object.value(QStringLiteral("destructive")).toBool()
+        || !boundedString(object, QStringLiteral("revision"), 16, &revision)
+        || revision != expected.revision
+        || !boundedString(object, QStringLiteral("confirmation"), 64, &confirmation)
+        || confirmation != expected.confirmationToken
+        || !object.value(QStringLiteral("appliedCount")).isDouble()
+        || object.value(QStringLiteral("appliedCount")).toInt(-1) != expected.rows.size()
+        || !object.value(QStringLiteral("rollbackPerformed")).isBool()
+        || object.value(QStringLiteral("rollbackPerformed")).toBool()
+        || !object.value(QStringLiteral("rule")).isObject()
+        || !object.value(QStringLiteral("rows")).isArray()) return false;
+    const QJsonObject rule = object.value(QStringLiteral("rule")).toObject();
+    QString kind;
+    if (!boundedString(rule, QStringLiteral("kind"), 16, &kind) || kind != expected.rule)
+        return false;
+    if (kind == QStringLiteral("replace")) {
+        QString match;
+        QString replacement;
+        if (!rule.value(QStringLiteral("text")).isNull()
+            || !boundedString(rule, QStringLiteral("match"), 128, &match)
+            || !boundedString(rule, QStringLiteral("replacement"), 128, &replacement)
+            || match != expected.match || replacement != expected.replacement) return false;
+    } else {
+        QString text;
+        if (!boundedString(rule, QStringLiteral("text"), 128, &text)
+            || text != expected.text || !rule.value(QStringLiteral("match")).isNull()
+            || !rule.value(QStringLiteral("replacement")).isNull()) return false;
+    }
+    const QJsonArray rows = object.value(QStringLiteral("rows")).toArray();
+    if (rows.size() != expected.rows.size()) return false;
+    for (int index = 0; index < rows.size(); ++index) {
+        if (!rows.at(index).isObject()) return false;
+        const QJsonObject row = rows.at(index).toObject();
+        QString source;
+        QString destination;
+        QString sourceName;
+        QString destinationName;
+        const BatchRenameModel::Record &retained = expected.rows.at(index);
+        if (!boundedString(row, QStringLiteral("source"), kMaximumPathBytes - 1, &source)
+            || !boundedString(row, QStringLiteral("destination"), kMaximumPathBytes - 1,
+                              &destination)
+            || !boundedString(row, QStringLiteral("sourceName"), kMaximumNameBytes,
+                              &sourceName)
+            || !boundedString(row, QStringLiteral("destinationName"), kMaximumNameBytes,
+                              &destinationName)
+            || source != retained.source || destination != retained.destination
+            || sourceName != retained.sourceName
+            || destinationName != retained.destinationName) return false;
+    }
+    return true;
+}
+
 QStringList FilesBackend::planArguments(const PendingPlan &plan, bool apply) const {
     QStringList arguments = {apply ? QStringLiteral("apply") : QStringLiteral("plan"), plan.action};
     arguments.append(plan.sources);
@@ -857,6 +1196,48 @@ void FilesBackend::clearPlan() {
     if (!pendingPlan_.valid) return;
     pendingPlan_ = PendingPlan();
     emit planChanged();
+}
+
+void FilesBackend::applyPendingBatchRename(const QString &typedConfirmation) {
+    if (rejectReadOnlyMutation() || !pendingBatchRename_.valid || mutationBusy_) return;
+    if (pendingBatchRename_.contextRevision != listRevision_) {
+        clearBatchRename();
+        setStatus(QStringLiteral("synapse.files.status.plan-stale"));
+        return;
+    }
+    if (typedConfirmation != pendingBatchRename_.typedConfirmation) {
+        setStatus(QStringLiteral("synapse.files.status.confirmation-mismatch"));
+        return;
+    }
+    const PendingBatchRename applying = pendingBatchRename_;
+    setMutationBusy(true);
+    runJson(batchRenameArguments(applying, true), 8 * 1024 * 1024, 30000,
+            [this, applying](int exitCode, const QJsonObject &object, const QString &reason) {
+        setMutationBusy(false);
+        const bool valid = reason.isEmpty() && exitCode == 0
+            && validateBatchRenameApply(object, applying);
+        clearBatchRename();
+        if (!valid) {
+            setStatus(QStringLiteral("synapse.files.status.batch-rename-apply-failed"));
+            refresh();
+            return;
+        }
+        items_.clearSelection();
+        setStatus(QStringLiteral("synapse.files.status.batch-rename-applied"),
+                  QString::number(applying.rows.size()));
+        refresh();
+    });
+}
+
+void FilesBackend::cancelPendingBatchRename() {
+    if (!mutationBusy_) clearBatchRename();
+}
+
+void FilesBackend::clearBatchRename() {
+    if (!pendingBatchRename_.valid && batchRenameRows_.rowCount() == 0) return;
+    pendingBatchRename_ = PendingBatchRename();
+    batchRenameRows_.clear();
+    emit batchRenameChanged();
 }
 
 void FilesBackend::loadPreview(const ItemModel::Record &record) {

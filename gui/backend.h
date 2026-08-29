@@ -98,6 +98,34 @@ private:
     QString activePath_;
 };
 
+class BatchRenameModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        SourceNameRole = Qt::UserRole + 1,
+        DestinationNameRole
+    };
+
+    struct Record {
+        QString source;
+        QString destination;
+        QString sourceName;
+        QString destinationName;
+    };
+
+    explicit BatchRenameModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    void clear();
+    const QVector<Record> &records() const;
+
+private:
+    QVector<Record> records_;
+};
+
 class FilesBackend final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel *items READ items CONSTANT)
@@ -130,6 +158,10 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QString planConfirmation READ planConfirmation NOTIFY planChanged)
     Q_PROPERTY(int planCount READ planCount NOTIFY planChanged)
     Q_PROPERTY(bool planDestructive READ planDestructive NOTIFY planChanged)
+    Q_PROPERTY(QAbstractItemModel *batchRenameRows READ batchRenameRows CONSTANT)
+    Q_PROPERTY(bool batchRenameVisible READ batchRenameVisible NOTIFY batchRenameChanged)
+    Q_PROPERTY(QString batchRenameConfirmation READ batchRenameConfirmation NOTIFY batchRenameChanged)
+    Q_PROPERTY(int batchRenameCount READ batchRenameCount NOTIFY batchRenameChanged)
 
 public:
     explicit FilesBackend(QString backendPath, QString initialPath, bool showHidden,
@@ -165,6 +197,10 @@ public:
     QString planConfirmation() const;
     int planCount() const;
     bool planDestructive() const;
+    QAbstractItemModel *batchRenameRows();
+    bool batchRenameVisible() const;
+    QString batchRenameConfirmation() const;
+    int batchRenameCount() const;
 
     void start();
     bool configureSession(const QStringList &history, int historyIndex,
@@ -190,8 +226,12 @@ public:
     Q_INVOKABLE void requestCreateFile(const QString &name);
     Q_INVOKABLE void requestRename(const QString &name);
     Q_INVOKABLE void requestTrash();
+    Q_INVOKABLE void requestBatchRename(const QString &rule, const QString &text,
+                                        const QString &match, const QString &replacement);
     Q_INVOKABLE void applyPendingPlan(const QString &typedConfirmation);
     Q_INVOKABLE void cancelPendingPlan();
+    Q_INVOKABLE void applyPendingBatchRename(const QString &typedConfirmation);
+    Q_INVOKABLE void cancelPendingBatchRename();
 
 signals:
     void navigationChanged();
@@ -205,10 +245,25 @@ signals:
     void statusChanged();
     void previewChanged();
     void planChanged();
+    void batchRenameChanged();
     void initialLoadFinished(bool success);
 
 private:
     enum class HistoryMode { Initial, Push, Existing, Refresh };
+
+    struct PendingBatchRename {
+        bool valid = false;
+        QString rule;
+        QString text;
+        QString match;
+        QString replacement;
+        QStringList sources;
+        QVector<BatchRenameModel::Record> rows;
+        QString revision;
+        QString confirmationToken;
+        QString typedConfirmation;
+        quint64 contextRevision = 0;
+    };
 
     struct PendingPlan {
         bool valid = false;
@@ -249,13 +304,22 @@ private:
     bool validatePlan(const QJsonObject &object, const PendingPlan &expected,
                       PendingPlan *validated) const;
     bool validateApply(const QJsonObject &object, const PendingPlan &expected) const;
+    bool validBatchText(const QString &text, bool allowEmpty) const;
+    QStringList batchRenameArguments(const PendingBatchRename &plan, bool apply) const;
+    bool validateBatchRenamePlan(const QJsonObject &object,
+                                 const PendingBatchRename &expected,
+                                 PendingBatchRename *validated) const;
+    bool validateBatchRenameApply(const QJsonObject &object,
+                                  const PendingBatchRename &expected) const;
     void clearPlan();
+    void clearBatchRename();
     QStringList planArguments(const PendingPlan &plan, bool apply) const;
 
     QString backendPath_;
     QString initialPath_;
     ItemModel items_;
     PlaceModel places_;
+    BatchRenameModel batchRenameRows_;
     QString currentPath_;
     QString searchQuery_;
     bool showHidden_ = false;
@@ -283,6 +347,7 @@ private:
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
     PendingPlan pendingPlan_;
+    PendingBatchRename pendingBatchRename_;
 };
 
 #endif

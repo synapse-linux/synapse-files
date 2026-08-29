@@ -1,6 +1,25 @@
 # Changelog
 
-## 0.2.0-alpha.1 (unreleased)
+## 0.2.0-alpha.2 (unreleased)
+
+- Add the C11 `batch-rename` plan/apply action with prefix, suffix-before-extension
+  and literal-replacement rules over 1–256 sources in one canonical directory.
+- Emit deterministic before/after rows through
+  `synapse.files.batch-rename.{plan,apply}/v1`; bind confirmation to source,
+  destination, parent and exact filesystem revisions.
+- Reject existing destinations, no-op rows, duplicate or hard-linked sources,
+  invalid UTF-8/control names, cross-directory selections, collisions and rules
+  beyond 128 UTF-8 bytes.
+- Apply with directory-fd-relative Linux `renameat2(RENAME_NOREPLACE)`, verify
+  identities before and after every move, fsync the directory and roll back prior
+  rows in reverse order on a mid-transaction failure.
+- Add a guarded Qt preview that exposes names only. QML supplies a bounded rule;
+  the host resolves selected paths, validates the C contract and retains revision
+  and backend confirmation tokens privately.
+- Add deterministic CLI, rollback, stale-revision, hostile-contract, localization
+  and offscreen before/after preview coverage.
+
+## 0.2.0-alpha.1
 
 - Add an opt-in, read-only tabs and split-panes workspace preview without changing
   the accepted CLI/TUI or Alpha 2 graphical mutation surface.

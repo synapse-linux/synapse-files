@@ -105,5 +105,21 @@
   <message id="synapse.files.workspace.layout-unavailable"><source>synapse.files.workspace.layout-unavailable</source><translation>Non è stato possibile salvare la disposizione.</translation></message>
   <message id="synapse.files.workspace.layout-unready"><source>synapse.files.workspace.layout-unready</source><translation>Attendi il caricamento di tutti i pannelli prima di salvare.</translation></message>
   <message id="synapse.files.workspace.layout-too-large"><source>synapse.files.workspace.layout-too-large</source><translation>La disposizione supera il limite di archiviazione.</translation></message>
+  <message id="synapse.files.action.batch-rename"><source>synapse.files.action.batch-rename</source><translation>Rinomina in gruppo</translation></message>
+  <message id="synapse.files.batch-rename.title"><source>synapse.files.batch-rename.title</source><translation>Rinomina in gruppo</translation></message>
+  <message id="synapse.files.batch-rename.description"><source>synapse.files.batch-rename.description</source><translation>Scegli una regola deterministica per %1 elementi selezionati.</translation></message>
+  <message id="synapse.files.batch-rename.rule.prefix"><source>synapse.files.batch-rename.rule.prefix</source><translation>Aggiungi un prefisso</translation></message>
+  <message id="synapse.files.batch-rename.rule.suffix"><source>synapse.files.batch-rename.rule.suffix</source><translation>Aggiungi un suffisso prima dell'estensione</translation></message>
+  <message id="synapse.files.batch-rename.rule.replace"><source>synapse.files.batch-rename.rule.replace</source><translation>Sostituisci testo letterale</translation></message>
+  <message id="synapse.files.batch-rename.prefix-placeholder"><source>synapse.files.batch-rename.prefix-placeholder</source><translation>Prefisso</translation></message>
+  <message id="synapse.files.batch-rename.suffix-placeholder"><source>synapse.files.batch-rename.suffix-placeholder</source><translation>Suffisso</translation></message>
+  <message id="synapse.files.batch-rename.match-placeholder"><source>synapse.files.batch-rename.match-placeholder</source><translation>Testo da sostituire</translation></message>
+  <message id="synapse.files.batch-rename.replacement-placeholder"><source>synapse.files.batch-rename.replacement-placeholder</source><translation>Sostituzione (può essere vuota)</translation></message>
+  <message id="synapse.files.batch-rename.preview-title"><source>synapse.files.batch-rename.preview-title</source><translation>Verifica rinomina in gruppo</translation></message>
+  <message id="synapse.files.batch-rename.preview-description"><source>synapse.files.batch-rename.preview-description</source><translation>Verifica i nomi esatti prima/dopo per %1 elementi. Percorsi e token del backend restano privati.</translation></message>
+  <message id="synapse.files.status.batch-rename-invalid"><source>synapse.files.status.batch-rename-invalid</source><translation>Scegli una regola di rinomina valida e limitata.</translation></message>
+  <message id="synapse.files.status.batch-rename-plan-failed"><source>synapse.files.status.batch-rename-plan-failed</source><translation>Non è stato possibile pianificare la rinomina in sicurezza.</translation></message>
+  <message id="synapse.files.status.batch-rename-apply-failed"><source>synapse.files.status.batch-rename-apply-failed</source><translation>La rinomina non è stata applicata; la cartella è stata aggiornata.</translation></message>
+  <message id="synapse.files.status.batch-rename-applied"><source>synapse.files.status.batch-rename-applied</source><translation>Rinominati %1 elementi</translation></message>
 </context>
 </TS>

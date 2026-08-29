@@ -34,7 +34,8 @@ Each backend request has:
 - stale list/preview revision rejection.
 
 Directory output is capped at 4096 items/8 MiB for the GUI. Preview is capped at
-256 KiB transport and 64 KiB text. Plan/apply output is capped at 1 MiB.
+256 KiB transport and 64 KiB text. Ordinary plan/apply output is capped at 1 MiB. Batch-rename plans are capped at
+8 MiB to cover at most 256 pairs of maximum-length escaped paths.
 
 ## Mutation flow
 
@@ -48,6 +49,28 @@ Directory output is capped at 4096 items/8 MiB for the GUI. Preview is capped at
    `synapse.files.apply/v1` before refreshing.
 
 No shell is involved. Permanent delete is intentionally absent from Alpha 2 GUI.
+
+### Batch rename
+
+Batch rename remains the same authority flow with a stricter projection. QML
+passes one fixed rule enum (`prefix`, `suffix` or `replace`) plus bounded literal
+text; it never constructs a destination path. The host resolves 1–256 selected
+records, invokes `plan batch-rename` through direct argv and validates the exact
+schema, echoed rule, source set, canonical same-parent rows, deterministic byte
+ordering, bounded leaf names, independently recomputed rule mapping, revision and
+confirmation shape.
+
+Only source and destination leaf names enter the `BatchRenameModel`. Full paths,
+the 16-hex revision and `batch-rename:N:REVISION` backend token remain private to
+the host. QML displays a host-generated `BATCH RENAME N` phrase. Apply requires
+that phrase, reuses the retained fixed rule and sources, and validates an exact
+apply response before refreshing.
+
+The C11 authority opens the verified parent directory and uses directory-fd
+relative `renameat2(RENAME_NOREPLACE)`. It rechecks source identities and absent
+destinations before each move, verifies the moved inode, fsyncs the directory and
+rolls back completed rows in reverse order if a later row fails. Existing targets,
+hard-linked sources and unsupported kernels fail closed.
 
 ## Presentation and localization
 

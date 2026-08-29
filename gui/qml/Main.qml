@@ -109,6 +109,11 @@ ApplicationWindow {
     Shortcut { sequence: "Alt+Up"; enabled: filesBackend.canGoUp; onActivated: filesBackend.goUp() }
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: { nameDialog.mode = "folder"; nameDialog.open() } }
     Shortcut { sequence: "Delete"; enabled: filesBackend.selectedCount > 0; onActivated: filesBackend.requestTrash() }
+    Shortcut {
+        sequence: "Ctrl+Shift+R"
+        enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
+        onActivated: batchRenameRuleDialog.open()
+    }
 
     header: Rectangle {
         height: 74
@@ -243,6 +248,12 @@ ApplicationWindow {
                 ToolbarButton { glyph: "✂"; labelId: "synapse.files.action.cut"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.cutSelected() }
                 ToolbarButton { glyph: "▣"; labelId: "synapse.files.action.paste"; enabled: !filesBackend.mutationBusy && filesBackend.canPaste; onClicked: filesBackend.pasteClipboard() }
                 ToolbarButton { glyph: "♲"; labelId: "synapse.files.action.trash"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0; onClicked: filesBackend.requestTrash() }
+                ToolbarButton {
+                    glyph: "A↦"
+                    labelId: "synapse.files.action.batch-rename"
+                    enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
+                    onClicked: batchRenameRuleDialog.open()
+                }
                 Item { Layout.fillWidth: true }
                 ToolButton {
                     id: hiddenButton
@@ -744,6 +755,218 @@ ApplicationWindow {
             else if (mode === "file") filesBackend.requestCreateFile(nameField.text)
             else filesBackend.requestRename(nameField.text)
             close()
+        }
+        background: Rectangle { color: window.panelRaised; radius: 18; border.color: window.border }
+    }
+
+    Dialog {
+        id: batchRenameRuleDialog
+        anchors.centerIn: parent
+        modal: true
+        width: 500
+        title: qsTrId("synapse.files.batch-rename.title")
+        onOpened: {
+            batchRule.currentIndex = 0
+            batchText.text = ""
+            batchMatch.text = ""
+            batchReplacement.text = ""
+            batchText.forceActiveFocus()
+        }
+        contentItem: ColumnLayout {
+            spacing: 13
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.batch-rename.description").arg(filesBackend.selectedCount)
+                color: window.textSecondary
+                wrapMode: Text.Wrap
+            }
+            ComboBox {
+                id: batchRule
+                Layout.fillWidth: true
+                model: ["prefix", "suffix", "replace"]
+                delegate: ItemDelegate {
+                    required property int index
+                    required property string modelData
+                    width: ListView.view.width
+                    text: qsTrId("synapse.files.batch-rename.rule." + modelData)
+                    highlighted: batchRule.highlightedIndex === index
+                }
+                contentItem: Text {
+                    leftPadding: 12
+                    text: qsTrId("synapse.files.batch-rename.rule." + batchRule.currentText)
+                    color: window.textPrimary
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+            TextField {
+                id: batchText
+                Layout.fillWidth: true
+                visible: batchRule.currentText !== "replace"
+                maximumLength: 128
+                placeholderText: batchRule.currentText === "suffix"
+                    ? qsTrId("synapse.files.batch-rename.suffix-placeholder")
+                    : qsTrId("synapse.files.batch-rename.prefix-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: "#0d1424"
+                    border.color: batchText.activeFocus ? window.accent : window.border
+                    border.width: batchText.activeFocus ? 2 : 1
+                }
+            }
+            TextField {
+                id: batchMatch
+                Layout.fillWidth: true
+                visible: batchRule.currentText === "replace"
+                maximumLength: 128
+                placeholderText: qsTrId("synapse.files.batch-rename.match-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: "#0d1424"
+                    border.color: batchMatch.activeFocus ? window.accent : window.border
+                    border.width: batchMatch.activeFocus ? 2 : 1
+                }
+            }
+            TextField {
+                id: batchReplacement
+                Layout.fillWidth: true
+                visible: batchRule.currentText === "replace"
+                maximumLength: 128
+                placeholderText: qsTrId("synapse.files.batch-rename.replacement-placeholder")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: "#0d1424"
+                    border.color: batchReplacement.activeFocus ? window.accent : window.border
+                    border.width: batchReplacement.activeFocus ? 2 : 1
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button { text: qsTrId("synapse.files.action.cancel"); DialogButtonBox.buttonRole: DialogButtonBox.RejectRole }
+            Button {
+                text: qsTrId("synapse.files.action.continue")
+                enabled: batchRule.currentText === "replace"
+                    ? batchMatch.text.length > 0 : batchText.text.length > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: batchRenameRuleDialog.close()
+            onAccepted: {
+                const rule = batchRule.currentText
+                filesBackend.requestBatchRename(rule,
+                    rule === "replace" ? "" : batchText.text,
+                    rule === "replace" ? batchMatch.text : "",
+                    rule === "replace" ? batchReplacement.text : "")
+                batchRenameRuleDialog.close()
+            }
+        }
+        background: Rectangle { color: window.panelRaised; radius: 18; border.color: window.border }
+    }
+
+    Dialog {
+        id: batchRenamePreviewDialog
+        anchors.centerIn: parent
+        modal: true
+        width: 620
+        visible: filesBackend.batchRenameVisible
+        closePolicy: Popup.NoAutoClose
+        title: qsTrId("synapse.files.batch-rename.preview-title")
+        onVisibleChanged: if (visible) batchConfirmationField.text = ""
+        contentItem: ColumnLayout {
+            spacing: 12
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.batch-rename.preview-description")
+                    .arg(filesBackend.batchRenameCount)
+                color: window.textPrimary
+                wrapMode: Text.Wrap
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(260, contentHeight)
+                Layout.minimumHeight: 54
+                clip: true
+                spacing: 4
+                model: filesBackend.batchRenameRows
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    required property string sourceName
+                    required property string destinationName
+                    width: ListView.view.width
+                    height: 48
+                    radius: 9
+                    color: "#0d1424"
+                    border.color: window.border
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 12
+                        anchors.rightMargin: 12
+                        spacing: 10
+                        Text {
+                            Layout.fillWidth: true
+                            text: sourceName
+                            color: window.textSecondary
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 12
+                        }
+                        Text { text: "→"; color: window.accent; font.pixelSize: 15 }
+                        Text {
+                            Layout.fillWidth: true
+                            text: destinationName
+                            color: window.textPrimary
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 12
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                Layout.fillWidth: true
+                Layout.preferredHeight: batchConfirmColumn.implicitHeight + 24
+                radius: 12
+                color: "#3b1f2a"
+                border.color: "#7b3344"
+                ColumnLayout {
+                    id: batchConfirmColumn
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+                    Text {
+                        Layout.fillWidth: true
+                        text: qsTrId("synapse.files.plan.destructive")
+                            .arg(filesBackend.batchRenameConfirmation)
+                        color: "#ffd9de"
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 13
+                    }
+                    TextField {
+                        id: batchConfirmationField
+                        Layout.fillWidth: true
+                        placeholderText: filesBackend.batchRenameConfirmation
+                        color: window.textPrimary
+                        background: Rectangle { color: "#25151c"; radius: 9; border.color: "#7b3344" }
+                    }
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                enabled: !filesBackend.mutationBusy
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.apply")
+                enabled: !filesBackend.mutationBusy
+                    && batchConfirmationField.text === filesBackend.batchRenameConfirmation
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: filesBackend.cancelPendingBatchRename()
+            onAccepted: filesBackend.applyPendingBatchRename(batchConfirmationField.text)
         }
         background: Rectangle { color: window.panelRaised; radius: 18; border.color: window.border }
     }

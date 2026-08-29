@@ -105,5 +105,21 @@
   <message id="synapse.files.workspace.layout-unavailable"><source>synapse.files.workspace.layout-unavailable</source><translation>The workspace layout could not be saved.</translation></message>
   <message id="synapse.files.workspace.layout-unready"><source>synapse.files.workspace.layout-unready</source><translation>Wait for every pane to finish loading before saving.</translation></message>
   <message id="synapse.files.workspace.layout-too-large"><source>synapse.files.workspace.layout-too-large</source><translation>The workspace layout exceeds its storage limit.</translation></message>
+  <message id="synapse.files.action.batch-rename"><source>synapse.files.action.batch-rename</source><translation>Batch rename</translation></message>
+  <message id="synapse.files.batch-rename.title"><source>synapse.files.batch-rename.title</source><translation>Batch rename</translation></message>
+  <message id="synapse.files.batch-rename.description"><source>synapse.files.batch-rename.description</source><translation>Choose one deterministic rule for %1 selected item(s).</translation></message>
+  <message id="synapse.files.batch-rename.rule.prefix"><source>synapse.files.batch-rename.rule.prefix</source><translation>Add a prefix</translation></message>
+  <message id="synapse.files.batch-rename.rule.suffix"><source>synapse.files.batch-rename.rule.suffix</source><translation>Add a suffix before the extension</translation></message>
+  <message id="synapse.files.batch-rename.rule.replace"><source>synapse.files.batch-rename.rule.replace</source><translation>Replace literal text</translation></message>
+  <message id="synapse.files.batch-rename.prefix-placeholder"><source>synapse.files.batch-rename.prefix-placeholder</source><translation>Prefix</translation></message>
+  <message id="synapse.files.batch-rename.suffix-placeholder"><source>synapse.files.batch-rename.suffix-placeholder</source><translation>Suffix</translation></message>
+  <message id="synapse.files.batch-rename.match-placeholder"><source>synapse.files.batch-rename.match-placeholder</source><translation>Text to replace</translation></message>
+  <message id="synapse.files.batch-rename.replacement-placeholder"><source>synapse.files.batch-rename.replacement-placeholder</source><translation>Replacement (may be empty)</translation></message>
+  <message id="synapse.files.batch-rename.preview-title"><source>synapse.files.batch-rename.preview-title</source><translation>Review batch rename</translation></message>
+  <message id="synapse.files.batch-rename.preview-description"><source>synapse.files.batch-rename.preview-description</source><translation>Review the exact before/after names for %1 item(s). Paths and the backend token remain private.</translation></message>
+  <message id="synapse.files.status.batch-rename-invalid"><source>synapse.files.status.batch-rename-invalid</source><translation>Choose a valid bounded rename rule.</translation></message>
+  <message id="synapse.files.status.batch-rename-plan-failed"><source>synapse.files.status.batch-rename-plan-failed</source><translation>The batch rename could not be planned safely.</translation></message>
+  <message id="synapse.files.status.batch-rename-apply-failed"><source>synapse.files.status.batch-rename-apply-failed</source><translation>The batch rename was not applied; the folder was refreshed.</translation></message>
+  <message id="synapse.files.status.batch-rename-applied"><source>synapse.files.status.batch-rename-applied</source><translation>Renamed %1 item(s)</translation></message>
 </context>
 </TS>

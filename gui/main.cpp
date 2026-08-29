@@ -24,7 +24,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.1"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.2"
 #endif
 
 class ThemeIconProvider final : public QQuickImageProvider {
@@ -157,8 +157,11 @@ int main(int argc, char **argv) {
     const QCommandLineOption testScreenshotOption(QStringLiteral("test-screenshot"),
         QStringLiteral("Capture the validated test window before exiting."),
         QStringLiteral("absolute-path"));
+    const QCommandLineOption testBatchRenameOption(QStringLiteral("test-batch-rename-preview"),
+        QStringLiteral("Open a fixed batch-rename preview during screenshot testing."));
     parser.addOptions({backendOption, startOption, hiddenOption, localeOption, workspaceOption,
-                       layoutOption, testTimeoutOption, testScreenshotOption});
+                       layoutOption, testTimeoutOption, testScreenshotOption,
+                       testBatchRenameOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -239,6 +242,11 @@ int main(int argc, char **argv) {
         qCritical("synapse-files-gui: test screenshot requires an absolute path and test timeout");
         return 2;
     }
+    const bool testBatchRename = parser.isSet(testBatchRenameOption);
+    if (testBatchRename && (workspacePreview || testTimeout == 0 || testScreenshot.isEmpty())) {
+        qCritical("synapse-files-gui: batch-rename preview requires legacy screenshot test mode");
+        return 2;
+    }
 
     if (testTimeout > 0) {
         QTimer timeout;
@@ -260,12 +268,31 @@ int main(int argc, char **argv) {
                 application.exit(success ? 0 : 5);
             });
         };
-        if (workspacePreview)
+        if (workspacePreview) {
             QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
                              &application, ready);
-        else
+        } else if (testBatchRename) {
+            QObject::connect(backend.get(), &FilesBackend::batchRenameChanged, &application,
+                             [backendPointer = backend.get(), ready]() {
+                if (backendPointer->batchRenameVisible()) ready(true);
+            });
+            QObject::connect(backend.get(), &FilesBackend::initialLoadFinished, &application,
+                             [backendPointer = backend.get(), ready](bool success) {
+                if (!success || backendPointer->items()->rowCount() == 0) {
+                    ready(false);
+                    return;
+                }
+                backendPointer->selectItem(0, false);
+                if (backendPointer->items()->rowCount() > 1)
+                    backendPointer->selectItem(1, true);
+                backendPointer->requestBatchRename(QStringLiteral("prefix"),
+                                                   QStringLiteral("preview-"),
+                                                   QString(), QString());
+            });
+        } else {
             QObject::connect(backend.get(), &FilesBackend::initialLoadFinished,
                              &application, ready);
+        }
         timeout.start(testTimeout);
         if (workspacePreview) workspace->start();
         else backend->start();

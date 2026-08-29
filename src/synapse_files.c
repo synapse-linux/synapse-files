@@ -4,6 +4,7 @@
 
 #include "synapse_files_ops.h"
 #include "synapse_files_archive.h"
+#include "synapse_files_batch_rename.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -31,7 +32,7 @@
 #define LIST_MAX_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.1.0-alpha.2"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.2"
 #endif
 
 typedef struct {
@@ -1668,7 +1669,9 @@ static void usage(FILE *out) {
           "  synapse-files trash-list [--format text|json]\n"
           "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
           "  synapse-files apply ACTION PATH... [--to DEST] --confirm TOKEN [--format text|json]\n"
-          "\nActions: mkdir touch rename copy move trash restore delete extract archive\n", out);
+          "  synapse-files plan batch-rename PATH... --rule prefix|suffix --text TEXT [--format text|json]\n"
+          "  synapse-files plan batch-rename PATH... --rule replace --match TEXT --replacement TEXT [--format text|json]\n"
+          "\nActions: mkdir touch rename copy move trash restore delete extract archive batch-rename\n", out);
 }
 
 static int valid_format(const char *format) {
@@ -1688,12 +1691,23 @@ static int parse_list_limit(const char *value, size_t *limit) {
 static int command_mutation(int argc, char **argv, int apply) {
     if (argc < 4) { usage(stderr); return 2; }
     const char *action = argv[2], *destination = NULL, *confirmation = NULL, *format = "text";
+    const char *rule = NULL, *text = NULL, *match = NULL, *replacement = NULL;
     const char *operands[SYNAPSE_FILES_MAX_OPERANDS];
     size_t operand_count = 0;
     for (int index = 3; index < argc; index++) {
-        if (strcmp(argv[index], "--to") == 0 && index + 1 < argc) destination = argv[++index];
-        else if (strcmp(argv[index], "--confirm") == 0 && index + 1 < argc) confirmation = argv[++index];
+        if (strcmp(argv[index], "--to") == 0 && index + 1 < argc && !destination)
+            destination = argv[++index];
+        else if (strcmp(argv[index], "--confirm") == 0 && index + 1 < argc && !confirmation)
+            confirmation = argv[++index];
         else if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) format = argv[++index];
+        else if (strcmp(argv[index], "--rule") == 0 && index + 1 < argc && !rule)
+            rule = argv[++index];
+        else if (strcmp(argv[index], "--text") == 0 && index + 1 < argc && !text)
+            text = argv[++index];
+        else if (strcmp(argv[index], "--match") == 0 && index + 1 < argc && !match)
+            match = argv[++index];
+        else if (strcmp(argv[index], "--replacement") == 0 && index + 1 < argc && !replacement)
+            replacement = argv[++index];
         else if (strcmp(argv[index], "--json") == 0) format = "json";
         else if (argv[index][0] == '-' && strcmp(argv[index], "-") != 0) { usage(stderr); return 2; }
         else if (operand_count < SYNAPSE_FILES_MAX_OPERANDS) operands[operand_count++] = argv[index];
@@ -1701,6 +1715,45 @@ static int command_mutation(int argc, char **argv, int apply) {
     }
     if (!valid_format(format)) { fputs("synapse-files: format must be text or json\n", stderr); return 2; }
     char error[512] = "";
+    if (strcmp(action, "batch-rename") == 0) {
+        if (destination || (!apply && confirmation) || !rule) {
+            fputs("synapse-files: invalid batch-rename options\n", stderr);
+            return 2;
+        }
+        synapse_batch_rename_plan batch;
+        if (synapse_batch_rename_plan_build(operands, operand_count, rule, text, match,
+                                            replacement, &batch, error, sizeof(error)) != 0) {
+            fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+            return 1;
+        }
+        int json = strcmp(format, "json") == 0;
+        if (!apply) {
+            if (json) synapse_batch_rename_print_json(&batch, "plan", NULL);
+            else synapse_batch_rename_print_text(&batch, "plan", NULL);
+            synapse_batch_rename_plan_destroy(&batch);
+            return 0;
+        }
+        if (!confirmation || strcmp(confirmation, batch.confirmation) != 0) {
+            fprintf(stderr, "synapse-files: exact confirmation required: %s\n",
+                    batch.confirmation);
+            synapse_batch_rename_plan_destroy(&batch);
+            return 2;
+        }
+        synapse_batch_rename_result result;
+        if (synapse_batch_rename_plan_apply(&batch, &result, error, sizeof(error)) != 0) {
+            fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+            synapse_batch_rename_plan_destroy(&batch);
+            return 1;
+        }
+        if (json) synapse_batch_rename_print_json(&batch, "apply", &result);
+        else synapse_batch_rename_print_text(&batch, "apply", &result);
+        synapse_batch_rename_plan_destroy(&batch);
+        return 0;
+    }
+    if (rule || text || match || replacement) {
+        fputs("synapse-files: batch-rename options require the batch-rename action\n", stderr);
+        return 2;
+    }
     synapse_file_plan plan;
     if (synapse_file_plan_build(action, operands, operand_count, destination, &plan, error, sizeof(error)) != 0) {
         fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));

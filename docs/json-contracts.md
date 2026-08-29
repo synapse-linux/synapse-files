@@ -87,6 +87,62 @@ Supported core actions are `mkdir`, `touch`, `rename`, `copy`, `move`, `trash`,
 `restore`, `delete`, `extract` and `archive`. The Alpha 2 GUI deliberately exposes
 only create, rename, copy, move and Trash.
 
+### `synapse.files.batch-rename.{plan,apply}/v1`
+
+Batch rename uses the generic `plan` and `apply` verbs with action
+`batch-rename`. It accepts 1–256 existing sources from one canonical directory
+and exactly one typed rule:
+
+```text
+plan batch-rename PATH... --rule prefix|suffix --text TEXT --format json
+plan batch-rename PATH... --rule replace --match TEXT --replacement TEXT --format json
+apply batch-rename ...same rule... --confirm TOKEN --format json
+```
+
+Rule text is valid control-free UTF-8, excludes `/` and is limited to 128 bytes.
+`prefix` prepends text; `suffix` inserts it before the last non-leading extension;
+`replace` substitutes every non-overlapping literal match. Every row must change.
+
+```json
+{
+  "schema": "synapse.files.batch-rename.plan/v1",
+  "phase": "plan",
+  "action": "batch-rename",
+  "destructive": true,
+  "rule": {
+    "kind": "prefix",
+    "text": "review-",
+    "match": null,
+    "replacement": null
+  },
+  "revision": "0123456789abcdef",
+  "rows": [
+    {
+      "source": "/home/user/a.txt",
+      "sourceName": "a.txt",
+      "destination": "/home/user/review-a.txt",
+      "destinationName": "review-a.txt"
+    }
+  ],
+  "confirmation": "batch-rename:1:0123456789abcdef",
+  "appliedCount": 0,
+  "rollbackPerformed": false
+}
+```
+
+Rows are sorted by canonical source-path bytes. The revision covers the rule,
+canonical parent, ordered paths and stable source/parent identities including
+inode, ownership, mode, size, links, mtime and ctime. Apply reconstructs the
+plan; any intervening source or directory revision changes the required token.
+Destinations must not exist, sources and destinations must be unique, and
+hard-linked source aliases are rejected.
+
+A successful apply changes the schema/phase to `apply`, retains the exact rule,
+revision, rows and confirmation, reports the full `appliedCount` and keeps
+`rollbackPerformed=false`. A failed transaction emits no success contract. The
+core uses no-overwrite directory-fd-relative renames and attempts reverse-order
+rollback before returning failure.
+
 Trash inventory uses `synapse.files.trash/v1`; archive inventory uses
 `synapse.files.archive/v1`.
 

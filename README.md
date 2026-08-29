@@ -56,6 +56,13 @@ Permanent delete and archive creation/extraction remain available in the guarded
 CLI/TUI but are deliberately not exposed by this first GUI slice. Removable-media
 mount/eject and PDF rendering remain later, independently gated capabilities.
 
+The offline 0.2.0-alpha.2 candidate also adds guarded batch rename to the legacy
+GUI. QML submits only a reviewed rule enum and bounded text; the host resolves
+selected records and the C11 core constructs every destination. A before/after
+model exposes names only, while the exact revision and backend confirmation token
+remain private. Apply uses no-overwrite `renameat2`, directory-fd-relative
+identity checks, directory fsync and reverse rollback on partial failure.
+
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
 filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be
@@ -88,8 +95,8 @@ the deterministic fallback.
 
 The C runtime provides list/preview/places/open contracts, safe opening,
 multi-selection, copy/move/rename, create, Freedesktop Trash/restore, guarded
-deletion, rich icon fallbacks and bounded archive list/create/extract through
-libarchive.
+deletion, deterministic revision-bound batch rename, rich icon fallbacks and
+bounded archive list/create/extract through libarchive.
 
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick
