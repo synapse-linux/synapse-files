@@ -99,6 +99,13 @@ ApplicationWindow {
             previewPopup.open()
     }
 
+    function openReviewArchive() {
+        if (!window.activePane)
+            return
+        window.activePane.selectItem(0, false)
+        window.activePane.requestArchiveList()
+    }
+
     function openNameDialog(mode) {
         if (!window.activePane || filesWorkspace.operationLocked)
             return
@@ -885,6 +892,9 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Shift+N"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openNameDialog("folder") }
     Shortcut { sequence: "Delete"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestTrash() }
     Shortcut { sequence: "Ctrl+Shift+R"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: window.openBatchRenameDialog() }
+    Shortcut { sequence: "Shift+Delete"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestPermanentDelete() }
+    Shortcut { sequence: "Ctrl+Z"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canUndo; onActivated: activePane.requestUndo() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canRedo; onActivated: activePane.requestRedo() }
 
     function paneFilterShortcut() {
         if (filesWorkspace.activePane === filesWorkspace.secondaryPane && filesWorkspace.split)
@@ -1082,6 +1092,41 @@ ApplicationWindow {
                             enabled: window.activePane && window.activePane.selectedCount > 0
                             onTriggered: window.openBatchRenameDialog()
                         }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.create-archive")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.openNameDialog("archive")
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.inspect-archive")
+                            enabled: window.activePane && window.activePane.selectedCount === 1
+                            onTriggered: window.activePane.requestArchiveList()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.extract-archive")
+                            enabled: window.activePane && window.activePane.selectedCount === 1
+                            onTriggered: window.openNameDialog("extract")
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.permanent-delete")
+                            enabled: window.activePane && window.activePane.selectedCount > 0
+                            onTriggered: window.activePane.requestPermanentDelete()
+                        }
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        text: qsTrId("synapse.files.action.undo")
+                        enabled: window.activePane && window.activePane.canUndo
+                            && !filesWorkspace.operationLocked
+                        onTriggered: window.activePane.requestUndo()
+                    }
+                    MenuItem {
+                        text: qsTrId("synapse.files.action.redo")
+                        enabled: window.activePane && window.activePane.canRedo
+                            && !filesWorkspace.operationLocked
+                        onTriggered: window.activePane.requestRedo()
                     }
                     MenuSeparator {}
                     MenuItem {
@@ -1513,7 +1558,9 @@ ApplicationWindow {
         width: Math.min(440, window.width - 24)
         title: mode === "folder" ? qsTrId("synapse.files.dialog.new-folder")
             : (mode === "file" ? qsTrId("synapse.files.dialog.new-file")
-                : qsTrId("synapse.files.dialog.rename"))
+                : (mode === "archive" ? qsTrId("synapse.files.dialog.archive")
+                    : (mode === "extract" ? qsTrId("synapse.files.dialog.extract")
+                        : qsTrId("synapse.files.dialog.rename"))))
         onOpened: {
             nameField.text = ""
             nameField.forceActiveFocus()
@@ -1525,7 +1572,11 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 text: nameDialog.mode === "rename"
                     ? qsTrId("synapse.files.dialog.rename-description")
-                    : qsTrId("synapse.files.dialog.name-description")
+                    : (nameDialog.mode === "archive"
+                        ? qsTrId("synapse.files.dialog.archive-description")
+                        : (nameDialog.mode === "extract"
+                            ? qsTrId("synapse.files.dialog.extract-description")
+                            : qsTrId("synapse.files.dialog.name-description")))
                 color: window.textSecondary
                 wrapMode: Text.Wrap
             }
@@ -1563,6 +1614,8 @@ ApplicationWindow {
                 return
             if (mode === "folder") backend.requestCreateFolder(nameField.text)
             else if (mode === "file") backend.requestCreateFile(nameField.text)
+            else if (mode === "archive") backend.requestCreateArchive(nameField.text)
+            else if (mode === "extract") backend.requestExtractArchive(nameField.text)
             else backend.requestRename(nameField.text)
             close()
         }
@@ -1816,6 +1869,114 @@ ApplicationWindow {
             onAccepted: if (batchRenamePreviewDialog.backend)
                 batchRenamePreviewDialog.backend.applyPendingBatchRename(
                     batchConfirmationField.text)
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
+    }
+
+    Dialog {
+        id: archiveListDialog
+        property var backend: window.actionPane
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(640, window.width - 24)
+        height: Math.min(580, window.height - 24)
+        visible: backend && backend.archiveVisible
+        closePolicy: Popup.NoAutoClose
+        title: qsTrId("synapse.files.archive.contents")
+        contentItem: ColumnLayout {
+            spacing: 10
+            Text {
+                Layout.fillWidth: true
+                text: archiveListDialog.backend
+                    ? qsTrId("synapse.files.archive.summary")
+                        .arg(archiveListDialog.backend.archiveName)
+                        .arg(archiveListDialog.backend.archiveEntryCount)
+                        .arg(archiveListDialog.backend.archiveUnsafeCount)
+                    : ""
+                color: window.textPrimary
+                wrapMode: Text.Wrap
+            }
+            Text {
+                Layout.fillWidth: true
+                text: archiveListDialog.backend
+                    ? archiveListDialog.backend.archiveFormat : ""
+                color: window.textSecondary
+                elide: Text.ElideRight
+                font.pixelSize: 11
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 3
+                model: archiveListDialog.backend
+                    ? archiveListDialog.backend.archiveEntries : null
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: archiveRow
+                    required property string member
+                    required property string kind
+                    required property double sizeBytes
+                    required property bool safe
+                    width: ListView.view.width
+                    height: 42
+                    radius: 8
+                    color: window.panel
+                    border.color: archiveRow.safe ? window.border : window.danger
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 8
+                        Image {
+                            Layout.preferredWidth: 23
+                            Layout.preferredHeight: 23
+                            source: window.iconSource(archiveRow.kind === "directory"
+                                ? "file-folder" : "file-document", 46)
+                            sourceSize: Qt.size(46, 46)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: archiveRow.member
+                            color: window.textPrimary
+                            elide: Text.ElideMiddle
+                            font.pixelSize: 12
+                        }
+                        Text {
+                            text: archiveRow.sizeBytes + " B"
+                            color: window.textSecondary
+                            font.pixelSize: 10
+                        }
+                        Text {
+                            visible: !archiveRow.safe
+                            text: qsTrId("synapse.files.archive.unsafe")
+                            color: window.danger
+                            font.pixelSize: 10
+                        }
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: archiveListDialog.backend
+                    && archiveListDialog.backend.archiveEntryCount > 256
+                text: qsTrId("synapse.files.archive.display-truncated")
+                color: window.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+                font.pixelSize: 11
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.close")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            onRejected: if (archiveListDialog.backend)
+                archiveListDialog.backend.closeArchiveList()
         }
         background: Rectangle {
             color: window.panelRaised

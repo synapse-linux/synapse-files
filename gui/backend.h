@@ -236,6 +236,24 @@ private:
     QVector<Column> columns_;
 };
 
+class ArchiveEntryModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role { MemberRole = Qt::UserRole + 1, KindRole, SizeBytesRole, SafeRole };
+    struct Record { QString member; QString kind; qint64 sizeBytes = 0; bool safe = false; };
+
+    explicit ArchiveEntryModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    void clear();
+
+private:
+    QVector<Record> records_;
+};
+
 class SearchResultModel final : public QAbstractListModel {
     Q_OBJECT
 
@@ -281,6 +299,14 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QAbstractItemModel *places READ places CONSTANT)
     Q_PROPERTY(QAbstractItemModel *millerColumns READ millerColumns CONSTANT)
     Q_PROPERTY(QAbstractItemModel *recursiveResults READ recursiveResults CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *archiveEntries READ archiveEntries CONSTANT)
+    Q_PROPERTY(bool archiveVisible READ archiveVisible NOTIFY archiveChanged)
+    Q_PROPERTY(QString archiveName READ archiveName NOTIFY archiveChanged)
+    Q_PROPERTY(QString archiveFormat READ archiveFormat NOTIFY archiveChanged)
+    Q_PROPERTY(int archiveEntryCount READ archiveEntryCount NOTIFY archiveChanged)
+    Q_PROPERTY(int archiveUnsafeCount READ archiveUnsafeCount NOTIFY archiveChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY journalChanged)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY journalChanged)
     Q_PROPERTY(bool recursiveSearchBusy READ recursiveSearchBusy NOTIFY recursiveSearchChanged)
     Q_PROPERTY(QString recursiveSearchQuery READ recursiveSearchQuery NOTIFY recursiveSearchChanged)
     Q_PROPERTY(QString recursiveSearchProvider READ recursiveSearchProvider NOTIFY recursiveSearchChanged)
@@ -335,6 +361,14 @@ public:
     QAbstractItemModel *places();
     QAbstractItemModel *millerColumns();
     QAbstractItemModel *recursiveResults();
+    QAbstractItemModel *archiveEntries();
+    bool archiveVisible() const;
+    QString archiveName() const;
+    QString archiveFormat() const;
+    int archiveEntryCount() const;
+    int archiveUnsafeCount() const;
+    bool canUndo() const;
+    bool canRedo() const;
     bool recursiveSearchBusy() const;
     QString recursiveSearchQuery() const;
     QString recursiveSearchProvider() const;
@@ -416,6 +450,13 @@ public:
     Q_INVOKABLE void requestCreateFile(const QString &name);
     Q_INVOKABLE void requestRename(const QString &name);
     Q_INVOKABLE void requestTrash();
+    Q_INVOKABLE void requestPermanentDelete();
+    Q_INVOKABLE void requestCreateArchive(const QString &name);
+    Q_INVOKABLE void requestExtractArchive(const QString &folderName);
+    Q_INVOKABLE void requestArchiveList();
+    Q_INVOKABLE void closeArchiveList();
+    Q_INVOKABLE void requestUndo();
+    Q_INVOKABLE void requestRedo();
     Q_INVOKABLE void requestBatchRename(const QString &rule, const QString &text,
                                         const QString &match, const QString &replacement);
     Q_INVOKABLE void applyPendingPlan(const QString &typedConfirmation);
@@ -444,6 +485,8 @@ signals:
     void previewChanged();
     void planChanged();
     void batchRenameChanged();
+    void archiveChanged();
+    void journalChanged();
     void recursiveSearchChanged();
     void initialLoadFinished(bool success);
 
@@ -476,7 +519,22 @@ private:
         bool destructive = false;
         int count = 0;
         bool clipboardMove = false;
+        bool destinationWasDirectory = false;
+        int journalMode = 0;
         quint64 contextRevision = 0;
+    };
+
+    struct JournalEntry {
+        QString action;
+        QStringList sources;
+        QString destinationArgument;
+        QString destinationDisplay;
+        bool hasDestination = false;
+        QString reverseAction;
+        QStringList reverseSources;
+        QString reverseDestinationArgument;
+        QString reverseDestinationDisplay;
+        bool reverseHasDestination = false;
     };
 
     using JsonCallback = std::function<void(int, const QJsonObject &, const QString &)>;
@@ -504,6 +562,9 @@ private:
     bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
     bool parseDirectorySummary(const QJsonObject &object,
                                const ItemModel::Record &record);
+    bool parseArchiveList(const QJsonObject &object, const QString &expectedPath,
+                          QVector<ArchiveEntryModel::Record> *records,
+                          QString *format, int *entryCount, int *unsafeCount) const;
     bool parseRecursiveSearch(const QJsonObject &object, const QString &query,
                               QVector<SearchResultModel::Record> *records,
                               QString *provider, bool *truncated) const;
@@ -513,10 +574,12 @@ private:
     void publishClipboard();
     void beginPlan(const QString &action, const QStringList &sources,
                    const QString &destinationArgument, const QString &destinationDisplay,
-                   bool hasDestination, bool clipboardMove = false);
+                   bool hasDestination, bool clipboardMove = false, int journalMode = 0);
     bool validatePlan(const QJsonObject &object, const PendingPlan &expected,
                       PendingPlan *validated) const;
-    bool validateApply(const QJsonObject &object, const PendingPlan &expected) const;
+    bool validateApply(const QJsonObject &object, const PendingPlan &expected,
+                       QStringList *trashIds) const;
+    void recordJournal(const PendingPlan &applied, const QStringList &trashIds);
     bool validBatchText(const QString &text, bool allowEmpty) const;
     QStringList batchRenameArguments(const PendingBatchRename &plan, bool apply) const;
     bool validateBatchRenamePlan(const QJsonObject &object,
@@ -539,6 +602,7 @@ private:
     PlaceModel places_;
     MillerColumnModel millerColumns_;
     SearchResultModel recursiveResults_;
+    ArchiveEntryModel archiveEntries_;
     BatchRenameModel batchRenameRows_;
     LocationCompletionModel locationCompletions_;
     CommandModel commands_;
@@ -591,6 +655,12 @@ private:
     ClipboardPublisher clipboardPublisher_;
     PendingPlan pendingPlan_;
     PendingBatchRename pendingBatchRename_;
+    QString archiveName_;
+    QString archiveFormat_;
+    int archiveEntryCount_ = 0;
+    int archiveUnsafeCount_ = 0;
+    QVector<JournalEntry> undoJournal_;
+    QVector<JournalEntry> redoJournal_;
 
     friend class CommandModel;
 };

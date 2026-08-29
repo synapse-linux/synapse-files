@@ -72,7 +72,7 @@ private slots:
 
         auto *commands = qobject_cast<CommandModel *>(backend.commands());
         QVERIFY(commands);
-        QCOMPARE(commands->rowCount(), 14);
+        QCOMPARE(commands->rowCount(), 18);
         const QHash<int, QByteArray> commandRoles = commands->roleNames();
         QCOMPARE(commandRoles.size(), 4);
         QVERIFY(!commandRoles.values().contains(QByteArray("actionId")));
@@ -91,11 +91,11 @@ private slots:
         backend.setCommandFilter(QStringLiteral("does-not-exist"));
         QCOMPARE(commands->rowCount(), 0);
         backend.setCommandFilter(QString());
-        QCOMPARE(commands->rowCount(), 14);
+        QCOMPARE(commands->rowCount(), 18);
         QCOMPARE(commands->data(commands->index(0, 0), CommandModel::LabelIdRole).toString(),
                  QStringLiteral("synapse.files.command.list"));
         backend.retranslateCommands();
-        QCOMPARE(commands->rowCount(), 14);
+        QCOMPARE(commands->rowCount(), 18);
     }
 
     void tamperedCompletionFailsClosed() {
@@ -266,6 +266,17 @@ private slots:
         backend.applyPendingPlan(backend.planConfirmation());
         QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/renamed.txt")), 8000);
         QTRY_VERIFY_WITH_TIMEOUT(rowNamed(model, QStringLiteral("renamed.txt")) >= 0, 8000);
+        QVERIFY(backend.canUndo());
+        backend.requestUndo();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        QCOMPARE(backend.planAction(), QStringLiteral("rename"));
+        backend.applyPendingPlan(backend.planConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/rename.txt")), 8000);
+        QVERIFY(backend.canRedo());
+        backend.requestRedo();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        backend.applyPendingPlan(backend.planConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/renamed.txt")), 8000);
 
         const int trashRow = rowNamed(model, QStringLiteral("renamed.txt"));
         QVERIFY(trashRow >= 0);
@@ -276,6 +287,73 @@ private slots:
         backend.applyPendingPlan(backend.planConfirmation());
         QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(root + QStringLiteral("/renamed.txt")), 8000);
         QVERIFY(QDir(temporary.path() + QStringLiteral("/data/Trash/files")).exists());
+        QVERIFY(backend.canUndo());
+        backend.requestUndo();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        QCOMPARE(backend.planAction(), QStringLiteral("restore"));
+        backend.applyPendingPlan(backend.planConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/renamed.txt")), 8000);
+    }
+
+    void archiveGuiAndPermanentDeleteUseGuardedPlans() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        QFile item(root + QStringLiteral("/archive-me.txt"));
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("archive\n"), qint64(8));
+        item.close();
+        QFile disposable(root + QStringLiteral("/delete-me.txt"));
+        QVERIFY(disposable.open(QIODevice::WriteOnly));
+        QCOMPARE(disposable.write("delete\n"), qint64(7));
+        disposable.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        auto *model = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(model);
+        int row = rowNamed(model, QStringLiteral("archive-me.txt"));
+        QVERIFY(row >= 0);
+        backend.selectItem(row, false);
+        backend.requestCreateArchive(QStringLiteral("bundle.zip"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        QCOMPARE(backend.planAction(), QStringLiteral("archive"));
+        backend.applyPendingPlan(QString());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/bundle.zip")), 15000);
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(model, QStringLiteral("bundle.zip")) >= 0, 8000);
+        row = rowNamed(model, QStringLiteral("bundle.zip"));
+        backend.selectItem(row, false);
+        backend.requestArchiveList();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.archiveVisible(), 10000);
+        QCOMPARE(backend.archiveEntryCount(), 1);
+        QCOMPARE(backend.archiveUnsafeCount(), 0);
+        auto *entries = qobject_cast<ArchiveEntryModel *>(backend.archiveEntries());
+        QVERIFY(entries);
+        QCOMPARE(entries->rowCount(), 1);
+        QVERIFY(!entries->roleNames().values().contains(QByteArray("sourcePath")));
+        backend.closeArchiveList();
+        QVERIFY(!backend.archiveVisible());
+        backend.requestExtractArchive(QStringLiteral("extracted"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        QCOMPARE(backend.planAction(), QStringLiteral("extract"));
+        backend.applyPendingPlan(QString());
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo::exists(root + QStringLiteral("/extracted/archive-me.txt")),
+                                 15000);
+
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(model, QStringLiteral("delete-me.txt")) >= 0, 8000);
+        row = rowNamed(model, QStringLiteral("delete-me.txt"));
+        backend.selectItem(row, false);
+        backend.requestPermanentDelete();
+        QTRY_VERIFY_WITH_TIMEOUT(backend.planVisible(), 8000);
+        QCOMPARE(backend.planAction(), QStringLiteral("delete"));
+        QCOMPARE(backend.planConfirmation(), QStringLiteral("DELETE 1"));
+        backend.applyPendingPlan(backend.planConfirmation());
+        QTRY_VERIFY_WITH_TIMEOUT(!QFileInfo::exists(root + QStringLiteral("/delete-me.txt")), 8000);
     }
 
     void guardedBatchRenameUsesCorePlanAndRevision() {

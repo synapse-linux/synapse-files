@@ -21,7 +21,11 @@
 - Add one current-directory plus parent `QFileSystemWatcher` per pane, 120 ms debounce and parent-assisted recovery when the current directory disappears/reappears.
 - Add exact `synapse.files.directory-summary/v1` and responsive folder inspector counts/size; summaries inspect at most 4,096 immediate entries without following symlinks.
 - Add shader-free image fit/zoom/pan controls to wide and compact inspector presentations under the existing decode bounds.
-- Keep this candidate source-only while reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
+- Expose archive create, inspect and extract through the existing guarded C authority; QML receives at most 256 validated member display rows while the host validates all contract entries and unsafe counts.
+- Expose permanent delete only through an exact destructive `DELETE N` plan and retained backend token.
+- Add a bounded 32-entry in-memory undo/redo journal for verified rename, same-parent move and Trash operations. Undo and redo reconstruct fresh C plans and require the ordinary destructive confirmation; non-reversible create/copy/archive/extract/delete actions are not journaled.
+- Parse and retain exact Trash IDs privately so restore-based undo never exposes IDs or paths to QML.
+- Keep this candidate source-only while MIT alignment, final target/reproducibility gates and full physical functional acceptance remain open.
 
 ## 0.2.0-alpha.9 (physical template correction)
 

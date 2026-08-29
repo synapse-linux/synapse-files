@@ -506,6 +506,9 @@ if [[ -n $gui ]]; then
   [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.10' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
+  cp "$work/value.zip" "$hostile/archive.zip"
+  mkdir -p "$work/archive-preview-root"
+  cp "$work/value.zip" "$work/archive-preview-root/archive.zip"
   set +e
   QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software timeout 5s \
       "$gui" --backend "$binary" --layout "$work/layout.json" --start "$hostile" \
@@ -681,6 +684,20 @@ PY
     exit 1
   fi
   [[ -s "$work/context-actions.png" ]]
+  mkdir -p "$work/config-archive-preview"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-archive-preview" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$work/archive-preview-root" --locale en_US \
+    --workspace-preview --layout "$work/config-archive-preview/layout-v1.json" \
+    --test-archive-preview --test-window-size 900x600 \
+    --test-ready-timeout 10000 --test-screenshot "$work/archive-preview.png" \
+    >"$work/archive-preview.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/archive-preview.log"; then
+    cat "$work/archive-preview.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/archive-preview.png" ]]
   mkdir -p "$work/config-recursive-search"
   (cd "$work" && XDG_CONFIG_HOME="$work/config-recursive-search" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -814,11 +831,11 @@ static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
 dynamic={
   *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','more','close','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
   *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
-  *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
+  *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash','restore','delete','archive','extract')),
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
-  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated','search-invalid','search-failed','search-results','search-truncated')),
+  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated','search-invalid','search-failed','search-results','search-truncated','archive-invalid','archive-list-failed')),
   *(f'synapse.files.batch-rename.rule.{x}' for x in ('prefix','suffix','replace')),
-  *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','grid','list','hidden-toggle','open','copy','cut','paste','trash','clear-selection')),
+  *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','undo','redo','grid','list','hidden-toggle','open','copy','cut','paste','trash','delete','archive-list','clear-selection')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
   *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
   *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller')),
@@ -858,6 +875,7 @@ assert 'activateRecursiveResult(' in recursive
 assert 'function openReviewContextActions()' in workspace
 assert 'function openReviewRecursiveSearch()' in workspace
 assert 'function openReviewInspector()' in workspace
+assert 'function openReviewArchive()' in workspace
 for source in (legacy,workspace):
     for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
                     'palette.text:', 'palette.button:', 'palette.buttonText:',

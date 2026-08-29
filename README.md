@@ -150,9 +150,12 @@ prefers provider `index`; absence, timeout, nonzero exit, malformed fields,
 unknown identity or stale root falls back to streaming without involving QML. Quick Access groups, recent locations and closed-tab recovery persist in a
 separate bounded owner-only state contract. Each pane watches only its current
 folder and parent with a debounced refresh. The Inspector provides bounded folder
-summaries and shader-free image fit/zoom/pan in wide and compact layouts. This
-remains offline source work: reversible/archive and release-gate leaves plus
-physical functional acceptance are still required before packaging.
+summaries and shader-free image fit/zoom/pan in wide and compact layouts. Archive creation, inspection and extraction plus permanent-delete plans are now
+available through the same host-owned confirmation boundary. A bounded in-memory
+undo/redo journal covers only verified rename, same-parent move and Trash/restore
+round trips; irreversible or identity-unsafe actions are intentionally not
+journaled. This remains offline source work: release-gate work and physical
+functional acceptance are still required before packaging.
 
 ## Architecture
 

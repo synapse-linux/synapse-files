@@ -204,7 +204,16 @@ core uses no-overwrite directory-fd-relative renames and attempts reverse-order
 rollback before returning failure.
 
 Trash inventory uses `synapse.files.trash/v1`; archive inventory uses
-`synapse.files.archive/v1`.
+`synapse.files.archive/v1`. The GUI validates all archive items, `entryCount`,
+`unsafeCount`, declared bytes, member kind/safety/path-truncation and provider
+metadata before projecting at most 256 rows. Archive member paths remain display
+data and cannot become apply operands.
+
+Undo/redo has no separate machine schema. The Qt host retains at most 32 private
+forward/reverse recipes for rename, same-parent move and Trash/restore only. Each
+request reconstructs a new ordinary `synapse.files.plan/v1`; apply remains
+`v1`, revision-bound and exactly confirmed. Returned Trash IDs are validated and
+private. Unsupported actions do not enter the journal.
 
 ## Recursive search contract
 

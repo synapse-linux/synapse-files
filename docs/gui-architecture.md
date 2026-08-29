@@ -271,6 +271,26 @@ no symlink following. Image inspector fit/zoom/pan is ordinary clipped
 Image/Flickable presentation over the already bounded in-memory PNG URL; it uses
 no shader or source path.
 
+## Archive, permanent-delete and reversible-operation boundary
+
+Archive create/extract and permanent delete enter the existing C plan/apply
+contract. QML supplies only a bounded leaf name or selection row and displays
+host-projected consequences. Archive inspection validates the complete exact v1
+array (up to the C limit), unsafe/path-truncation counts and provider metadata,
+then exposes at most 256 member/kind/size/safety display records. Member paths
+never become filesystem operands.
+
+Permanent delete is available only behind the standard More/context surfaces and
+requires the exact host phrase `DELETE N`; the backend token remains private.
+
+The per-pane journal retains at most 32 host-only entries and records only
+operations with a reconstructable safe reverse plan: rename, same-parent move and
+Trash IDs. Undo and redo always ask the C authority for a fresh plan against the
+current filesystem and keep its normal confirmation/staleness checks. Redo of a
+Trash operation replaces old consumed IDs with the newly returned IDs. Create,
+copy, batch rename, archive, extract and permanent delete are not advertised as
+reversible.
+
 Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
 direct-write fallback, then restricts the file to owner read/write permissions.
 Input and output are limited to 256 KiB. Unknown majors, more than four tabs,
