@@ -61,6 +61,10 @@ ApplicationWindow {
         return "image://synapseicons/" + (name || "file-document") + "/" + size
     }
 
+    function openReviewMoreMenu() {
+        moreMenu.open()
+    }
+
     component ToolbarButton: ToolButton {
         id: control
         property string iconId: "action-more"
@@ -417,25 +421,6 @@ ApplicationWindow {
                     color: window.textSecondary
                     font.pixelSize: 11
                 }
-                ToolButton {
-                    id: hiddenButton
-                    ToolTip.visible: hovered
-                    ToolTip.text: pane && pane.showHidden
-                        ? qsTrId("synapse.files.action.hide-hidden")
-                        : qsTrId("synapse.files.action.show-hidden")
-                    Accessible.name: ToolTip.text
-                    onClicked: {
-                        filesWorkspace.activatePane(paneRoot.slot)
-                        pane.toggleHidden()
-                    }
-                    contentItem: Image {
-                        source: window.iconSource(pane && pane.showHidden
-                            ? "action-hidden-hide" : "action-hidden-show", 38)
-                        sourceSize: Qt.size(38, 38)
-                        fillMode: Image.PreserveAspectFit
-                    }
-                    background: Rectangle { color: "transparent" }
-                }
             }
         }
     }
@@ -558,13 +543,12 @@ ApplicationWindow {
             }
             ToolbarButton {
                 id: moreButton
-                visible: !window.wideLayout
                 iconId: "action-more"
                 labelId: "synapse.files.action.more"
                 onClicked: moreMenu.open()
                 Menu {
                     id: moreMenu
-                    objectName: "synapseFilesHeaderMoreMenu"
+                    objectName: "synapseFilesReviewMoreMenu"
                     y: moreButton.height + 6
                     MenuItem {
                         text: qsTrId("synapse.files.workspace.swap-panes")
@@ -590,6 +574,18 @@ ApplicationWindow {
                         text: qsTrId("synapse.files.action.command-palette")
                         enabled: window.activePane
                         onTriggered: commandPalette.show()
+                    }
+                    MenuSeparator {}
+                    MenuItem {
+                        text: window.activePane && window.activePane.showHidden
+                            ? qsTrId("synapse.files.action.hide-hidden")
+                            : qsTrId("synapse.files.action.show-hidden")
+                        icon.source: window.iconSource(window.activePane && window.activePane.showHidden
+                            ? "action-hidden-hide" : "action-hidden-show", 44)
+                        enabled: window.activePane
+                        checkable: true
+                        checked: window.activePane && window.activePane.showHidden
+                        onTriggered: if (window.activePane) window.activePane.toggleHidden()
                     }
                 }
             }

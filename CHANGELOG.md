@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0-alpha.9 (physical template correction)
+
+- Record scoped physical acceptance that the application-local multilingual menu is gone; retain managed session localization without a visible selector.
+- Remove the isolated hidden-files buttons from both graphical templates. Hidden visibility remains available through the standard always-reachable More menu and the bounded application-local command palette.
+- Keep the guarded review window tiled. Preview tooling must not change compositor layout merely to enlarge a candidate window.
+- Add static presentation gates that reject reintroduction of a standalone `hiddenButton` or width-gated removal of the owning More menus.
+- Isolate the QML disk cache in GUI tests so cached resources from an earlier candidate cannot mask the QML currently embedded in the binary; More-menu screenshots now open through root-owned methods.
+
 ## 0.2.0-alpha.8 (theme-authority correction)
 
 - Record exact target A/B evidence that disproved the initial startup-race classification: the guarded service replaced the owner's `XDG_STATE_HOME` with an empty private directory, causing `synapse-theme` to select `tokyo-night` instead of the owner-authoritative `matte-black` state.

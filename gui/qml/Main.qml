@@ -62,6 +62,10 @@ ApplicationWindow {
         return "image://synapseicons/" + (name || "file-document") + "/" + size
     }
 
+    function openReviewMoreMenu() {
+        actionMoreMenu.open()
+    }
+
     component ToolbarButton: ToolButton {
         id: control
         property string iconId: "action-more"
@@ -277,7 +281,7 @@ ApplicationWindow {
                 onClicked: headerMoreMenu.open()
                 Menu {
                     id: headerMoreMenu
-                    objectName: "synapseFilesHeaderMoreMenu"
+                    objectName: "synapseFilesNavigationMoreMenu"
                     y: headerMoreButton.height + 5
                     MenuItem {
                         text: qsTrId("synapse.files.action.goto")
@@ -329,72 +333,50 @@ ApplicationWindow {
                     onClicked: batchRenameRuleDialog.open()
                 }
                 Item { Layout.fillWidth: true }
-                ToolButton {
-                    id: hiddenButton
-                    property string labelText: filesBackend.showHidden
-                        ? qsTrId("synapse.files.action.hide-hidden")
-                        : qsTrId("synapse.files.action.show-hidden")
-                    implicitWidth: window.compactLayout ? 38 : 158
-                    implicitHeight: 38
-                    Accessible.name: labelText
-                    ToolTip.visible: hovered && window.compactLayout
-                    ToolTip.text: labelText
-                    onClicked: filesBackend.toggleHidden()
-                    contentItem: RowLayout {
-                        spacing: 7
-                        Image {
-                            Layout.preferredWidth: 28
-                            Layout.preferredHeight: 28
-                            source: window.iconSource(filesBackend.showHidden
-                                ? "action-hidden-hide" : "action-hidden-show", 44)
-                            sourceSize: Qt.size(44, 44)
-                            fillMode: Image.PreserveAspectFit
-                        }
-                        Text {
-                            visible: !window.compactLayout
-                            Layout.fillWidth: true
-                            text: hiddenButton.labelText
-                            color: window.textSecondary
-                            font.pixelSize: 13
-                            elide: Text.ElideRight
-                        }
-                    }
-                    background: Rectangle {
-                        radius: 10
-                        color: hiddenButton.hovered ? window.panelHover : "transparent"
-                        border.color: filesBackend.showHidden ? window.accent : window.border
-                        border.width: 1
-                    }
-                }
                 ToolbarButton {
                     id: actionMoreButton
-                    visible: window.compactLayout
                     iconId: "action-more"
                     labelId: "synapse.files.action.more"
                     onClicked: actionMoreMenu.open()
                     Menu {
                         id: actionMoreMenu
+                        objectName: "synapseFilesReviewMoreMenu"
                         y: actionMoreButton.height + 4
                         MenuItem {
+                            visible: window.compactLayout
                             text: qsTrId("synapse.files.action.copy")
                             enabled: filesBackend.selectedCount > 0
                             onTriggered: filesBackend.copySelected()
                         }
                         MenuItem {
+                            visible: window.compactLayout
                             text: qsTrId("synapse.files.action.cut")
                             enabled: filesBackend.selectedCount > 0
                             onTriggered: filesBackend.cutSelected()
                         }
                         MenuItem {
+                            visible: window.compactLayout
                             text: qsTrId("synapse.files.action.paste")
                             enabled: !filesBackend.mutationBusy && filesBackend.canPaste
                             onTriggered: filesBackend.pasteClipboard()
                         }
-                        MenuSeparator {}
+                        MenuSeparator { visible: window.compactLayout }
                         MenuItem {
+                            visible: window.compactLayout
                             text: qsTrId("synapse.files.action.batch-rename")
                             enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
                             onTriggered: batchRenameRuleDialog.open()
+                        }
+                        MenuSeparator { visible: window.compactLayout }
+                        MenuItem {
+                            text: filesBackend.showHidden
+                                ? qsTrId("synapse.files.action.hide-hidden")
+                                : qsTrId("synapse.files.action.show-hidden")
+                            icon.source: window.iconSource(filesBackend.showHidden
+                                ? "action-hidden-hide" : "action-hidden-show", 44)
+                            checkable: true
+                            checked: filesBackend.showHidden
+                            onTriggered: filesBackend.toggleHidden()
                         }
                     }
                 }

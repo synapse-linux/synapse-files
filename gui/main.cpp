@@ -25,7 +25,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.8"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.9"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {
@@ -370,9 +370,8 @@ int main(int argc, char **argv) {
                 ready(false);
                 return;
             }
-            QObject *menu = engine.rootObjects().first()->findChild<QObject *>(
-                "synapseFilesHeaderMoreMenu");
-            if (!menu || !QMetaObject::invokeMethod(menu, "open")) {
+            QObject *root = engine.rootObjects().first();
+            if (!QMetaObject::invokeMethod(root, "openReviewMoreMenu")) {
                 ready(false);
                 return;
             }

@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.8' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.9' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -440,7 +440,9 @@ SH
 fi
 
 if [[ -n $gui ]]; then
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.8' ]]
+  mkdir -p "$work/gui-cache"
+  export XDG_CACHE_HOME="$work/gui-cache"
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.9' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e
@@ -692,6 +694,11 @@ assert 'filesTheme.' in legacy and 'filesTheme.' in workspace
 assert 'localization.setLocale' not in qml
 assert 'action-language' not in qml
 assert 'synapse.files.action.language' not in qml
+assert 'id: hiddenButton' not in qml
+assert legacy.count('onTriggered: filesBackend.toggleHidden()') == 1
+assert workspace.count('onTriggered: if (window.activePane) window.activePane.toggleHidden()') == 1
+assert 'id: actionMoreButton' in legacy and 'visible: window.compactLayout\n                    iconId: "action-more"' not in legacy
+assert 'id: moreButton' in workspace and 'visible: !window.wideLayout\n                iconId: "action-more"' not in workspace
 assert 'function activateCompletion(index)' in goto
 assert 'onClicked: popup.activateCompletion(index)' in goto
 assert 'function activateCommand(index)' in palette
@@ -709,6 +716,7 @@ for source in (legacy,workspace):
     assert 'readonly property bool persistentPreview:' in source
     assert 'id: placesPopup' in source and 'id: previewPopup' in source
     assert 'synapse.files.action.more' in source
+    assert 'function openReviewMoreMenu()' in source
 assert 'readonly property bool verticalSplit:' in workspace
 assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
 assert 'parent.width - 24' in goto and 'parent.height - 24' in goto

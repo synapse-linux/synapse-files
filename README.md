@@ -117,9 +117,16 @@ preview replaced the owner's `XDG_STATE_HOME` with an empty private directory;
 state selected `matte-black`. Guarded launchers must preserve the real owner state
 directory read-only rather than substituting empty state for a stateful typed
 provider. Alpha 8 also installs theme watches and schedules one bounded post-watch
-reload as defense against a genuine setup race. Because Semantic Icons is
-currently `UNLICENSED`, this candidate may be privately validated but cannot be
-packaged or publicly distributed.
+reload as defense against a genuine setup race.
+
+The 0.2.0-alpha.9 correction incorporates the next physical review: the absence
+of the multilingual menu is accepted, while an isolated hidden-files button and
+the manually floated preview are not. Both GUI roots now keep hidden visibility
+inside their standard always-reachable More menus (and the existing bounded
+command palette), rather than scattering a dedicated button across the template.
+Guarded previews remain compositor-tiled. Because Semantic Icons is currently
+`UNLICENSED`, this candidate may be privately validated but cannot be packaged or
+publicly distributed.
 
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
