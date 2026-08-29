@@ -15,10 +15,10 @@ Popup {
     property color secondaryTextColor: filesTheme.muted
     property color borderColor: filesTheme.border
 
-    width: Math.min(640, parent ? parent.width - 80 : 640)
-    height: 500
-    x: parent ? Math.round((parent.width - width) / 2) : 0
-    y: parent ? Math.round((parent.height - height) / 3) : 0
+    width: Math.min(640, parent ? Math.max(280, parent.width - 24) : 640)
+    height: Math.min(500, parent ? Math.max(300, parent.height - 24) : 500)
+    x: parent ? Math.max(12, Math.round((parent.width - width) / 2)) : 0
+    y: parent ? Math.max(12, Math.round((parent.height - height) / 3)) : 0
     modal: true
     focus: true
     closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside

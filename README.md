@@ -85,6 +85,14 @@ palette or a deterministic startup fallback. Theme paths, descriptions, provider
 argv and raw JSON never enter QML. Main, workspace, Go To and local-palette views
 now follow dark and light Synapse themes and reload after an atomic theme change.
 
+The 0.2.0-alpha.5 source candidate adds bounded adaptive presentation without
+changing backend authority. Compact windows start at `560×420`, collapse Places
+and Preview into reachable popups, stack split panes vertically, and expose
+clipped toolbar actions through local overflow menus. Regular mode keeps Places;
+wide mode restores the full three-column hierarchy. Software screenshots qualify
+both graphical modes at `560×420`, `640×480`, `900×600`, and `1280×720`. Responsive layout
+is not package or deployment authorization.
+
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
 filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be

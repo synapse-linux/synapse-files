@@ -26,7 +26,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.4"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.5"
 #endif
 
 class ThemeIconProvider final : public QQuickImageProvider {
@@ -180,6 +180,9 @@ int main(int argc, char **argv) {
     const QCommandLineOption testScreenshotOption(QStringLiteral("test-screenshot"),
         QStringLiteral("Capture the validated test window before exiting."),
         QStringLiteral("absolute-path"));
+    const QCommandLineOption testWindowSizeOption(QStringLiteral("test-window-size"),
+        QStringLiteral("Resize the validated test window (testing only)."),
+        QStringLiteral("WIDTHxHEIGHT"));
     const QCommandLineOption testBatchRenameOption(QStringLiteral("test-batch-rename-preview"),
         QStringLiteral("Open a fixed batch-rename preview during screenshot testing."));
     const QCommandLineOption testGoToOption(QStringLiteral("test-goto-preview"),
@@ -188,7 +191,8 @@ int main(int argc, char **argv) {
         QStringLiteral("Open the command palette during screenshot testing."));
     parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
-                       testBatchRenameOption, testGoToOption, testPaletteOption});
+                       testWindowSizeOption, testBatchRenameOption, testGoToOption,
+                       testPaletteOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -222,6 +226,21 @@ int main(int argc, char **argv) {
             qCritical("synapse-files-gui: test timeout must be between 250 and 30000 ms");
             return 2;
         }
+    }
+
+    QSize testWindowSize;
+    if (parser.isSet(testWindowSizeOption)) {
+        const QStringList dimensions = parser.value(testWindowSizeOption).split(QLatin1Char('x'));
+        bool widthOk = false;
+        bool heightOk = false;
+        const int width = dimensions.size() == 2 ? dimensions.at(0).toInt(&widthOk) : 0;
+        const int height = dimensions.size() == 2 ? dimensions.at(1).toInt(&heightOk) : 0;
+        if (testTimeout == 0 || !widthOk || !heightOk || width < 560 || width > 3840
+            || height < 420 || height > 2160) {
+            qCritical("synapse-files-gui: test window size must be WIDTHxHEIGHT within bounds");
+            return 2;
+        }
+        testWindowSize = QSize(width, height);
     }
 
     const QString initialPath = parser.isSet(startOption) ? parser.value(startOption)
@@ -280,6 +299,11 @@ int main(int argc, char **argv) {
     engine.load(QUrl(workspacePreview ? QStringLiteral("qrc:/qml/Workspace.qml")
                                      : QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 3;
+    if (testWindowSize.isValid()) {
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        if (!window) return 3;
+        window->resize(testWindowSize);
+    }
 
     const QString testScreenshot = parser.value(testScreenshotOption);
     if (!testScreenshot.isEmpty()

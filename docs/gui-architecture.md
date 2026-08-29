@@ -133,6 +133,22 @@ All prose uses `qsTrId`. Signed packages carry complete `it_IT` and `en_US`
 catalogs, and the engine can retranslate live. Machine contracts do not change
 with UI locale.
 
+### Responsive presentation
+
+Both graphical modes expose three explicit width states without changing the C
+contract. Compact begins at the guarded `560×420` minimum, regular retains the
+persistent Places column, and wide restores Places plus Preview. When a column
+collapses, a bounded local popup exposes the same typed model; it is not removed
+or replaced by an external command. Hidden toolbar and tab actions remain
+reachable through reviewed local menus and their existing shortcuts.
+
+The read-only workspace stacks two panes vertically below 980 px and restores a
+two-column split when space permits. Grid cell, search field, popup and dialog
+geometry adapts without changing item caps, path elision, confirmation text or
+read-only state. The read-only badge remains visible in every mode. Screenshot
+tests set only a bounded testing size and cover both graphical roots at
+`560×420`, `640×480`, `900×600` and `1280×720` under the software scene graph.
+
 ## Failure behavior
 
 Unknown schemas, malformed fields, oversized output, timeouts, source/destination

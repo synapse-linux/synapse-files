@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-alpha.5 (unreleased)
+
+- Add explicit compact (`560–759`), regular, and wide GUI layout modes.
+- Keep Places and Preview reachable through bounded popups when their persistent columns collapse.
+- Stack split workspace panes vertically when horizontal space is insufficient.
+- Move hidden toolbar and tab actions into reviewed local overflow menus rather than clipping them.
+- Bound Go To, command palette, mutation dialogs, grid cells, search fields, and test windows to available geometry.
+- Add deterministic software-rendered screenshot coverage at `560×420`, `640×480`, `900×600`, and `1280×720` for both GUI modes.
+- Keep the physically accepted theme, ThemePicker, and native-Lua border behavior unchanged.
+
 ## 0.2.0-alpha.4 (unreleased)
 
 - Replace the fixed navy Qt Quick palette with a bounded typed projection of the

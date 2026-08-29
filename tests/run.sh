@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.4' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.5' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -440,7 +440,7 @@ SH
 fi
 
 if [[ -n $gui ]]; then
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.4' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.5' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e
@@ -543,6 +543,41 @@ PY
       exit 1
     fi
   done
+  for dimensions in 560x420 640x480 900x600 1280x720; do
+    for mode in legacy workspace; do
+      extra=()
+      if [[ $mode == workspace ]]; then
+        extra=(--workspace-preview --layout "$work/config-split-en_US/layout-v1.json")
+      fi
+      (cd "$work" && XDG_CONFIG_HOME="$work/config-responsive-$mode-$dimensions" \
+        QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+        "${extra[@]}" --test-window-size "$dimensions" --test-ready-timeout 10000 \
+        --test-screenshot "$work/responsive-$mode-$dimensions.png" \
+        >"$work/responsive-$mode-$dimensions.log" 2>&1)
+      if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert' \
+          "$work/responsive-$mode-$dimensions.log"; then
+        cat "$work/responsive-$mode-$dimensions.log" >&2
+        exit 1
+      fi
+      python - "$work/responsive-$mode-$dimensions.png" "$dimensions" <<'PY'
+import struct,sys
+path,expected=sys.argv[1:]
+data=open(path,'rb').read(24)
+assert data[:8]==b'\x89PNG\r\n\x1a\n'
+width,height=struct.unpack('>II',data[16:24])
+assert f'{width}x{height}'==expected,(width,height,expected)
+PY
+    done
+  done
+  for bad_size in 559x480 640x419 3841x720 640x2161 invalid; do
+    if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+        --test-window-size "$bad_size" --test-ready-timeout 1000 >/dev/null 2>&1; then
+      echo "GUI accepted invalid responsive test size: $bad_size" >&2
+      exit 1
+    fi
+  done
   (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
     "$gui" --backend "$binary" --locale en_US --test-ready-timeout 8000 "$hostile" \
     >"$work/gui-positional.log" 2>&1)
@@ -608,7 +643,7 @@ palette=open(sys.argv[4],encoding='utf-8').read()
 qml='\n'.join((legacy,workspace,goto,palette))
 static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
 dynamic={
-  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
+  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','more','close','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
   *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
   *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
@@ -631,6 +666,17 @@ for path in sys.argv[5:]:
 assert catalogs[0]==catalogs[1]
 assert not re.search(r'#[0-9A-Fa-f]{6,8}',qml), 'hard-coded GUI palette literal'
 assert 'filesTheme.' in legacy and 'filesTheme.' in workspace
+for source in (legacy,workspace):
+    assert 'minimumWidth: 560' in source and 'minimumHeight: 420' in source
+    assert 'readonly property string layoutMode:' in source
+    assert 'readonly property bool persistentPlaces:' in source
+    assert 'readonly property bool persistentPreview:' in source
+    assert 'id: placesPopup' in source and 'id: previewPopup' in source
+    assert 'synapse.files.action.more' in source
+assert 'readonly property bool verticalSplit:' in workspace
+assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
+assert 'parent.width - 24' in goto and 'parent.height - 24' in goto
+assert 'parent.width - 24' in palette and 'parent.height - 24' in palette
 assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'
 assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
 for forbidden in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',

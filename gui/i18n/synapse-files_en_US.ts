@@ -13,6 +13,8 @@
   <message id="synapse.files.action.grid-view"><source>synapse.files.action.grid-view</source><translation>Grid view</translation></message>
   <message id="synapse.files.action.list-view"><source>synapse.files.action.list-view</source><translation>List view</translation></message>
   <message id="synapse.files.action.language"><source>synapse.files.action.language</source><translation>Language</translation></message>
+  <message id="synapse.files.action.more"><source>synapse.files.action.more</source><translation>More actions</translation></message>
+  <message id="synapse.files.action.close"><source>synapse.files.action.close</source><translation>Close</translation></message>
   <message id="synapse.files.action.new-folder"><source>synapse.files.action.new-folder</source><translation>New folder</translation></message>
   <message id="synapse.files.action.new-file"><source>synapse.files.action.new-file</source><translation>New file</translation></message>
   <message id="synapse.files.action.rename"><source>synapse.files.action.rename</source><translation>Rename</translation></message>

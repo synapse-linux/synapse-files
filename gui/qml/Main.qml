@@ -6,10 +6,10 @@ import QtQuick.Window
 
 ApplicationWindow {
     id: window
-    width: 1240
-    height: 780
-    minimumWidth: 900
-    minimumHeight: 600
+    width: 1180
+    height: 760
+    minimumWidth: 560
+    minimumHeight: 420
     visible: true
     title: qsTrId("synapse.files.title")
     color: filesTheme.background
@@ -24,6 +24,11 @@ ApplicationWindow {
     readonly property color textSecondary: filesTheme.muted
     readonly property color border: filesTheme.border
     readonly property color danger: filesTheme.urgent
+    readonly property string layoutMode: width < 760 ? "compact" : (width < 1120 ? "regular" : "wide")
+    readonly property bool compactLayout: layoutMode === "compact"
+    readonly property bool wideLayout: layoutMode === "wide"
+    readonly property bool persistentPlaces: !compactLayout
+    readonly property bool persistentPreview: wideLayout
 
     function translated(messageId, argument) {
         if (!messageId || messageId.length === 0)
@@ -47,8 +52,8 @@ ApplicationWindow {
         id: control
         property string glyph: ""
         property string labelId: ""
-        implicitWidth: 40
-        implicitHeight: 38
+        implicitWidth: window.compactLayout ? 34 : 40
+        implicitHeight: window.compactLayout ? 34 : 38
         hoverEnabled: true
         Accessible.name: labelId.length > 0 ? qsTrId(labelId) : ""
         ToolTip.visible: hovered && labelId.length > 0
@@ -131,18 +136,19 @@ ApplicationWindow {
     }
 
     header: Rectangle {
-        height: 74
+        height: window.compactLayout ? 62 : 74
         color: window.panel
         border.color: window.border
         border.width: 1
 
         RowLayout {
             anchors.fill: parent
-            anchors.leftMargin: 18
-            anchors.rightMargin: 18
-            spacing: 10
+            anchors.leftMargin: window.compactLayout ? 8 : 18
+            anchors.rightMargin: window.compactLayout ? 8 : 18
+            spacing: window.compactLayout ? 5 : 10
 
             Rectangle {
+                visible: !window.compactLayout
                 Layout.preferredWidth: 40
                 Layout.preferredHeight: 40
                 radius: 13
@@ -167,7 +173,7 @@ ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 42
-                Layout.minimumWidth: 220
+                Layout.minimumWidth: window.compactLayout ? 72 : 220
                 radius: 13
                 color: window.panel
                 border.color: window.border
@@ -190,7 +196,7 @@ ApplicationWindow {
 
             TextField {
                 id: searchField
-                Layout.preferredWidth: 230
+                Layout.preferredWidth: window.compactLayout ? 108 : 230
                 Layout.preferredHeight: 42
                 placeholderText: qsTrId("synapse.files.search.placeholder")
                 text: filesBackend.searchQuery
@@ -216,6 +222,7 @@ ApplicationWindow {
                     filesBackend.viewMode === "grid" ? "list" : "grid")
             }
             ToolbarButton {
+                visible: window.wideLayout
                 glyph: "⌁"
                 labelId: "synapse.files.action.goto"
                 enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
@@ -223,6 +230,7 @@ ApplicationWindow {
                 onClicked: goToPopup.show()
             }
             ToolbarButton {
+                visible: window.wideLayout
                 glyph: "⌘"
                 labelId: "synapse.files.action.command-palette"
                 enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
@@ -231,6 +239,7 @@ ApplicationWindow {
             }
             ToolbarButton {
                 id: languageButton
+                visible: window.wideLayout
                 glyph: "文"
                 labelId: "synapse.files.action.language"
                 onClicked: languageMenu.open()
@@ -251,6 +260,57 @@ ApplicationWindow {
                     }
                 }
             }
+            ToolbarButton {
+                visible: !window.persistentPlaces
+                glyph: "⌂"
+                labelId: "synapse.files.sidebar.places"
+                onClicked: placesPopup.open()
+            }
+            ToolbarButton {
+                visible: !window.persistentPreview
+                glyph: "▧"
+                labelId: "synapse.files.preview.title"
+                onClicked: previewPopup.open()
+            }
+            ToolbarButton {
+                id: headerMoreButton
+                visible: !window.wideLayout
+                glyph: "⋯"
+                labelId: "synapse.files.action.more"
+                onClicked: headerMoreMenu.open()
+                Menu {
+                    id: headerMoreMenu
+                    y: headerMoreButton.height + 5
+                    MenuItem {
+                        text: qsTrId("synapse.files.action.goto")
+                        enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+                            && !filesBackend.batchRenameVisible
+                        onTriggered: goToPopup.show()
+                    }
+                    MenuItem {
+                        text: qsTrId("synapse.files.action.command-palette")
+                        enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
+                            && !filesBackend.batchRenameVisible
+                        onTriggered: commandPalette.show()
+                    }
+                    MenuSeparator {}
+                    Menu {
+                        title: qsTrId("synapse.files.action.language")
+                        MenuItem {
+                            text: qsTrId("synapse.files.language.italian")
+                            checkable: true
+                            checked: localization.currentLocale === "it_IT"
+                            onTriggered: localization.setLocale("it_IT")
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.language.english")
+                            checkable: true
+                            checked: localization.currentLocale === "en_US"
+                            onTriggered: localization.setLocale("en_US")
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -267,19 +327,20 @@ ApplicationWindow {
 
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 18
-                anchors.rightMargin: 18
+                anchors.leftMargin: window.compactLayout ? 8 : 18
+                anchors.rightMargin: window.compactLayout ? 8 : 18
                 spacing: 5
 
                 ToolbarButton { glyph: "+"; labelId: "synapse.files.action.new-folder"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "folder"; nameDialog.open() } }
                 ToolbarButton { glyph: "＋"; labelId: "synapse.files.action.new-file"; enabled: !filesBackend.mutationBusy; onClicked: { nameDialog.mode = "file"; nameDialog.open() } }
-                Rectangle { Layout.preferredWidth: 1; Layout.preferredHeight: 28; color: window.border; Layout.leftMargin: 5; Layout.rightMargin: 5 }
+                Rectangle { visible: !window.compactLayout; Layout.preferredWidth: 1; Layout.preferredHeight: 28; color: window.border; Layout.leftMargin: 5; Layout.rightMargin: 5 }
                 ToolbarButton { glyph: "✎"; labelId: "synapse.files.action.rename"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount === 1; onClicked: { nameDialog.mode = "rename"; nameDialog.open() } }
-                ToolbarButton { glyph: "⧉"; labelId: "synapse.files.action.copy"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.copySelected() }
-                ToolbarButton { glyph: "✂"; labelId: "synapse.files.action.cut"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.cutSelected() }
-                ToolbarButton { glyph: "▣"; labelId: "synapse.files.action.paste"; enabled: !filesBackend.mutationBusy && filesBackend.canPaste; onClicked: filesBackend.pasteClipboard() }
+                ToolbarButton { visible: !window.compactLayout; glyph: "⧉"; labelId: "synapse.files.action.copy"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.copySelected() }
+                ToolbarButton { visible: !window.compactLayout; glyph: "✂"; labelId: "synapse.files.action.cut"; enabled: filesBackend.selectedCount > 0; onClicked: filesBackend.cutSelected() }
+                ToolbarButton { visible: !window.compactLayout; glyph: "▣"; labelId: "synapse.files.action.paste"; enabled: !filesBackend.mutationBusy && filesBackend.canPaste; onClicked: filesBackend.pasteClipboard() }
                 ToolbarButton { glyph: "♲"; labelId: "synapse.files.action.trash"; enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0; onClicked: filesBackend.requestTrash() }
                 ToolbarButton {
+                    visible: !window.compactLayout
                     glyph: "A↦"
                     labelId: "synapse.files.action.batch-rename"
                     enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
@@ -289,7 +350,14 @@ ApplicationWindow {
                 ToolButton {
                     id: hiddenButton
                     implicitHeight: 38
-                    text: filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden") : qsTrId("synapse.files.action.show-hidden")
+                    text: window.compactLayout ? (filesBackend.showHidden ? "◉" : "○")
+                        : (filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
+                            : qsTrId("synapse.files.action.show-hidden"))
+                    Accessible.name: filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
+                        : qsTrId("synapse.files.action.show-hidden")
+                    ToolTip.visible: hovered && window.compactLayout
+                    ToolTip.text: filesBackend.showHidden ? qsTrId("synapse.files.action.hide-hidden")
+                        : qsTrId("synapse.files.action.show-hidden")
                     onClicked: filesBackend.toggleHidden()
                     contentItem: Text {
                         text: hiddenButton.text
@@ -305,6 +373,38 @@ ApplicationWindow {
                         border.width: 1
                     }
                 }
+                ToolbarButton {
+                    id: actionMoreButton
+                    visible: window.compactLayout
+                    glyph: "⋯"
+                    labelId: "synapse.files.action.more"
+                    onClicked: actionMoreMenu.open()
+                    Menu {
+                        id: actionMoreMenu
+                        y: actionMoreButton.height + 4
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.copy")
+                            enabled: filesBackend.selectedCount > 0
+                            onTriggered: filesBackend.copySelected()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.cut")
+                            enabled: filesBackend.selectedCount > 0
+                            onTriggered: filesBackend.cutSelected()
+                        }
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.paste")
+                            enabled: !filesBackend.mutationBusy && filesBackend.canPaste
+                            onTriggered: filesBackend.pasteClipboard()
+                        }
+                        MenuSeparator {}
+                        MenuItem {
+                            text: qsTrId("synapse.files.action.batch-rename")
+                            enabled: !filesBackend.mutationBusy && filesBackend.selectedCount > 0
+                            onTriggered: batchRenameRuleDialog.open()
+                        }
+                    }
+                }
             }
         }
 
@@ -318,6 +418,7 @@ ApplicationWindow {
             }
 
             Rectangle {
+                visible: window.persistentPlaces
                 SplitView.preferredWidth: 210
                 SplitView.minimumWidth: 170
                 SplitView.maximumWidth: 270
@@ -387,7 +488,7 @@ ApplicationWindow {
 
             Rectangle {
                 SplitView.fillWidth: true
-                SplitView.minimumWidth: 430
+                SplitView.minimumWidth: window.compactLayout ? 0 : 430
                 color: window.canvas
 
                 StackLayout {
@@ -407,8 +508,8 @@ ApplicationWindow {
                         Keys.onEnterPressed: if (currentIndex >= 0) filesBackend.activateItem(currentIndex)
                         Keys.onSpacePressed: if (currentIndex >= 0) filesBackend.selectItem(currentIndex, true)
                         onCurrentIndexChanged: if (activeFocus && !pointerSelection && currentIndex >= 0) filesBackend.selectItem(currentIndex, false)
-                        cellWidth: 142
-                        cellHeight: 132
+                        cellWidth: window.compactLayout ? 112 : 142
+                        cellHeight: window.compactLayout ? 110 : 132
                         model: filesBackend.items
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: ScrollBar {}
@@ -582,6 +683,7 @@ ApplicationWindow {
             }
 
             Rectangle {
+                visible: window.persistentPreview
                 SplitView.preferredWidth: 310
                 SplitView.minimumWidth: 250
                 SplitView.maximumWidth: 420
@@ -733,6 +835,155 @@ ApplicationWindow {
         }
     }
 
+    Popup {
+        id: placesPopup
+        parent: window.contentItem
+        width: Math.min(340, parent ? parent.width - 24 : 340)
+        height: Math.min(520, parent ? parent.height - 24 : 520)
+        x: 12
+        y: 12
+        padding: 12
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 14; color: window.panel; border.color: window.border }
+        contentItem: ColumnLayout {
+            spacing: 8
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTrId("synapse.files.sidebar.places")
+                    color: window.textPrimary
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                }
+                ToolbarButton { glyph: "×"; labelId: "synapse.files.action.close"; onClicked: placesPopup.close() }
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 4
+                model: filesBackend.places
+                delegate: ItemDelegate {
+                    id: popupPlace
+                    required property int index
+                    required property string labelId
+                    required property string iconName
+                    required property bool available
+                    required property bool active
+                    width: ListView.view.width
+                    height: available ? 44 : 0
+                    visible: available
+                    enabled: available
+                    onClicked: { filesBackend.navigatePlace(index); placesPopup.close() }
+                    contentItem: RowLayout {
+                        spacing: 9
+                        Image {
+                            Layout.preferredWidth: 22
+                            Layout.preferredHeight: 22
+                            source: window.iconSource(popupPlace.iconName, 44)
+                            sourceSize: Qt.size(44, 44)
+                        }
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTrId(popupPlace.labelId)
+                            color: popupPlace.active ? window.textPrimary : window.textSecondary
+                            elide: Text.ElideRight
+                        }
+                    }
+                    background: Rectangle {
+                        radius: 9
+                        color: popupPlace.active ? window.accentSoft
+                            : (popupPlace.hovered ? window.panelHover : "transparent")
+                    }
+                }
+            }
+        }
+    }
+
+    Popup {
+        id: previewPopup
+        parent: window.contentItem
+        width: Math.min(380, parent ? parent.width - 24 : 380)
+        height: Math.min(560, parent ? parent.height - 24 : 560)
+        x: parent ? Math.max(12, parent.width - width - 12) : 12
+        y: 12
+        padding: 14
+        modal: false
+        focus: true
+        closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutside
+        background: Rectangle { radius: 14; color: window.panel; border.color: window.border }
+        contentItem: ColumnLayout {
+            spacing: 10
+            RowLayout {
+                Layout.fillWidth: true
+                Text {
+                    Layout.fillWidth: true
+                    text: qsTrId("synapse.files.preview.title")
+                    color: window.textPrimary
+                    font.pixelSize: 15
+                    font.weight: Font.DemiBold
+                }
+                ToolbarButton { glyph: "×"; labelId: "synapse.files.action.close"; onClicked: previewPopup.close() }
+            }
+            Image {
+                Layout.alignment: Qt.AlignHCenter
+                Layout.preferredWidth: Math.min(150, previewPopup.width - 40)
+                Layout.preferredHeight: Math.min(150, previewPopup.width - 40)
+                source: filesBackend.previewUrl.toString().length > 0
+                    ? filesBackend.previewUrl : window.iconSource(filesBackend.previewIconName, 192)
+                sourceSize: Qt.size(192, 192)
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true
+                cache: false
+            }
+            Text {
+                Layout.fillWidth: true
+                text: filesBackend.previewName
+                color: window.textPrimary
+                font.pixelSize: 16
+                font.weight: Font.DemiBold
+                wrapMode: Text.Wrap
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+                Layout.fillWidth: true
+                text: window.kindText(filesBackend.previewKind)
+                color: window.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+                Layout.fillWidth: true
+                text: filesBackend.previewSize
+                color: window.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+            }
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                visible: filesBackend.previewText.length > 0
+                clip: true
+                TextArea {
+                    text: filesBackend.previewText
+                    readOnly: true
+                    selectByMouse: true
+                    wrapMode: TextEdit.WrapAnywhere
+                    color: window.textSecondary
+                    font.family: "monospace"
+                    background: Rectangle { color: window.canvas; radius: 9; border.color: window.border }
+                }
+            }
+            ActionButton {
+                Layout.alignment: Qt.AlignHCenter
+                labelId: "synapse.files.action.open"
+                enabled: filesBackend.selectedCount === 1
+                onClicked: filesBackend.openSelected()
+            }
+        }
+    }
+
     GoTo {
         id: goToPopup
         parent: window.contentItem
@@ -764,7 +1015,7 @@ ApplicationWindow {
         property string mode: "folder"
         anchors.centerIn: parent
         modal: true
-        width: 440
+        width: Math.min(440, window.width - 24)
         title: mode === "folder" ? qsTrId("synapse.files.dialog.new-folder")
             : (mode === "file" ? qsTrId("synapse.files.dialog.new-file") : qsTrId("synapse.files.dialog.rename"))
         onOpened: {
@@ -821,7 +1072,7 @@ ApplicationWindow {
         id: batchRenameRuleDialog
         anchors.centerIn: parent
         modal: true
-        width: 500
+        width: Math.min(500, window.width - 24)
         title: qsTrId("synapse.files.batch-rename.title")
         onOpened: {
             batchRule.currentIndex = 0
@@ -929,7 +1180,8 @@ ApplicationWindow {
         id: batchRenamePreviewDialog
         anchors.centerIn: parent
         modal: true
-        width: 620
+        width: Math.min(620, window.width - 24)
+        height: Math.min(600, window.height - 24)
         visible: filesBackend.batchRenameVisible
         closePolicy: Popup.NoAutoClose
         title: qsTrId("synapse.files.batch-rename.preview-title")
@@ -1033,7 +1285,7 @@ ApplicationWindow {
         id: planDialog
         anchors.centerIn: parent
         modal: true
-        width: 500
+        width: Math.min(500, window.width - 24)
         visible: filesBackend.planVisible
         closePolicy: Popup.NoAutoClose
         title: filesBackend.planTitleId.length > 0 ? qsTrId(filesBackend.planTitleId) : ""
