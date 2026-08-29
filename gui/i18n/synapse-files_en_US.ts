@@ -15,6 +15,13 @@
   <message id="synapse.files.action.language"><source>synapse.files.action.language</source><translation>Language</translation></message>
   <message id="synapse.files.action.more"><source>synapse.files.action.more</source><translation>More actions</translation></message>
   <message id="synapse.files.action.file-actions"><source>synapse.files.action.file-actions</source><translation>File actions</translation></message>
+  <message id="synapse.files.view.choose"><source>synapse.files.view.choose</source><translation>Choose view</translation></message>
+  <message id="synapse.files.view.grid"><source>synapse.files.view.grid</source><translation>Grid</translation></message>
+  <message id="synapse.files.view.list"><source>synapse.files.view.list</source><translation>List</translation></message>
+  <message id="synapse.files.view.details"><source>synapse.files.view.details</source><translation>Details</translation></message>
+  <message id="synapse.files.view.columns"><source>synapse.files.view.columns</source><translation>Columns</translation></message>
+  <message id="synapse.files.view.tree"><source>synapse.files.view.tree</source><translation>Tree</translation></message>
+  <message id="synapse.files.view.miller"><source>synapse.files.view.miller</source><translation>Miller Columns</translation></message>
   <message id="synapse.files.action.close"><source>synapse.files.action.close</source><translation>Close</translation></message>
   <message id="synapse.files.action.new-folder"><source>synapse.files.action.new-folder</source><translation>New folder</translation></message>
   <message id="synapse.files.action.new-file"><source>synapse.files.action.new-file</source><translation>New file</translation></message>

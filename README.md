@@ -137,8 +137,13 @@ between panes; QML receives neither paths nor clipboard payloads. Create,
 rename, copy, cut, cross-pane paste, Trash and revision-bound batch rename are
 reachable through the accepted toolbar and bounded More menu. One host-owned
 operation pane retains each asynchronous plan and confirmation while workspace
-structure changes are locked. This remains offline source work: later advanced
-view/search/index/provider leaves and physical functional acceptance are still
+structure changes are locked. Each pane also offers Grid, List, Details,
+vertical Columns, selected-branch Tree and Miller Columns. The Miller model keeps
+canonical paths in C++; QML receives bounded titles and typed item models, then
+returns only column/row indexes for navigation, selection and opening. Up to four
+ancestor/current columns are loaded through the same capped list contract and
+scroll horizontally on narrow windows. This remains offline source work: later
+search/index/provider leaves and physical functional acceptance are still
 required before packaging.
 
 ## Architecture

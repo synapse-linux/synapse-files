@@ -375,7 +375,11 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
                 definition.filter.contains(QChar::Null) ||
                 definition.filter.toUtf8().size() > kMaximumFilterBytes ||
                 (definition.viewMode != QStringLiteral("grid") &&
-                 definition.viewMode != QStringLiteral("list")) ||
+                 definition.viewMode != QStringLiteral("list") &&
+                 definition.viewMode != QStringLiteral("details") &&
+                 definition.viewMode != QStringLiteral("columns") &&
+                 definition.viewMode != QStringLiteral("tree") &&
+                 definition.viewMode != QStringLiteral("miller")) ||
                 !pane.value(QStringLiteral("hidden")).isBool() ||
                 !pane.value(QStringLiteral("history")).isArray())
                 return false;

@@ -590,6 +590,35 @@ assert f'{width}x{height}'==expected,(width,height,expected)
 PY
     done
   done
+  for view_mode in grid list details columns tree miller; do
+    mkdir -p "$work/config-view-$view_mode"
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-view-$view_mode" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile/subfolder" --locale en_US \
+      --workspace-preview --layout "$work/config-view-$view_mode/layout-v1.json" \
+      --test-view-mode "$view_mode" --test-window-size 900x600 \
+      --test-ready-timeout 12000 --test-screenshot "$work/view-$view_mode.png" \
+      >"$work/view-$view_mode.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+        "$work/view-$view_mode.log"; then
+      cat "$work/view-$view_mode.log" >&2
+      exit 1
+    fi
+    [[ -s "$work/view-$view_mode.png" ]]
+  done
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+      --test-view-mode grid --test-ready-timeout 1000 >/dev/null 2>&1; then
+    echo 'GUI accepted view testing outside a workspace' >&2
+    exit 1
+  fi
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+      --workspace-preview --layout "$work/invalid-view-layout.json" \
+      --test-view-mode unsupported --test-ready-timeout 1000 >/dev/null 2>&1; then
+    echo 'GUI accepted an unsupported workspace view' >&2
+    exit 1
+  fi
   for bad_size in 559x480 640x419 3841x720 640x2161 invalid; do
     if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
         "$gui" --backend "$binary" --start "$hostile" --locale en_US \
@@ -677,6 +706,7 @@ dynamic={
   *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','grid','list','hidden-toggle','open','clear-selection')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
   *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
+  *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller')),
 }
 required=static|dynamic
 catalogs=[]
@@ -719,6 +749,10 @@ for source in (legacy,workspace):
     assert 'function openReviewMoreMenu()' in source
 assert 'readonly property bool verticalSplit:' in workspace
 assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
+assert 'model: ["grid", "list", "details", "columns", "tree", "miller"]' in workspace
+assert 'pane.millerColumns' in workspace
+assert 'pane.selectMillerItem(' in workspace
+assert 'pane.openMillerItem(' in workspace
 assert 'parent.width - 24' in goto and 'parent.height - 24' in goto
 assert 'parent.width - 24' in palette and 'parent.height - 24' in palette
 assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'

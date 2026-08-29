@@ -7,7 +7,10 @@
 - Restore create, rename, copy, cut, paste, Trash and batch-rename presentation in the physically accepted responsive template.
 - Retain the operation-owning pane throughout asynchronous planning and confirmation; reject tab, split and pane structural changes while an operation is pending.
 - Add cross-pane mutation tests and keep the standalone read-only backend regression for callers that deliberately request it.
-- Keep this candidate source-only while advanced views, Miller Columns, indexed search, persistent interaction state, reversible/archive workflows, MIT alignment and physical functional acceptance remain open Tasks leaves.
+- Add typed Grid, List, Details, vertical Columns, selected-branch Tree and horizontally cascading Miller Columns projections to each pane.
+- Keep Miller paths private in C++; QML receives only bounded column titles, item models and loading state, while selection/navigation/open calls use column and row indexes.
+- Persist all six exact view enums and add deterministic per-view software screenshot and backend traversal coverage.
+- Keep this candidate source-only while indexed search, context/drag, persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
 
 ## 0.2.0-alpha.9 (physical template correction)
 

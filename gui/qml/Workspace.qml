@@ -199,13 +199,28 @@ ApplicationWindow {
                     }
                 }
                 ToolbarButton {
+                    id: paneViewButton
                     iconId: pane && pane.viewMode === "grid"
-                        ? "action-list-view" : "action-grid-view"
-                    labelId: pane && pane.viewMode === "grid"
-                        ? "synapse.files.action.list-view" : "synapse.files.action.grid-view"
+                        ? "action-grid-view" : "action-list-view"
+                    labelId: "synapse.files.view.choose"
+                    enabled: pane && !filesWorkspace.operationLocked
                     onClicked: {
                         filesWorkspace.activatePane(paneRoot.slot)
-                        pane.setViewMode(pane.viewMode === "grid" ? "list" : "grid")
+                        paneViewMenu.open()
+                    }
+                    Menu {
+                        id: paneViewMenu
+                        y: paneViewButton.height + 4
+                        Repeater {
+                            model: ["grid", "list", "details", "columns", "tree", "miller"]
+                            MenuItem {
+                                required property string modelData
+                                text: qsTrId("synapse.files.view." + modelData)
+                                checkable: true
+                                checked: pane && pane.viewMode === modelData
+                                onTriggered: if (pane) pane.setViewMode(modelData)
+                            }
+                        }
                     }
                 }
             }
@@ -216,7 +231,10 @@ ApplicationWindow {
 
                 StackLayout {
                     anchors.fill: parent
-                    currentIndex: pane && pane.viewMode === "list" ? 1 : 0
+                    currentIndex: !pane || pane.viewMode === "grid" ? 0
+                        : (pane.viewMode === "list" || pane.viewMode === "details" ? 1
+                            : (pane.viewMode === "columns" ? 2
+                                : (pane.viewMode === "tree" ? 3 : 4)))
 
                     GridView {
                     id: gridView
@@ -364,7 +382,7 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.preferredWidth: 126
-                                visible: paneRoot.width > 520
+                                visible: pane && pane.viewMode === "details" && paneRoot.width > 520
                                 text: new Date(rowDelegate.modifiedEpoch * 1000).toLocaleString(
                                     Qt.locale(localization.currentLocale), Locale.ShortFormat)
                                 color: window.textSecondary
@@ -390,6 +408,289 @@ ApplicationWindow {
                             onDoubleClicked: pane.activateItem(rowDelegate.index)
                         }
                     }
+                    }
+
+                    GridView {
+                        id: columnsView
+                        property bool pointerSelection: false
+                        clip: true
+                        activeFocusOnTab: true
+                        flow: GridView.FlowTopToBottom
+                        flickableDirection: Flickable.HorizontalFlick
+                        model: pane ? pane.items : null
+                        cellWidth: window.compactLayout ? 190 : 230
+                        cellHeight: 42
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.horizontal: ScrollBar {}
+                        Keys.onReturnPressed: if (currentIndex >= 0)
+                            pane.activateItem(currentIndex)
+                        Keys.onEnterPressed: if (currentIndex >= 0)
+                            pane.activateItem(currentIndex)
+                        Keys.onSpacePressed: if (currentIndex >= 0)
+                            pane.selectItem(currentIndex, true)
+                        onActiveFocusChanged: if (activeFocus)
+                            filesWorkspace.activatePane(paneRoot.slot)
+                        onCurrentIndexChanged: if (activeFocus && !pointerSelection
+                                && currentIndex >= 0)
+                            pane.selectItem(currentIndex, false)
+                        delegate: Rectangle {
+                            id: columnItem
+                            required property int index
+                            required property string name
+                            required property string iconName
+                            required property string size
+                            required property bool navigable
+                            required property bool selected
+                            width: columnsView.cellWidth - 6
+                            height: columnsView.cellHeight - 4
+                            radius: 8
+                            color: selected ? window.accentSoft
+                                : (columnMouse.containsMouse ? window.panelRaised : "transparent")
+                            border.color: selected ? window.accent : "transparent"
+                            RowLayout {
+                                anchors.fill: parent
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                spacing: 8
+                                Image {
+                                    Layout.preferredWidth: 25
+                                    Layout.preferredHeight: 25
+                                    source: window.iconSource(columnItem.iconName, 50)
+                                    sourceSize: Qt.size(50, 50)
+                                }
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: columnItem.name
+                                    color: window.textPrimary
+                                    elide: Text.ElideMiddle
+                                    font.pixelSize: 12
+                                }
+                                Text {
+                                    visible: !window.compactLayout
+                                    text: columnItem.navigable ? "" : columnItem.size
+                                    color: window.textSecondary
+                                    font.pixelSize: 10
+                                }
+                            }
+                            MouseArea {
+                                id: columnMouse
+                                anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: function(mouse) {
+                                    filesWorkspace.activatePane(paneRoot.slot)
+                                    columnsView.pointerSelection = true
+                                    columnsView.currentIndex = columnItem.index
+                                    columnsView.forceActiveFocus()
+                                    columnsView.pointerSelection = false
+                                    pane.selectItem(columnItem.index,
+                                        (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                }
+                                onDoubleClicked: pane.activateItem(columnItem.index)
+                            }
+                        }
+                    }
+
+                    ColumnLayout {
+                        spacing: 6
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: Math.min(150,
+                                Math.max(38, treeBranch.contentHeight + 8))
+                            radius: 9
+                            color: window.panel
+                            border.color: window.border
+                            ListView {
+                                id: treeBranch
+                                anchors.fill: parent
+                                anchors.margins: 4
+                                clip: true
+                                spacing: 2
+                                model: pane ? pane.millerColumns : null
+                                delegate: ItemDelegate {
+                                    required property int index
+                                    required property string columnTitle
+                                    width: ListView.view.width
+                                    height: 32
+                                    leftPadding: 8 + Math.min(index, 6) * 14
+                                    text: columnTitle
+                                    onClicked: if (pane) pane.activateMillerColumn(index)
+                                    contentItem: RowLayout {
+                                        spacing: 6
+                                        Image {
+                                            Layout.preferredWidth: 19
+                                            Layout.preferredHeight: 19
+                                            source: window.iconSource("file-folder", 38)
+                                            sourceSize: Qt.size(38, 38)
+                                        }
+                                        Text {
+                                            Layout.fillWidth: true
+                                            text: parent.parent.text
+                                            color: window.textPrimary
+                                            elide: Text.ElideMiddle
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: hovered ? window.panelHover : "transparent"
+                                    }
+                                }
+                            }
+                        }
+                        ListView {
+                            id: treeItems
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            clip: true
+                            spacing: 2
+                            model: pane ? pane.items : null
+                            ScrollBar.vertical: ScrollBar {}
+                            delegate: ItemDelegate {
+                                required property int index
+                                required property string name
+                                required property string iconName
+                                required property bool navigable
+                                required property bool selected
+                                width: ListView.view.width
+                                height: 38
+                                leftPadding: 18
+                                onClicked: {
+                                    filesWorkspace.activatePane(paneRoot.slot)
+                                    pane.selectItem(index, false)
+                                }
+                                onDoubleClicked: pane.activateItem(index)
+                                contentItem: RowLayout {
+                                    spacing: 8
+                                    Image {
+                                        Layout.preferredWidth: 23
+                                        Layout.preferredHeight: 23
+                                        source: window.iconSource(iconName, 46)
+                                        sourceSize: Qt.size(46, 46)
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: name
+                                        color: window.textPrimary
+                                        elide: Text.ElideMiddle
+                                        font.pixelSize: 12
+                                    }
+                                }
+                                background: Rectangle {
+                                    radius: 8
+                                    color: selected ? window.accentSoft
+                                        : (hovered ? window.panelHover : "transparent")
+                                    border.color: selected ? window.accent : "transparent"
+                                }
+                            }
+                        }
+                    }
+
+                    ListView {
+                        id: millerView
+                        clip: true
+                        orientation: ListView.Horizontal
+                        spacing: 6
+                        model: pane ? pane.millerColumns : null
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.horizontal: ScrollBar {}
+                        delegate: Rectangle {
+                            id: millerColumn
+                            required property int index
+                            required property string columnTitle
+                            required property var columnItems
+                            required property bool columnLoading
+                            width: Math.max(180, Math.min(250, millerView.width * 0.44))
+                            height: millerView.height
+                            radius: 10
+                            color: window.panel
+                            border.color: millerColumn.index + 1 === millerView.count
+                                ? window.accent : window.border
+                            ColumnLayout {
+                                anchors.fill: parent
+                                anchors.margins: 5
+                                spacing: 4
+                                ItemDelegate {
+                                    Layout.fillWidth: true
+                                    Layout.preferredHeight: 34
+                                    text: millerColumn.columnTitle
+                                    onClicked: if (pane)
+                                        pane.activateMillerColumn(millerColumn.index)
+                                    contentItem: Text {
+                                        text: parent.text
+                                        color: window.textPrimary
+                                        elide: Text.ElideMiddle
+                                        font.pixelSize: 12
+                                        font.weight: Font.DemiBold
+                                        verticalAlignment: Text.AlignVCenter
+                                    }
+                                    background: Rectangle {
+                                        radius: 7
+                                        color: parent.hovered ? window.panelHover : "transparent"
+                                    }
+                                }
+                                BusyIndicator {
+                                    Layout.alignment: Qt.AlignHCenter
+                                    Layout.preferredWidth: 24
+                                    Layout.preferredHeight: 24
+                                    running: millerColumn.columnLoading
+                                    visible: running
+                                }
+                                ListView {
+                                    id: millerItems
+                                    Layout.fillWidth: true
+                                    Layout.fillHeight: true
+                                    visible: !millerColumn.columnLoading
+                                    clip: true
+                                    spacing: 2
+                                    model: millerColumn.columnItems
+                                    ScrollBar.vertical: ScrollBar {}
+                                    delegate: ItemDelegate {
+                                        id: millerItem
+                                        required property int index
+                                        required property string name
+                                        required property string iconName
+                                        required property bool navigable
+                                        required property bool selected
+                                        width: ListView.view.width
+                                        height: 36
+                                        onClicked: if (pane)
+                                            pane.selectMillerItem(millerColumn.index, index)
+                                        onDoubleClicked: if (pane)
+                                            pane.openMillerItem(millerColumn.index, index)
+                                        contentItem: RowLayout {
+                                            spacing: 7
+                                            Image {
+                                                Layout.preferredWidth: 22
+                                                Layout.preferredHeight: 22
+                                                source: window.iconSource(millerItem.iconName, 44)
+                                                sourceSize: Qt.size(44, 44)
+                                            }
+                                            Text {
+                                                Layout.fillWidth: true
+                                                text: millerItem.name
+                                                color: window.textPrimary
+                                                elide: Text.ElideMiddle
+                                                font.pixelSize: 11
+                                            }
+                                            Image {
+                                                visible: millerItem.navigable
+                                                Layout.preferredWidth: 15
+                                                Layout.preferredHeight: 15
+                                                source: window.iconSource("action-forward", 30)
+                                                sourceSize: Qt.size(30, 30)
+                                            }
+                                        }
+                                        background: Rectangle {
+                                            radius: 7
+                                            color: millerItem.selected ? window.accentSoft
+                                                : (millerItem.hovered ? window.panelHover : "transparent")
+                                            border.color: millerItem.selected
+                                                ? window.accent : "transparent"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

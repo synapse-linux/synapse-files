@@ -103,6 +103,13 @@ bool validIconName(const QString &icon) {
     return expression.match(icon).hasMatch();
 }
 
+bool validViewMode(const QString &mode) {
+    static const QSet<QString> modes = {
+        QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
+    return modes.contains(mode);
+}
+
 QString normalizedAbsolute(const QString &path) {
     return QDir::cleanPath(path);
 }
@@ -307,6 +314,17 @@ void ItemModel::select(int visibleRow, bool additive) {
     emit selectionChanged();
 }
 
+bool ItemModel::selectPath(const QString &path) {
+    for (int row = 0; row < visible_.size(); ++row) {
+        const Record *record = recordAt(row);
+        if (record && record->path == path) {
+            select(row, false);
+            return true;
+        }
+    }
+    return false;
+}
+
 void ItemModel::clearSelection() {
     if (selectedPaths_.isEmpty()) return;
     selectedPaths_.clear();
@@ -330,6 +348,71 @@ void ItemModel::rebuildVisible() {
 void ItemModel::emitAllChanged() {
     if (!visible_.isEmpty())
         emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {SelectedRole});
+}
+
+MillerColumnModel::MillerColumnModel(QObject *parent) : QAbstractListModel(parent) {}
+
+MillerColumnModel::~MillerColumnModel() { clear(); }
+
+int MillerColumnModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : columns_.size();
+}
+
+QVariant MillerColumnModel::data(const QModelIndex &index, int role) const {
+    if (!index.isValid() || index.column() != 0 || index.row() < 0 ||
+        index.row() >= columns_.size())
+        return {};
+    const Column &column = columns_.at(index.row());
+    switch (role) {
+    case TitleRole: return column.title;
+    case ItemsRole: return QVariant::fromValue(static_cast<QObject *>(column.items));
+    case LoadingRole: return column.loading;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> MillerColumnModel::roleNames() const {
+    return {{TitleRole, "columnTitle"}, {ItemsRole, "columnItems"},
+            {LoadingRole, "columnLoading"}};
+}
+
+void MillerColumnModel::clear() {
+    for (Column &column : columns_) delete column.items;
+    columns_.clear();
+}
+
+void MillerColumnModel::reset(const QVector<Definition> &definitions) {
+    beginResetModel();
+    clear();
+    columns_.reserve(definitions.size());
+    for (const Definition &definition : definitions) {
+        Column column;
+        column.path = definition.path;
+        column.title = definition.title;
+        column.selectedPath = definition.selectedPath;
+        column.items = new ItemModel(this);
+        columns_.append(std::move(column));
+    }
+    endResetModel();
+}
+
+void MillerColumnModel::setRecords(int column, QVector<ItemModel::Record> records,
+                                   bool truncated) {
+    if (column < 0 || column >= columns_.size()) return;
+    Column &target = columns_[column];
+    target.items->replace(std::move(records), truncated);
+    if (!target.selectedPath.isEmpty()) (void)target.items->selectPath(target.selectedPath);
+    target.loading = false;
+    emit dataChanged(index(column, 0), index(column, 0), {ItemsRole, LoadingRole});
+}
+
+const ItemModel::Record *MillerColumnModel::recordAt(int column, int row) const {
+    return column >= 0 && column < columns_.size() ? columns_.at(column).items->recordAt(row)
+                                                   : nullptr;
+}
+
+QString MillerColumnModel::pathAt(int column) const {
+    return column >= 0 && column < columns_.size() ? columns_.at(column).path : QString();
 }
 
 LocationCompletionModel::LocationCompletionModel(QObject *parent)
@@ -527,8 +610,8 @@ void PlaceModel::setActivePath(const QString &path) {
 FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
                            bool readOnly)
     : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), batchRenameRows_(this), locationCompletions_(this),
-      commands_(this), showHidden_(showHidden), readOnly_(readOnly) {
+      items_(this), places_(this), millerColumns_(this), batchRenameRows_(this),
+      locationCompletions_(this), commands_(this), showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
         commands_.refreshEnabled();
@@ -548,6 +631,7 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
 
 QAbstractItemModel *FilesBackend::items() { return &items_; }
 QAbstractItemModel *FilesBackend::places() { return &places_; }
+QAbstractItemModel *FilesBackend::millerColumns() { return &millerColumns_; }
 QString FilesBackend::currentPath() const { return currentPath_; }
 QString FilesBackend::currentFolderName() const {
     if (currentPath_ == QStringLiteral("/")) return QStringLiteral("/");
@@ -603,8 +687,7 @@ void FilesBackend::start() {
 bool FilesBackend::configureSession(const QStringList &history, int historyIndex,
                                     const QString &filter, const QString &viewMode) {
     if (started_ || filter.contains(QChar::Null) || filter.toUtf8().size() > 255
-        || (viewMode != QStringLiteral("grid") && viewMode != QStringLiteral("list"))
-        || history.size() > kMaximumHistoryEntries) return false;
+        || !validViewMode(viewMode) || history.size() > kMaximumHistoryEntries) return false;
     if (history.isEmpty()) {
         if (historyIndex != -1) return false;
     } else if (historyIndex < 0 || historyIndex >= history.size()) {
@@ -725,6 +808,13 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         }
         items_.setFilter(searchQuery_);
         items_.replace(std::move(records), truncated);
+        if (!pendingMillerSelection_.isEmpty()) {
+            const QString pendingPath = pendingMillerSelection_;
+            const bool openAfterSelection = pendingMillerOpen_;
+            pendingMillerSelection_.clear();
+            pendingMillerOpen_ = false;
+            if (items_.selectPath(pendingPath) && openAfterSelection) openSelected();
+        }
         if (mode == HistoryMode::Initial) {
             restoreHistory_.clear();
             restoreHistoryIndex_ = -1;
@@ -735,6 +825,8 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
                             : QStringLiteral("synapse.files.status.items"),
                   QString::number(items_.rowCount()));
         emit navigationChanged();
+        if (viewMode_ == QStringLiteral("tree") || viewMode_ == QStringLiteral("miller"))
+            rebuildMillerColumns();
         if (!initialFinished_) {
             initialFinished_ = true;
             emit initialLoadFinished(true);
@@ -903,10 +995,113 @@ void FilesBackend::setSearchQuery(const QString &query) {
 }
 
 void FilesBackend::setViewMode(const QString &mode) {
-    if ((mode != QStringLiteral("grid") && mode != QStringLiteral("list"))
-        || viewMode_ == mode) return;
+    if (!validViewMode(mode) || viewMode_ == mode) return;
     viewMode_ = mode;
     emit viewModeChanged();
+    if (mode == QStringLiteral("tree") || mode == QStringLiteral("miller"))
+        rebuildMillerColumns();
+}
+
+void FilesBackend::rebuildMillerColumns() {
+    const quint64 revision = ++millerRevision_;
+    if (currentPath_.isEmpty()) {
+        millerColumns_.reset({});
+        return;
+    }
+    QVector<QString> paths;
+    QString cursor = currentPath_;
+    while (!cursor.isEmpty()) {
+        paths.prepend(cursor);
+        if (cursor == QStringLiteral("/")) break;
+        QDir directory(cursor);
+        if (!directory.cdUp()) break;
+        const QString parent = QDir::cleanPath(directory.absolutePath());
+        if (parent == cursor) break;
+        cursor = parent;
+    }
+    while (paths.size() > 4) paths.removeFirst();
+
+    QVector<MillerColumnModel::Definition> definitions;
+    definitions.reserve(paths.size());
+    for (int index = 0; index < paths.size(); ++index) {
+        MillerColumnModel::Definition definition;
+        definition.path = paths.at(index);
+        definition.title = paths.at(index) == QStringLiteral("/")
+            ? QStringLiteral("/") : QFileInfo(paths.at(index)).fileName();
+        if (definition.title.isEmpty()) definition.title = paths.at(index);
+        if (index + 1 < paths.size()) definition.selectedPath = paths.at(index + 1);
+        definitions.append(std::move(definition));
+    }
+    millerColumns_.reset(definitions);
+    for (int index = 0; index < paths.size(); ++index)
+        loadMillerColumn(index, paths.at(index), revision);
+}
+
+void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 revision) {
+    QStringList arguments = {QStringLiteral("list"), path, QStringLiteral("--format"),
+                             QStringLiteral("json"), QStringLiteral("--limit"),
+                             QString::number(kMaximumItems)};
+    if (showHidden_) arguments.append(QStringLiteral("--hidden"));
+    runJson(arguments, 8 * 1024 * 1024, 8000,
+            [this, column, path, revision](int exitCode, const QJsonObject &object,
+                                           const QString &reason) {
+        if (revision != millerRevision_) return;
+        QVector<ItemModel::Record> records;
+        QString canonicalPath;
+        bool truncated = false;
+        if (!reason.isEmpty() || exitCode != 0 ||
+            !parseListing(object, &records, &canonicalPath, &truncated) ||
+            canonicalPath != QDir::cleanPath(path)) {
+            millerColumns_.setRecords(column, {}, false);
+            setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            return;
+        }
+        millerColumns_.setRecords(column, std::move(records), truncated);
+    });
+}
+
+void FilesBackend::activateMillerColumn(int column) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const QString path = millerColumns_.pathAt(column);
+    if (!path.isEmpty() && path != currentPath_) loadDirectory(path, HistoryMode::Push);
+}
+
+void FilesBackend::selectMillerItem(int column, int row) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const ItemModel::Record *record = millerColumns_.recordAt(column, row);
+    if (!record) return;
+    const ItemModel::Record selected = *record;
+    if (selected.navigable) {
+        loadDirectory(selected.path, HistoryMode::Push);
+        return;
+    }
+    const QString columnPath = millerColumns_.pathAt(column);
+    if (columnPath == currentPath_) {
+        (void)items_.selectPath(selected.path);
+        return;
+    }
+    pendingMillerSelection_ = selected.path;
+    pendingMillerOpen_ = false;
+    loadDirectory(columnPath, HistoryMode::Push);
+}
+
+void FilesBackend::openMillerItem(int column, int row) {
+    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    const ItemModel::Record *record = millerColumns_.recordAt(column, row);
+    if (!record) return;
+    const ItemModel::Record selected = *record;
+    if (selected.navigable) {
+        loadDirectory(selected.path, HistoryMode::Push);
+        return;
+    }
+    const QString columnPath = millerColumns_.pathAt(column);
+    if (columnPath == currentPath_) {
+        if (items_.selectPath(selected.path)) openSelected();
+        return;
+    }
+    pendingMillerSelection_ = selected.path;
+    pendingMillerOpen_ = true;
+    loadDirectory(columnPath, HistoryMode::Push);
 }
 
 void FilesBackend::toggleHidden() {

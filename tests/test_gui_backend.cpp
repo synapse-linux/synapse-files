@@ -488,6 +488,61 @@ private slots:
         QVERIFY(QFileInfo::exists(protectedFile));
     }
 
+    void advancedViewModesAndMillerColumnsStayTypedAndBounded() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString nested = root + QStringLiteral("/nested");
+        QVERIFY(QDir().mkpath(nested));
+        QFile item(nested + QStringLiteral("/needle.txt"));
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("value\n"), qint64(6));
+        item.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        for (const QString &mode : {QStringLiteral("details"), QStringLiteral("columns"),
+                                    QStringLiteral("tree"), QStringLiteral("miller")}) {
+            backend.setViewMode(mode);
+            QCOMPARE(backend.viewMode(), mode);
+        }
+        backend.setViewMode(QStringLiteral("unsupported"));
+        QCOMPARE(backend.viewMode(), QStringLiteral("miller"));
+
+        auto *columns = qobject_cast<MillerColumnModel *>(backend.millerColumns());
+        QVERIFY(columns);
+        QTRY_VERIFY_WITH_TIMEOUT(columns->rowCount() >= 1, 8000);
+        const int currentColumn = columns->rowCount() - 1;
+        QCOMPARE(columns->pathAt(currentColumn), root);
+        auto *currentItems = qobject_cast<ItemModel *>(
+            columns->data(columns->index(currentColumn, 0), MillerColumnModel::ItemsRole)
+                .value<QObject *>());
+        QVERIFY(currentItems);
+        QTRY_VERIFY_WITH_TIMEOUT(currentItems->rowCount() >= 1, 8000);
+        const int nestedRow = rowNamed(currentItems, QStringLiteral("nested"));
+        QVERIFY(nestedRow >= 0);
+        backend.selectMillerItem(currentColumn, nestedRow);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), nested, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(columns->rowCount() >= 1, 8000);
+        const int nestedColumn = columns->rowCount() - 1;
+        auto *nestedItems = qobject_cast<ItemModel *>(
+            columns->data(columns->index(nestedColumn, 0), MillerColumnModel::ItemsRole)
+                .value<QObject *>());
+        QVERIFY(nestedItems);
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(nestedItems, QStringLiteral("needle.txt")) >= 0, 8000);
+        backend.selectMillerItem(nestedColumn,
+                                 rowNamed(nestedItems, QStringLiteral("needle.txt")));
+        QCOMPARE(backend.selectedCount(), 1);
+        QCOMPARE(backend.previewName(), QStringLiteral("needle.txt"));
+        QCOMPARE(backend.metaObject()->indexOfProperty("millerPath"), -1);
+        QCOMPARE(columns->roleNames().value(MillerColumnModel::ItemsRole), QByteArray("columnItems"));
+    }
+
     void readOnlyPaneRejectsMutations() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");

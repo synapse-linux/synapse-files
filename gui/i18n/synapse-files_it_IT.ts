@@ -15,6 +15,13 @@
   <message id="synapse.files.action.language"><source>synapse.files.action.language</source><translation>Lingua</translation></message>
   <message id="synapse.files.action.more"><source>synapse.files.action.more</source><translation>Altre azioni</translation></message>
   <message id="synapse.files.action.file-actions"><source>synapse.files.action.file-actions</source><translation>Azioni file</translation></message>
+  <message id="synapse.files.view.choose"><source>synapse.files.view.choose</source><translation>Scegli vista</translation></message>
+  <message id="synapse.files.view.grid"><source>synapse.files.view.grid</source><translation>Griglia</translation></message>
+  <message id="synapse.files.view.list"><source>synapse.files.view.list</source><translation>Elenco</translation></message>
+  <message id="synapse.files.view.details"><source>synapse.files.view.details</source><translation>Dettagli</translation></message>
+  <message id="synapse.files.view.columns"><source>synapse.files.view.columns</source><translation>Colonne</translation></message>
+  <message id="synapse.files.view.tree"><source>synapse.files.view.tree</source><translation>Albero</translation></message>
+  <message id="synapse.files.view.miller"><source>synapse.files.view.miller</source><translation>Colonne Miller</translation></message>
   <message id="synapse.files.action.close"><source>synapse.files.action.close</source><translation>Chiudi</translation></message>
   <message id="synapse.files.action.new-folder"><source>synapse.files.action.new-folder</source><translation>Nuova cartella</translation></message>
   <message id="synapse.files.action.new-file"><source>synapse.files.action.new-file</source><translation>Nuovo file</translation></message>

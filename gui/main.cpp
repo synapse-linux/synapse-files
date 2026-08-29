@@ -204,10 +204,13 @@ int main(int argc, char **argv) {
         QStringLiteral("Open the command palette during screenshot testing."));
     const QCommandLineOption testMoreMenuOption(QStringLiteral("test-more-menu-preview"),
         QStringLiteral("Open the responsive overflow menu during screenshot testing."));
+    const QCommandLineOption testViewModeOption(QStringLiteral("test-view-mode"),
+        QStringLiteral("Select one workspace view mode during screenshot testing."),
+        QStringLiteral("mode"));
     parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
-                       testPaletteOption, testMoreMenuOption});
+                       testPaletteOption, testMoreMenuOption, testViewModeOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -276,12 +279,26 @@ int main(int argc, char **argv) {
         qCritical("synapse-files-gui: workspace layout path must be bounded and absolute");
         return 2;
     }
+    const QString testViewMode = parser.value(testViewModeOption);
+    static const QSet<QString> testViewModes = {
+        QStringLiteral("grid"), QStringLiteral("list"), QStringLiteral("details"),
+        QStringLiteral("columns"), QStringLiteral("tree"), QStringLiteral("miller")};
+    if (!testViewMode.isEmpty() &&
+        (!workspacePreview || testTimeout == 0 || !testViewModes.contains(testViewMode))) {
+        qCritical("synapse-files-gui: test view mode requires a supported workspace test");
+        return 2;
+    }
 
     std::unique_ptr<FilesBackend> backend;
     std::unique_ptr<FilesWorkspace> workspace;
     if (workspacePreview) {
         workspace = std::make_unique<FilesWorkspace>(backendPath, initialPath,
             parser.isSet(hiddenOption), layoutPath);
+        if (!testViewMode.isEmpty()) {
+            auto *pane = qobject_cast<FilesBackend *>(workspace->activePane());
+            if (!pane) return 3;
+            pane->setViewMode(testViewMode);
+        }
     } else {
         backend = std::make_unique<FilesBackend>(backendPath, initialPath,
             parser.isSet(hiddenOption));

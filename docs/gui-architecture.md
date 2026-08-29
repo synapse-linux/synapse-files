@@ -197,8 +197,8 @@ Software-rendered offscreen startup is a required image gate.
 The opt-in `--workspace-preview` surface owns a bounded collection of host-side
 `FilesBackend` sessions: at most four tabs, two panes per tab and 32 history
 entries per pane. Every pane has an independent typed item model, canonical
-location, local filter, history, hidden-file state and `grid|list` presentation
-enum. The active pane alone feeds Places and the inspector. Reordering tabs or
+location, local filter, history, hidden-file state and exact
+`grid|list|details|columns|tree|miller` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
 swapping panes changes only host-owned references.
 
 Workspace panes use the same guarded mutation authority as the legacy GUI. A
@@ -210,6 +210,17 @@ is active. Tab switching, reordering, split changes and layout persistence fail
 closed during that interval, while QML displays only typed plan fields and the
 host-derived confirmation phrase. The direct `FilesBackend` read-only constructor
 mode remains tested for callers that deliberately need a non-mutating session.
+
+Details and vertical Columns reuse the current typed item model. Tree presents a
+bounded selected ancestor branch plus the active directory. Miller Columns owns
+at most four host-side ancestor/current columns, each loaded through the same
+4,096-item/8 MiB exact-major list boundary. Column canonical paths and selected
+paths are private C++ fields; roles expose only a bounded title, an `ItemModel`
+and loading state. QML returns column/row indexes to fixed invokables. Folder
+selection performs canonical navigation, while file selection/opening is
+reconciled into the authoritative active-pane model before preview or fixed
+viewer routing. Compact layouts keep horizontal scrolling rather than removing
+hierarchy context.
 
 Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
 direct-write fallback, then restricts the file to owner read/write permissions.

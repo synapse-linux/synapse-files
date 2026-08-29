@@ -48,6 +48,7 @@ public:
     const Record *recordAt(int visibleRow) const;
     QVector<Record> selectedRecords() const;
     void select(int visibleRow, bool additive);
+    bool selectPath(const QString &path);
     void clearSelection();
     int selectedCount() const;
     bool truncated() const;
@@ -191,10 +192,50 @@ private:
     QString filter_;
 };
 
+class MillerColumnModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        TitleRole = Qt::UserRole + 1,
+        ItemsRole,
+        LoadingRole
+    };
+
+    struct Definition {
+        QString path;
+        QString title;
+        QString selectedPath;
+    };
+
+    explicit MillerColumnModel(QObject *parent = nullptr);
+    ~MillerColumnModel() override;
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void reset(const QVector<Definition> &definitions);
+    void setRecords(int column, QVector<ItemModel::Record> records, bool truncated);
+    const ItemModel::Record *recordAt(int column, int row) const;
+    QString pathAt(int column) const;
+
+private:
+    struct Column {
+        QString path;
+        QString title;
+        QString selectedPath;
+        ItemModel *items = nullptr;
+        bool loading = true;
+    };
+
+    void clear();
+    QVector<Column> columns_;
+};
+
 class FilesBackend final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel *items READ items CONSTANT)
     Q_PROPERTY(QAbstractItemModel *places READ places CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *millerColumns READ millerColumns CONSTANT)
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY navigationChanged)
     Q_PROPERTY(QString currentFolderName READ currentFolderName NOTIFY navigationChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
@@ -236,6 +277,7 @@ public:
 
     QAbstractItemModel *items();
     QAbstractItemModel *places();
+    QAbstractItemModel *millerColumns();
     QString currentPath() const;
     QString currentFolderName() const;
     QString searchQuery() const;
@@ -291,6 +333,9 @@ public:
     Q_INVOKABLE void openSelected();
     Q_INVOKABLE void setSearchQuery(const QString &query);
     Q_INVOKABLE void setViewMode(const QString &mode);
+    Q_INVOKABLE void activateMillerColumn(int column);
+    Q_INVOKABLE void selectMillerItem(int column, int row);
+    Q_INVOKABLE void openMillerItem(int column, int row);
     Q_INVOKABLE void toggleHidden();
     Q_INVOKABLE void copySelected();
     Q_INVOKABLE void cutSelected();
@@ -368,6 +413,8 @@ private:
     void loadDirectory(const QString &path, HistoryMode mode, int historyIndex = -1);
     void loadPreview(const ItemModel::Record &record);
     void clearPreview();
+    void rebuildMillerColumns();
+    void loadMillerColumn(int column, const QString &path, quint64 revision);
     void setStatus(const QString &messageId, const QString &argument = QString());
     void setBusyDelta(int delta);
     void setMutationBusy(bool busy);
@@ -407,6 +454,7 @@ private:
     QString initialPath_;
     ItemModel items_;
     PlaceModel places_;
+    MillerColumnModel millerColumns_;
     BatchRenameModel batchRenameRows_;
     LocationCompletionModel locationCompletions_;
     CommandModel commands_;
@@ -424,7 +472,10 @@ private:
     QString restoreSearch_;
     bool started_ = false;
     quint64 listRevision_ = 0;
+    quint64 millerRevision_ = 0;
     quint64 previewRevision_ = 0;
+    QString pendingMillerSelection_;
+    bool pendingMillerOpen_ = false;
     quint64 completionRevision_ = 0;
     bool completionInFlight_ = false;
     bool completionPending_ = false;
