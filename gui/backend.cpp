@@ -707,6 +707,18 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
     connect(this, &FilesBackend::mutationBusyChanged, this, refreshCommands);
     connect(this, &FilesBackend::planChanged, this, refreshCommands);
     connect(this, &FilesBackend::batchRenameChanged, this, refreshCommands);
+    directoryReloadTimer_.setSingleShot(true);
+    directoryReloadTimer_.setInterval(120);
+    connect(&directoryWatcher_, &QFileSystemWatcher::directoryChanged, this,
+            [this](const QString &) { directoryReloadTimer_.start(); });
+    connect(&directoryReloadTimer_, &QTimer::timeout, this, [this]() {
+        if (currentPath_.isEmpty()) return;
+        if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) {
+            directoryReloadTimer_.start();
+            return;
+        }
+        loadDirectory(currentPath_, HistoryMode::Refresh);
+    });
 }
 
 QAbstractItemModel *FilesBackend::items() { return &items_; }
@@ -733,6 +745,10 @@ bool FilesBackend::canGoBack() const { return historyIndex_ > 0; }
 bool FilesBackend::canGoForward() const { return historyIndex_ >= 0 && historyIndex_ + 1 < history_.size(); }
 bool FilesBackend::canGoUp() const { return !currentPath_.isEmpty() && currentPath_ != QStringLiteral("/"); }
 int FilesBackend::selectedCount() const { return items_.selectedCount(); }
+bool FilesBackend::canOpenSelected() const {
+    const QVector<ItemModel::Record> selected = selectedRecords();
+    return selected.size() == 1 && !selected.first().navigable;
+}
 bool FilesBackend::canPaste() const {
     return !readOnly_ && !clipboardPaths_.isEmpty() && !currentPath_.isEmpty();
 }
@@ -744,6 +760,11 @@ QString FilesBackend::previewSize() const { return previewSize_; }
 QString FilesBackend::previewText() const { return previewText_; }
 QString FilesBackend::previewIconName() const { return previewIconName_; }
 QUrl FilesBackend::previewUrl() const { return previewUrl_; }
+int FilesBackend::previewChildCount() const { return previewChildCount_; }
+int FilesBackend::previewFileCount() const { return previewFileCount_; }
+int FilesBackend::previewDirectoryCount() const { return previewDirectoryCount_; }
+QString FilesBackend::previewTotalFileSize() const { return previewTotalFileSize_; }
+bool FilesBackend::previewSummaryTruncated() const { return previewSummaryTruncated_; }
 bool FilesBackend::planVisible() const { return pendingPlan_.valid; }
 QString FilesBackend::planTitleId() const {
     return pendingPlan_.valid ? QStringLiteral("synapse.files.plan.") + pendingPlan_.action : QString();
@@ -839,6 +860,16 @@ void FilesBackend::loadPlaces() {
     });
 }
 
+void FilesBackend::refreshDirectoryWatches() {
+    const QStringList watched = directoryWatcher_.directories();
+    if (!watched.isEmpty()) directoryWatcher_.removePaths(watched);
+    QStringList next;
+    if (!currentPath_.isEmpty() && QFileInfo(currentPath_).isDir()) next.append(currentPath_);
+    const QString parent = QFileInfo(currentPath_).absolutePath();
+    if (!parent.isEmpty() && parent != currentPath_ && QFileInfo(parent).isDir()) next.append(parent);
+    if (!next.isEmpty()) directoryWatcher_.addPaths(next);
+}
+
 void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int historyIndex) {
     if (recursiveSearchBusy_ || recursiveResults_.rowCount() > 0)
         cancelRecursiveSearch();
@@ -893,6 +924,7 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         }
 
         currentPath_ = canonicalPath;
+        refreshDirectoryWatches();
         const QString nextSearch = mode == HistoryMode::Initial ? restoreSearch_ : QString();
         if (searchQuery_ != nextSearch) {
             searchQuery_ = nextSearch;
@@ -1892,14 +1924,36 @@ void FilesBackend::loadPreview(const ItemModel::Record &record) {
     previewText_.clear();
     previewIconName_ = record.iconName;
     previewUrl_ = QUrl();
+    previewChildCount_ = 0;
+    previewFileCount_ = 0;
+    previewDirectoryCount_ = 0;
+    previewTotalFileSize_.clear();
+    previewSummaryTruncated_ = false;
     emit previewChanged();
-    runJson({QStringLiteral("preview"), record.path, QStringLiteral("--format"),
-             QStringLiteral("json")}, 256 * 1024, 5000,
-            [this, revision, record](int exitCode, const QJsonObject &object, const QString &reason) {
+    QStringList arguments;
+    if (record.kind == QStringLiteral("directory")) {
+        arguments = {QStringLiteral("directory-summary"), record.path,
+                     QStringLiteral("--limit"), QStringLiteral("4096"),
+                     QStringLiteral("--format"), QStringLiteral("json")};
+        if (showHidden_) arguments.append(QStringLiteral("--hidden"));
+    } else {
+        arguments = {QStringLiteral("preview"), record.path, QStringLiteral("--format"),
+                     QStringLiteral("json")};
+    }
+    runJson(arguments, 256 * 1024, 5000,
+            [this, revision, record](int exitCode, const QJsonObject &object,
+                                     const QString &reason) {
         if (revision != previewRevision_) return;
-        if (!reason.isEmpty() || exitCode != 0 || !parsePreview(object, record)) {
+        const bool valid = record.kind == QStringLiteral("directory")
+            ? parseDirectorySummary(object, record) : parsePreview(object, record);
+        if (!reason.isEmpty() || exitCode != 0 || !valid) {
             previewText_.clear();
             previewUrl_ = QUrl();
+            previewChildCount_ = 0;
+            previewFileCount_ = 0;
+            previewDirectoryCount_ = 0;
+            previewTotalFileSize_.clear();
+            previewSummaryTruncated_ = false;
             emit previewChanged();
         }
     });
@@ -1913,6 +1967,11 @@ void FilesBackend::clearPreview() {
     previewText_.clear();
     previewIconName_.clear();
     previewUrl_ = QUrl();
+    previewChildCount_ = 0;
+    previewFileCount_ = 0;
+    previewDirectoryCount_ = 0;
+    previewTotalFileSize_.clear();
+    previewSummaryTruncated_ = false;
     emit previewChanged();
 }
 
@@ -2226,6 +2285,36 @@ bool FilesBackend::parseCompletions(const QJsonObject &object, const QString &qu
     }
     *records = std::move(parsed);
     *truncated = object.value(QStringLiteral("truncated")).toBool();
+    return true;
+}
+
+bool FilesBackend::parseDirectorySummary(const QJsonObject &object,
+                                         const ItemModel::Record &record) {
+    QString schema;
+    QString path;
+    QString totalSize;
+    qint64 scanned = 0, files = 0, directories = 0, other = 0, totalBytes = 0;
+    if (!boundedString(object, QStringLiteral("schema"), 96, &schema) ||
+        schema != QStringLiteral("synapse.files.directory-summary/v1") ||
+        !boundedString(object, QStringLiteral("path"), kMaximumPathBytes - 1, &path) ||
+        path != record.path || !validNormalizedAbsolutePath(path) ||
+        !exactJsonInteger(object.value(QStringLiteral("scannedCount")), 0, 4096, &scanned) ||
+        !exactJsonInteger(object.value(QStringLiteral("fileCount")), 0, 4096, &files) ||
+        !exactJsonInteger(object.value(QStringLiteral("directoryCount")), 0, 4096,
+                          &directories) ||
+        !exactJsonInteger(object.value(QStringLiteral("otherCount")), 0, 4096, &other) ||
+        files + directories + other != scanned ||
+        !exactJsonInteger(object.value(QStringLiteral("totalFileBytes")), 0,
+                          INT64_C(9007199254740991), &totalBytes) ||
+        !boundedString(object, QStringLiteral("totalFileSize"), 64, &totalSize) ||
+        !object.value(QStringLiteral("truncated")).isBool())
+        return false;
+    previewChildCount_ = (int)scanned;
+    previewFileCount_ = (int)files;
+    previewDirectoryCount_ = (int)directories;
+    previewTotalFileSize_ = totalSize;
+    previewSummaryTruncated_ = object.value(QStringLiteral("truncated")).toBool();
+    emit previewChanged();
     return true;
 }
 

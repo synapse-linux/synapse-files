@@ -675,6 +675,120 @@ private slots:
         QCOMPARE(columns->roleNames().value(MillerColumnModel::ItemsRole), QByteArray("columnItems"));
     }
 
+    void directoryInspectorAndWatcherStayBounded() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString folder = root + QStringLiteral("/folder");
+        QVERIFY(QDir().mkpath(folder + QStringLiteral("/child")));
+        QFile item(folder + QStringLiteral("/item.txt"));
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("1234"), qint64(4));
+        item.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        auto *items = qobject_cast<ItemModel *>(backend.items());
+        QVERIFY(items);
+        const int folderRow = rowNamed(items, QStringLiteral("folder"));
+        QVERIFY(folderRow >= 0);
+        backend.selectItem(folderRow, false);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.previewChildCount(), 2, 8000);
+        QCOMPARE(backend.previewFileCount(), 1);
+        QCOMPARE(backend.previewDirectoryCount(), 1);
+        QCOMPARE(backend.previewTotalFileSize(), QStringLiteral("4 B"));
+        QVERIFY(!backend.previewSummaryTruncated());
+        QCOMPARE(backend.metaObject()->indexOfProperty("previewPath"), -1);
+
+        QFile watched(root + QStringLiteral("/watcher.txt"));
+        QVERIFY(watched.open(QIODevice::WriteOnly));
+        QCOMPARE(watched.write("watch\n"), qint64(6));
+        watched.close();
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(items, QStringLiteral("watcher.txt")) >= 0, 8000);
+        QVERIFY(QFile::remove(root + QStringLiteral("/watcher.txt")));
+        QTRY_VERIFY_WITH_TIMEOUT(rowNamed(items, QStringLiteral("watcher.txt")) < 0, 8000);
+    }
+
+    void workspaceStatePersistsQuickAccessRecentsAndClosedTabs() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString nested = root + QStringLiteral("/nested");
+        QVERIFY(QDir().mkpath(nested));
+        const QString layout = temporary.path() + QStringLiteral("/config/layout-v1.json");
+        {
+            FilesWorkspace workspace(backendPath, root, false, layout);
+            QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
+            workspace.start();
+            QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+            auto *pane = qobject_cast<FilesBackend *>(workspace.primaryPane());
+            QVERIFY(pane);
+            auto *items = qobject_cast<ItemModel *>(pane->items());
+            QVERIFY(items);
+            const int nestedRow = rowNamed(items, QStringLiteral("nested"));
+            QVERIFY(nestedRow >= 0);
+            pane->activateItem(nestedRow);
+            QTRY_COMPARE_WITH_TIMEOUT(pane->currentPath(), nested, 8000);
+            QVERIFY(workspace.addActiveToQuickAccess(0));
+            QVERIFY(workspace.addActiveToNewQuickAccessGroup(QStringLiteral("Work")));
+            QCOMPARE(workspace.quickAccess()->rowCount(), 2);
+            QVERIFY(workspace.recentLocations()->rowCount() >= 1);
+            workspace.addTab();
+            QCOMPARE(workspace.tabCount(), 2);
+            workspace.closeActiveTab();
+            QVERIFY(workspace.canReopenClosedTab());
+        }
+        const QString statePath = temporary.path()
+            + QStringLiteral("/config/workspace-state-v1.json");
+        QVERIFY(QFileInfo::exists(statePath));
+        const QFileDevice::Permissions sharedPermissions = QFileDevice::ReadGroup
+            | QFileDevice::WriteGroup | QFileDevice::ExeGroup | QFileDevice::ReadOther
+            | QFileDevice::WriteOther | QFileDevice::ExeOther;
+        QVERIFY((QFileInfo(statePath).permissions() & sharedPermissions) == 0);
+        QFile state(statePath);
+        QVERIFY(state.open(QIODevice::ReadOnly));
+        const QJsonDocument document = QJsonDocument::fromJson(state.readAll());
+        QVERIFY(document.isObject());
+        QCOMPARE(document.object().value(QStringLiteral("schema")).toString(),
+                 QStringLiteral("synapse.files.workspace-state/v1"));
+
+        FilesWorkspace restored(backendPath, root, false, layout);
+        QCOMPARE(restored.quickAccess()->rowCount(), 2);
+        auto *quickModel = qobject_cast<QuickAccessModel *>(restored.quickAccess());
+        QVERIFY(quickModel);
+        QCOMPARE(quickModel->roleNames().size(), 3);
+        QVERIFY(!quickModel->roleNames().values().contains(QByteArray("path")));
+        QVERIFY(restored.recentLocations()->rowCount() >= 1);
+        QVERIFY(restored.canReopenClosedTab());
+        restored.start();
+        restored.reopenClosedTab();
+        QCOMPARE(restored.tabCount(), 2);
+        QVERIFY(!restored.canReopenClosedTab());
+
+        const QString linkedConfig = temporary.path() + QStringLiteral("/linked-config");
+        QVERIFY(QDir().mkpath(linkedConfig));
+        const QString sentinelPath = temporary.path() + QStringLiteral("/state-sentinel");
+        QFile sentinel(sentinelPath);
+        QVERIFY(sentinel.open(QIODevice::WriteOnly));
+        QCOMPARE(sentinel.write("sentinel\n"), qint64(9));
+        sentinel.close();
+        QVERIFY(QFile::link(sentinelPath,
+                            linkedConfig + QStringLiteral("/workspace-state-v1.json")));
+        {
+            FilesWorkspace linked(backendPath, root, false,
+                                  linkedConfig + QStringLiteral("/layout-v1.json"));
+            QCOMPARE(linked.quickAccessGroups(), QStringList{QStringLiteral("favorites")});
+        }
+        QVERIFY(sentinel.open(QIODevice::ReadOnly));
+        QCOMPARE(sentinel.readAll(), QByteArray("sentinel\n"));
+    }
+
     void readOnlyPaneRejectsMutations() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");

@@ -224,6 +224,25 @@ on the root device. CLI bounds are result `1..256`, entries `1..1,000,000`, dept
 The GUI uses stricter fixed values: 128 results, 65,536 entries, depth 64 and a
 2-second deadline.
 
+## Directory inspector contract
+
+`directory-summary PATH --limit 1..4096` emits
+`synapse.files.directory-summary/v1`: canonical directory path, scanned/file/
+directory/other counts, immediate regular-file byte total and formatted size,
+plus a truncation flag. It opens one canonical directory descriptor, uses
+`fstatat(..., AT_SYMLINK_NOFOLLOW)` and never descends.
+
+## Workspace state contract
+
+`synapse.files.workspace-state/v1` is separate from layout geometry. It contains
+1–8 Quick Access groups with at most 16 normalized paths each, up to 64 unique
+recent paths and up to eight closed tabs with one or two bounded pane snapshots.
+Quick Access models expose name/group/icon only; stored paths remain host-private.
+The whole state is capped at 256 KiB and written via owner-only `QSaveFile`
+without direct-write fallback. Unknown major, duplicate/invalid fields, excess
+counts, non-normalized paths and symlinked state reject the entire state and open
+a safe default Favorites group.
+
 ## Workspace layout contract
 
 The opt-in advanced GUI workspace persists `synapse.files.layout/v1` as local

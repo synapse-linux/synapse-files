@@ -3,10 +3,12 @@
 #define SYNAPSE_FILES_GUI_BACKEND_H
 
 #include <QAbstractListModel>
+#include <QFileSystemWatcher>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
 #include <QStringList>
+#include <QTimer>
 #include <QUrl>
 #include <QVector>
 
@@ -295,6 +297,7 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY navigationChanged)
     Q_PROPERTY(bool canGoUp READ canGoUp NOTIFY navigationChanged)
     Q_PROPERTY(int selectedCount READ selectedCount NOTIFY selectionChanged)
+    Q_PROPERTY(bool canOpenSelected READ canOpenSelected NOTIFY selectionChanged)
     Q_PROPERTY(bool canPaste READ canPaste NOTIFY clipboardChanged)
     Q_PROPERTY(QString statusMessageId READ statusMessageId NOTIFY statusChanged)
     Q_PROPERTY(QString statusArgument READ statusArgument NOTIFY statusChanged)
@@ -304,6 +307,11 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QString previewText READ previewText NOTIFY previewChanged)
     Q_PROPERTY(QString previewIconName READ previewIconName NOTIFY previewChanged)
     Q_PROPERTY(QUrl previewUrl READ previewUrl NOTIFY previewChanged)
+    Q_PROPERTY(int previewChildCount READ previewChildCount NOTIFY previewChanged)
+    Q_PROPERTY(int previewFileCount READ previewFileCount NOTIFY previewChanged)
+    Q_PROPERTY(int previewDirectoryCount READ previewDirectoryCount NOTIFY previewChanged)
+    Q_PROPERTY(QString previewTotalFileSize READ previewTotalFileSize NOTIFY previewChanged)
+    Q_PROPERTY(bool previewSummaryTruncated READ previewSummaryTruncated NOTIFY previewChanged)
     Q_PROPERTY(bool planVisible READ planVisible NOTIFY planChanged)
     Q_PROPERTY(QString planTitleId READ planTitleId NOTIFY planChanged)
     Q_PROPERTY(QString planAction READ planAction NOTIFY planChanged)
@@ -343,6 +351,7 @@ public:
     bool canGoForward() const;
     bool canGoUp() const;
     int selectedCount() const;
+    bool canOpenSelected() const;
     bool canPaste() const;
     QString statusMessageId() const;
     QString statusArgument() const;
@@ -352,6 +361,11 @@ public:
     QString previewText() const;
     QString previewIconName() const;
     QUrl previewUrl() const;
+    int previewChildCount() const;
+    int previewFileCount() const;
+    int previewDirectoryCount() const;
+    QString previewTotalFileSize() const;
+    bool previewSummaryTruncated() const;
     bool planVisible() const;
     QString planTitleId() const;
     QString planAction() const;
@@ -470,6 +484,7 @@ private:
     void runJson(const QStringList &arguments, int outputLimit, int timeoutMs,
                  JsonCallback callback);
     void loadPlaces();
+    void refreshDirectoryWatches();
     void loadDirectory(const QString &path, HistoryMode mode, int historyIndex = -1);
     void loadPreview(const ItemModel::Record &record);
     void clearPreview();
@@ -487,6 +502,8 @@ private:
                           QVector<LocationCompletionModel::Record> *records,
                           bool *truncated) const;
     bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
+    bool parseDirectorySummary(const QJsonObject &object,
+                               const ItemModel::Record &record);
     bool parseRecursiveSearch(const QJsonObject &object, const QString &query,
                               QVector<SearchResultModel::Record> *records,
                               QString *provider, bool *truncated) const;
@@ -556,12 +573,19 @@ private:
     bool initialFinished_ = false;
     QString statusMessageId_;
     QString statusArgument_;
+    QFileSystemWatcher directoryWatcher_;
+    QTimer directoryReloadTimer_;
     QString previewName_;
     QString previewKind_;
     QString previewSize_;
     QString previewText_;
     QString previewIconName_;
     QUrl previewUrl_;
+    int previewChildCount_ = 0;
+    int previewFileCount_ = 0;
+    int previewDirectoryCount_ = 0;
+    QString previewTotalFileSize_;
+    bool previewSummaryTruncated_ = false;
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
     ClipboardPublisher clipboardPublisher_;

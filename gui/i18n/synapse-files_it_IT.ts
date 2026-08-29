@@ -57,6 +57,7 @@
   <message id="synapse.files.action.continue"><source>synapse.files.action.continue</source><translation>Continua</translation></message>
   <message id="synapse.files.action.apply"><source>synapse.files.action.apply</source><translation>Applica</translation></message>
   <message id="synapse.files.action.search"><source>synapse.files.action.search</source><translation>Cerca</translation></message>
+  <message id="synapse.files.action.remove"><source>synapse.files.action.remove</source><translation>Rimuovi</translation></message>
   <message id="synapse.files.language.italian"><source>synapse.files.language.italian</source><translation>Italiano</translation></message>
   <message id="synapse.files.language.english"><source>synapse.files.language.english</source><translation>English</translation></message>
   <message id="synapse.files.place.home"><source>synapse.files.place.home</source><translation>Home</translation></message>
@@ -71,6 +72,14 @@
   <message id="synapse.files.preview.type"><source>synapse.files.preview.type</source><translation>Tipo</translation></message>
   <message id="synapse.files.preview.size"><source>synapse.files.preview.size</source><translation>Dimensione</translation></message>
   <message id="synapse.files.preview.empty"><source>synapse.files.preview.empty</source><translation>Seleziona un elemento per visualizzarne anteprima e dettagli.</translation></message>
+  <message id="synapse.files.inspector.zoom-out"><source>synapse.files.inspector.zoom-out</source><translation>Meno</translation></message>
+  <message id="synapse.files.inspector.fit"><source>synapse.files.inspector.fit</source><translation>Adatta</translation></message>
+  <message id="synapse.files.inspector.zoom-in"><source>synapse.files.inspector.zoom-in</source><translation>Più</translation></message>
+  <message id="synapse.files.inspector.children"><source>synapse.files.inspector.children</source><translation>Elementi</translation></message>
+  <message id="synapse.files.inspector.composition"><source>synapse.files.inspector.composition</source><translation>Contenuto</translation></message>
+  <message id="synapse.files.inspector.composition-value"><source>synapse.files.inspector.composition-value</source><translation>%1 file, %2 cartelle</translation></message>
+  <message id="synapse.files.inspector.total-size"><source>synapse.files.inspector.total-size</source><translation>Dimensione file</translation></message>
+  <message id="synapse.files.inspector.summary-truncated"><source>synapse.files.inspector.summary-truncated</source><translation>Il riepilogo ha raggiunto il limite.</translation></message>
   <message id="synapse.files.empty.folder"><source>synapse.files.empty.folder</source><translation>Questa cartella è vuota</translation></message>
   <message id="synapse.files.empty.search"><source>synapse.files.empty.search</source><translation>Nessun elemento corrispondente</translation></message>
   <message id="synapse.files.dialog.new-folder"><source>synapse.files.dialog.new-folder</source><translation>Nuova cartella</translation></message>
@@ -125,6 +134,13 @@
   <message id="synapse.files.workspace.read-only"><source>synapse.files.workspace.read-only</source><translation>SPAZIO DI LAVORO IN SOLA LETTURA</translation></message>
   <message id="synapse.files.workspace.new-tab"><source>synapse.files.workspace.new-tab</source><translation>Nuova scheda</translation></message>
   <message id="synapse.files.workspace.close-tab"><source>synapse.files.workspace.close-tab</source><translation>Chiudi scheda</translation></message>
+  <message id="synapse.files.workspace.reopen-closed-tab"><source>synapse.files.workspace.reopen-closed-tab</source><translation>Riapri scheda chiusa</translation></message>
+  <message id="synapse.files.quick-access.title"><source>synapse.files.quick-access.title</source><translation>ACCESSO RAPIDO</translation></message>
+  <message id="synapse.files.quick-access.favorites"><source>synapse.files.quick-access.favorites</source><translation>Preferiti</translation></message>
+  <message id="synapse.files.quick-access.add"><source>synapse.files.quick-access.add</source><translation>Aggiungi la cartella corrente ad Accesso rapido</translation></message>
+  <message id="synapse.files.quick-access.new-group"><source>synapse.files.quick-access.new-group</source><translation>Crea un nuovo gruppo</translation></message>
+  <message id="synapse.files.quick-access.group-name"><source>synapse.files.quick-access.group-name</source><translation>Nome gruppo</translation></message>
+  <message id="synapse.files.recents.title"><source>synapse.files.recents.title</source><translation>POSIZIONI RECENTI</translation></message>
   <message id="synapse.files.workspace.move-tab-left"><source>synapse.files.workspace.move-tab-left</source><translation>Sposta la scheda a sinistra</translation></message>
   <message id="synapse.files.workspace.move-tab-right"><source>synapse.files.workspace.move-tab-right</source><translation>Sposta la scheda a destra</translation></message>
   <message id="synapse.files.workspace.split"><source>synapse.files.workspace.split</source><translation>Dividi la scheda attiva</translation></message>

@@ -24,6 +24,13 @@ bool validLayoutPath(const QString &path) {
            path.toUtf8().size() < kMaximumPathBytes && QDir::cleanPath(path) == path;
 }
 
+bool validGroupName(const QString &name) {
+    if (name.isEmpty() || name.toUtf8().size() > 64 || name.contains(QChar::Null)) return false;
+    for (const QChar value : name)
+        if (value.unicode() < 0x20 || value.unicode() == 0x7f) return false;
+    return true;
+}
+
 bool exactInteger(const QJsonValue &value, int minimum, int maximum, int *result) {
     if (!value.isDouble())
         return false;
@@ -36,6 +43,37 @@ bool exactInteger(const QJsonValue &value, int minimum, int maximum, int *result
 }
 
 } // namespace
+
+QuickAccessModel::QuickAccessModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int QuickAccessModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant QuickAccessModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case NameRole: return record->name;
+    case GroupRole: return record->group;
+    case IconNameRole: return QStringLiteral("file-folder");
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> QuickAccessModel::roleNames() const {
+    return {{NameRole, "name"}, {GroupRole, "group"}, {IconNameRole, "iconName"}};
+}
+
+void QuickAccessModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+const QuickAccessModel::Record *QuickAccessModel::recordAt(int row) const {
+    return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
+}
 
 WorkspaceTabModel::WorkspaceTabModel(FilesWorkspace *workspace)
     : QAbstractListModel(workspace), workspace_(workspace) {}
@@ -80,7 +118,14 @@ FilesWorkspace::FilesWorkspace(QString backendPath, QString initialPath, bool sh
     : QObject(parent), backendPath_(std::move(backendPath)),
       indexProviderPath_(std::move(indexProviderPath)),
       initialPath_(QDir::cleanPath(QFileInfo(initialPath).absoluteFilePath())),
-      initialShowHidden_(showHidden), layoutPath_(std::move(layoutPath)), tabModel_(this) {
+      initialShowHidden_(showHidden), layoutPath_(std::move(layoutPath)),
+      statePath_(QFileInfo(layoutPath_).absolutePath() + QStringLiteral("/workspace-state-v1.json")),
+      quickAccessModel_(this), recentModel_(this), tabModel_(this) {
+    stateSaveTimer_.setSingleShot(true);
+    stateSaveTimer_.setInterval(150);
+    connect(&stateSaveTimer_, &QTimer::timeout, this, [this]() { (void)writeState(); });
+    if (!readState()) quickGroups_.append(QuickGroup{QStringLiteral("favorites"), {}});
+    rebuildStateModels();
     QVector<TabDefinition> definitions;
     int restoredActiveTab = 0;
     if (readLayout(&definitions, &restoredActiveTab)) {
@@ -99,7 +144,20 @@ FilesWorkspace::FilesWorkspace(QString backendPath, QString initialPath, bool sh
     activeTab_ = std::clamp(restoredActiveTab, 0, std::max(0, static_cast<int>(tabs_.size()) - 1));
 }
 
+FilesWorkspace::~FilesWorkspace() {
+    stateSaveTimer_.stop();
+    (void)writeState();
+}
+
 QAbstractItemModel *FilesWorkspace::tabs() { return &tabModel_; }
+QAbstractItemModel *FilesWorkspace::quickAccess() { return &quickAccessModel_; }
+QAbstractItemModel *FilesWorkspace::recentLocations() { return &recentModel_; }
+QStringList FilesWorkspace::quickAccessGroups() const {
+    QStringList names;
+    for (const QuickGroup &group : quickGroups_) names.append(group.name);
+    return names;
+}
+bool FilesWorkspace::canReopenClosedTab() const { return !closedTabs_.isEmpty(); }
 int FilesWorkspace::tabCount() const { return tabs_.size(); }
 int FilesWorkspace::activeTab() const { return activeTab_; }
 QObject *FilesWorkspace::primaryPane() const { return paneAt(0); }
@@ -151,6 +209,10 @@ void FilesWorkspace::closeActiveTab() {
     if (operationLocked() || !canCloseTab() || activeTab_ < 0 || activeTab_ >= tabs_.size())
         return;
     Tab removed = tabs_.takeAt(activeTab_);
+    closedTabs_.prepend(snapshotTab(removed));
+    while (closedTabs_.size() > kMaximumClosedTabs) closedTabs_.removeLast();
+    scheduleStateSave();
+    emit stateChanged();
     for (FilesBackend *pane : removed.panes)
         pane->deleteLater();
     activeTab_ = std::min(activeTab_, static_cast<int>(tabs_.size()) - 1);
@@ -232,6 +294,69 @@ void FilesWorkspace::navigateActivePlace(int row) {
     auto *pane = qobject_cast<FilesBackend *>(activePane());
     if (pane)
         pane->navigatePlace(row);
+}
+
+void FilesWorkspace::navigateQuickAccess(int row) {
+    if (operationLocked()) return;
+    const QuickAccessModel::Record *record = quickAccessModel_.recordAt(row);
+    auto *pane = qobject_cast<FilesBackend *>(activePane());
+    if (record && pane) pane->goToPath(record->path);
+}
+
+void FilesWorkspace::navigateRecent(int row) {
+    if (operationLocked()) return;
+    const QuickAccessModel::Record *record = recentModel_.recordAt(row);
+    auto *pane = qobject_cast<FilesBackend *>(activePane());
+    if (record && pane) pane->goToPath(record->path);
+}
+
+bool FilesWorkspace::addActiveToQuickAccess(int group) {
+    auto *pane = qobject_cast<FilesBackend *>(activePane());
+    if (!pane || group < 0 || group >= quickGroups_.size() ||
+        !validLayoutPath(pane->currentPath())) return false;
+    QStringList &paths = quickGroups_[group].paths;
+    paths.removeAll(pane->currentPath());
+    paths.prepend(pane->currentPath());
+    while (paths.size() > kMaximumQuickPathsPerGroup) paths.removeLast();
+    rebuildStateModels();
+    scheduleStateSave();
+    emit stateChanged();
+    return true;
+}
+
+bool FilesWorkspace::addActiveToNewQuickAccessGroup(const QString &name) {
+    if (!validGroupName(name) || quickGroups_.size() >= kMaximumQuickGroups) return false;
+    for (const QuickGroup &group : std::as_const(quickGroups_))
+        if (group.name == name) return false;
+    quickGroups_.append(QuickGroup{name, {}});
+    return addActiveToQuickAccess(quickGroups_.size() - 1);
+}
+
+void FilesWorkspace::removeQuickAccess(int row) {
+    const QuickAccessModel::Record *record = quickAccessModel_.recordAt(row);
+    if (!record) return;
+    const QString group = record->group;
+    const QString path = record->path;
+    for (QuickGroup &candidate : quickGroups_) {
+        if (candidate.name == group) {
+            candidate.paths.removeAll(path);
+            rebuildStateModels();
+            scheduleStateSave();
+            emit stateChanged();
+            return;
+        }
+    }
+}
+
+void FilesWorkspace::reopenClosedTab() {
+    if (operationLocked() || !canAddTab() || closedTabs_.isEmpty()) return;
+    const TabDefinition definition = closedTabs_.takeFirst();
+    createTab(definition);
+    activeTab_ = tabs_.size() - 1;
+    activePaneSlot_ = 0;
+    scheduleStateSave();
+    emit stateChanged();
+    updateWorkspaceSignals();
 }
 
 QString FilesWorkspace::beginInternalDrag(int slot) {
@@ -438,6 +563,200 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
     return true;
 }
 
+bool FilesWorkspace::readState() {
+    if (!validLayoutPath(statePath_) || !QFileInfo::exists(statePath_)) return false;
+    const QFileInfo information(statePath_);
+    if (!information.isFile() || information.isSymLink()) return false;
+    QFile file(statePath_);
+    if (!file.open(QIODevice::ReadOnly)) return false;
+    const QByteArray content = file.read(kMaximumStateBytes + 1);
+    if (content.size() > kMaximumStateBytes || !parseState(content)) {
+        quickGroups_.clear();
+        recents_.clear();
+        closedTabs_.clear();
+        return false;
+    }
+    return true;
+}
+
+bool FilesWorkspace::parseState(const QByteArray &content) {
+    QJsonParseError error;
+    const QJsonDocument document = QJsonDocument::fromJson(content, &error);
+    if (error.error != QJsonParseError::NoError || !document.isObject()) return false;
+    const QJsonObject root = document.object();
+    if (root.value(QStringLiteral("schema")).toString() !=
+            QStringLiteral("synapse.files.workspace-state/v1") ||
+        !root.value(QStringLiteral("quickAccess")).isArray() ||
+        !root.value(QStringLiteral("recents")).isArray() ||
+        !root.value(QStringLiteral("closedTabs")).isArray())
+        return false;
+
+    QVector<QuickGroup> groups;
+    const QJsonArray groupValues = root.value(QStringLiteral("quickAccess")).toArray();
+    if (groupValues.isEmpty() || groupValues.size() > kMaximumQuickGroups) return false;
+    QSet<QString> groupNames;
+    for (const QJsonValue &value : groupValues) {
+        if (!value.isObject()) return false;
+        const QJsonObject object = value.toObject();
+        const QString name = object.value(QStringLiteral("name")).toString();
+        const QJsonValue pathsValue = object.value(QStringLiteral("paths"));
+        if (!validGroupName(name) || groupNames.contains(name) || !pathsValue.isArray())
+            return false;
+        const QJsonArray paths = pathsValue.toArray();
+        if (paths.size() > kMaximumQuickPathsPerGroup) return false;
+        QuickGroup group{name, {}};
+        QSet<QString> unique;
+        for (const QJsonValue &pathValue : paths) {
+            if (!pathValue.isString() || !validLayoutPath(pathValue.toString()) ||
+                unique.contains(pathValue.toString()))
+                return false;
+            unique.insert(pathValue.toString());
+            group.paths.append(pathValue.toString());
+        }
+        groupNames.insert(name);
+        groups.append(std::move(group));
+    }
+
+    QStringList recents;
+    const QJsonArray recentValues = root.value(QStringLiteral("recents")).toArray();
+    if (recentValues.size() > kMaximumRecents) return false;
+    for (const QJsonValue &value : recentValues) {
+        if (!value.isString() || !validLayoutPath(value.toString()) ||
+            recents.contains(value.toString()))
+            return false;
+        recents.append(value.toString());
+    }
+
+    QVector<TabDefinition> closed;
+    const QJsonArray closedValues = root.value(QStringLiteral("closedTabs")).toArray();
+    if (closedValues.size() > kMaximumClosedTabs) return false;
+    for (const QJsonValue &value : closedValues) {
+        if (!value.isObject() || !value.toObject().value(QStringLiteral("panes")).isArray())
+            return false;
+        const QJsonArray panes = value.toObject().value(QStringLiteral("panes")).toArray();
+        if (panes.isEmpty() || panes.size() > kMaximumPanesPerTab) return false;
+        TabDefinition tab;
+        for (const QJsonValue &paneValue : panes) {
+            if (!paneValue.isObject()) return false;
+            const QJsonObject object = paneValue.toObject();
+            PaneDefinition pane;
+            pane.path = object.value(QStringLiteral("path")).toString();
+            pane.filter = object.value(QStringLiteral("filter")).toString();
+            pane.viewMode = object.value(QStringLiteral("view")).toString();
+            if (!validLayoutPath(pane.path) || !object.value(QStringLiteral("hidden")).isBool() ||
+                !object.value(QStringLiteral("filter")).isString() ||
+                pane.filter.contains(QChar::Null) || pane.filter.toUtf8().size() > 255 ||
+                (pane.viewMode != QStringLiteral("grid") &&
+                 pane.viewMode != QStringLiteral("list") &&
+                 pane.viewMode != QStringLiteral("details") &&
+                 pane.viewMode != QStringLiteral("columns") &&
+                 pane.viewMode != QStringLiteral("tree") &&
+                 pane.viewMode != QStringLiteral("miller")))
+                return false;
+            pane.showHidden = object.value(QStringLiteral("hidden")).toBool();
+            pane.history = {pane.path};
+            pane.historyIndex = 0;
+            tab.panes.append(std::move(pane));
+        }
+        closed.append(std::move(tab));
+    }
+    quickGroups_ = std::move(groups);
+    recents_ = std::move(recents);
+    closedTabs_ = std::move(closed);
+    return true;
+}
+
+bool FilesWorkspace::writeState() {
+    if (!validLayoutPath(statePath_)) return false;
+    QJsonArray groupValues;
+    for (const QuickGroup &group : std::as_const(quickGroups_)) {
+        QJsonArray paths;
+        for (const QString &path : group.paths) paths.append(path);
+        groupValues.append(QJsonObject{{QStringLiteral("name"), group.name},
+                                       {QStringLiteral("paths"), paths}});
+    }
+    QJsonArray recentValues;
+    for (const QString &path : recents_) recentValues.append(path);
+    QJsonArray closedValues;
+    for (const TabDefinition &tab : std::as_const(closedTabs_)) {
+        QJsonArray panes;
+        for (const PaneDefinition &pane : tab.panes) {
+            panes.append(QJsonObject{{QStringLiteral("path"), pane.path},
+                                     {QStringLiteral("filter"), pane.filter},
+                                     {QStringLiteral("hidden"), pane.showHidden},
+                                     {QStringLiteral("view"), pane.viewMode}});
+        }
+        closedValues.append(QJsonObject{{QStringLiteral("panes"), panes}});
+    }
+    const QJsonObject root{{QStringLiteral("schema"),
+                            QStringLiteral("synapse.files.workspace-state/v1")},
+                           {QStringLiteral("quickAccess"), groupValues},
+                           {QStringLiteral("recents"), recentValues},
+                           {QStringLiteral("closedTabs"), closedValues}};
+    QByteArray content = QJsonDocument(root).toJson(QJsonDocument::Compact);
+    content.append('\n');
+    if (content.size() > kMaximumStateBytes) return false;
+    const QFileInfo information(statePath_);
+    if (information.isSymLink() || (information.exists() && !information.isFile()) ||
+        !QDir().mkpath(information.absolutePath()))
+        return false;
+    QSaveFile file(statePath_);
+    file.setDirectWriteFallback(false);
+    if (!file.open(QIODevice::WriteOnly) ||
+        !file.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner) ||
+        file.write(content) != content.size() || !file.commit())
+        return false;
+    (void)QFile::setPermissions(statePath_, QFileDevice::ReadOwner | QFileDevice::WriteOwner);
+    return true;
+}
+
+void FilesWorkspace::scheduleStateSave() { stateSaveTimer_.start(); }
+
+void FilesWorkspace::rebuildStateModels() {
+    QVector<QuickAccessModel::Record> quick;
+    for (const QuickGroup &group : std::as_const(quickGroups_)) {
+        for (const QString &path : group.paths) {
+            QString name = QFileInfo(path).fileName();
+            if (name.isEmpty()) name = QStringLiteral("/");
+            quick.append(QuickAccessModel::Record{name, group.name, path});
+        }
+    }
+    quickAccessModel_.replace(std::move(quick));
+    QVector<QuickAccessModel::Record> recent;
+    for (const QString &path : std::as_const(recents_)) {
+        QString name = QFileInfo(path).fileName();
+        if (name.isEmpty()) name = QStringLiteral("/");
+        recent.append(QuickAccessModel::Record{name, QString(), path});
+    }
+    recentModel_.replace(std::move(recent));
+}
+
+void FilesWorkspace::recordRecent(const QString &path) {
+    if (!validLayoutPath(path) || (!recents_.isEmpty() && recents_.first() == path)) return;
+    recents_.removeAll(path);
+    recents_.prepend(path);
+    while (recents_.size() > kMaximumRecents) recents_.removeLast();
+    rebuildStateModels();
+    scheduleStateSave();
+    emit stateChanged();
+}
+
+FilesWorkspace::TabDefinition FilesWorkspace::snapshotTab(const Tab &tab) const {
+    TabDefinition definition;
+    for (FilesBackend *pane : tab.panes) {
+        PaneDefinition snapshot;
+        snapshot.path = pane->currentPath();
+        if (!validLayoutPath(snapshot.path)) snapshot.path = initialPath_;
+        snapshot.history = {snapshot.path};
+        snapshot.historyIndex = 0;
+        snapshot.filter = pane->searchQuery().left(255);
+        snapshot.viewMode = pane->viewMode();
+        snapshot.showHidden = pane->showHidden();
+        definition.panes.append(std::move(snapshot));
+    }
+    return definition;
+}
+
 FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
     auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this,
                                   false, indexProviderPath_);
@@ -471,6 +790,7 @@ void FilesWorkspace::createTab(const TabDefinition &definition) {
 
 void FilesWorkspace::connectPane(FilesBackend *pane) {
     connect(pane, &FilesBackend::navigationChanged, this, [this, pane]() {
+        if (!pane->currentPath().isEmpty()) recordRecent(pane->currentPath());
         for (int row = 0; row < tabs_.size(); ++row) {
             if (tabs_.at(row).panes.contains(pane))
                 tabModel_.tabChanged(row);

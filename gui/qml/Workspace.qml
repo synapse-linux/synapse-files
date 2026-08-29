@@ -47,6 +47,8 @@ ApplicationWindow {
     readonly property bool persistentPlaces: !compactLayout
     readonly property bool persistentPreview: wideLayout
     readonly property bool verticalSplit: filesWorkspace.split && width < 980
+    property real inspectorZoom: 1.0
+    property bool inspectorFit: true
 
     function translated(messageId, argument) {
         if (!messageId || messageId.length === 0)
@@ -61,6 +63,14 @@ ApplicationWindow {
 
     function iconSource(name, size) {
         return "image://synapseicons/" + (name || "file-document") + "/" + size
+    }
+
+    Connections {
+        target: window.activePane
+        function onPreviewChanged() {
+            window.inspectorZoom = 1.0
+            window.inspectorFit = true
+        }
     }
 
     function openReviewMoreMenu() {
@@ -79,6 +89,14 @@ ApplicationWindow {
             return
         recursiveSearch.showFor(window.activePane)
         window.activePane.requestRecursiveSearch("note", "any", "")
+    }
+
+    function openReviewInspector() {
+        if (!window.activePane)
+            return
+        window.activePane.selectItem(0, false)
+        if (!window.persistentPreview)
+            previewPopup.open()
     }
 
     function openNameDialog(mode) {
@@ -107,6 +125,12 @@ ApplicationWindow {
         if (!window.activePane || filesWorkspace.operationLocked)
             return
         recursiveSearch.showFor(window.activePane)
+    }
+
+    function openQuickAccessDialog() {
+        if (!window.activePane || filesWorkspace.operationLocked)
+            return
+        quickAccessDialog.open()
     }
 
     component ToolbarButton: ToolButton {
@@ -848,7 +872,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Copy]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.copySelected() }
     Shortcut { sequences: [StandardKey.Cut]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.cutSelected() }
     Shortcut { sequences: [StandardKey.Paste]; enabled: activePane && !filesWorkspace.operationLocked && activePane.canPaste; onActivated: activePane.pasteClipboard() }
-    Shortcut { sequences: [StandardKey.Open]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: activePane.openSelected() }
+    Shortcut { sequences: [StandardKey.Open]; enabled: activePane && !filesWorkspace.operationLocked && activePane.canOpenSelected; onActivated: activePane.openSelected() }
     Shortcut { sequence: "Ctrl+L"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: goToPopup.show() }
     Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: commandPalette.show() }
     Shortcut { sequence: "Ctrl+Shift+F"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openRecursiveSearch() }
@@ -988,6 +1012,17 @@ ApplicationWindow {
                         enabled: !filesWorkspace.operationLocked
                         onTriggered: filesWorkspace.saveLayout()
                     }
+                    MenuItem {
+                        text: qsTrId("synapse.files.quick-access.add")
+                        enabled: window.activePane && !filesWorkspace.operationLocked
+                        onTriggered: window.openQuickAccessDialog()
+                    }
+                    MenuItem {
+                        text: qsTrId("synapse.files.workspace.reopen-closed-tab")
+                        enabled: filesWorkspace.canReopenClosedTab
+                            && filesWorkspace.canAddTab && !filesWorkspace.operationLocked
+                        onTriggered: filesWorkspace.reopenClosedTab()
+                    }
                     MenuSeparator {}
                     MenuItem {
                         text: qsTrId("synapse.files.action.goto")
@@ -1098,6 +1133,59 @@ ApplicationWindow {
                     onClicked: placesPopup.close()
                 }
             }
+            Text {
+                Layout.fillWidth: true
+                visible: popupQuickList.count > 0
+                text: qsTrId("synapse.files.quick-access.title")
+                color: window.textSecondary
+                font.pixelSize: 10
+            }
+            ListView {
+                id: popupQuickList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(96, contentHeight)
+                visible: count > 0
+                clip: true
+                model: filesWorkspace.quickAccess
+                delegate: ItemDelegate {
+                    required property int index
+                    required property string name
+                    required property string group
+                    width: ListView.view.width
+                    height: 36
+                    text: name
+                    onClicked: {
+                        filesWorkspace.navigateQuickAccess(index)
+                        placesPopup.close()
+                    }
+                }
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: popupRecentList.count > 0
+                text: qsTrId("synapse.files.recents.title")
+                color: window.textSecondary
+                font.pixelSize: 10
+            }
+            ListView {
+                id: popupRecentList
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(96, contentHeight)
+                visible: count > 0
+                clip: true
+                model: filesWorkspace.recentLocations
+                delegate: ItemDelegate {
+                    required property int index
+                    required property string name
+                    width: ListView.view.width
+                    height: 36
+                    text: name
+                    onClicked: {
+                        filesWorkspace.navigateRecent(index)
+                        placesPopup.close()
+                    }
+                }
+            }
             ListView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1161,7 +1249,7 @@ ApplicationWindow {
             border.color: window.border
         }
         contentItem: ColumnLayout {
-            spacing: 10
+            spacing: window.compactLayout ? 6 : 10
             RowLayout {
                 Layout.fillWidth: true
                 Text {
@@ -1177,17 +1265,56 @@ ApplicationWindow {
                     onClicked: previewPopup.close()
                 }
             }
-            Image {
+            Item {
                 Layout.alignment: Qt.AlignHCenter
-                Layout.preferredWidth: Math.min(150, previewPopup.width - 40)
-                Layout.preferredHeight: Math.min(150, previewPopup.width - 40)
-                source: window.activePane && window.activePane.previewUrl.toString().length > 0
-                    ? window.activePane.previewUrl
-                    : window.iconSource(window.activePane ? window.activePane.previewIconName : "", 192)
-                sourceSize: Qt.size(192, 192)
-                fillMode: Image.PreserveAspectFit
-                asynchronous: true
-                cache: false
+                Layout.preferredWidth: window.compactLayout ? 90
+                    : Math.min(180, previewPopup.width - 40)
+                Layout.preferredHeight: window.compactLayout ? 90
+                    : Math.min(180, previewPopup.width - 40)
+                clip: true
+                Image {
+                    anchors.centerIn: parent
+                    width: parent.width
+                    height: parent.height
+                    scale: window.inspectorFit ? 1.0 : window.inspectorZoom
+                    source: window.activePane
+                        && window.activePane.previewUrl.toString().length > 0
+                        ? window.activePane.previewUrl
+                        : window.iconSource(window.activePane
+                            ? window.activePane.previewIconName : "", 192)
+                    sourceSize: Qt.size(192, 192)
+                    fillMode: Image.PreserveAspectFit
+                    asynchronous: true
+                    cache: false
+                }
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignHCenter
+                visible: window.activePane
+                    && window.activePane.previewUrl.toString().length > 0
+                Button {
+                    text: qsTrId("synapse.files.inspector.zoom-out")
+                    enabled: window.inspectorZoom > 0.5
+                    onClicked: {
+                        window.inspectorFit = false
+                        window.inspectorZoom = Math.max(0.5, window.inspectorZoom - 0.25)
+                    }
+                }
+                Button {
+                    text: qsTrId("synapse.files.inspector.fit")
+                    onClicked: {
+                        window.inspectorFit = true
+                        window.inspectorZoom = 1.0
+                    }
+                }
+                Button {
+                    text: qsTrId("synapse.files.inspector.zoom-in")
+                    enabled: window.inspectorZoom < 4.0
+                    onClicked: {
+                        window.inspectorFit = false
+                        window.inspectorZoom = Math.min(4.0, window.inspectorZoom + 0.25)
+                    }
+                }
             }
             Text {
                 Layout.fillWidth: true
@@ -1210,6 +1337,25 @@ ApplicationWindow {
                 color: window.textSecondary
                 horizontalAlignment: Text.AlignHCenter
             }
+            Text {
+                Layout.fillWidth: true
+                visible: window.activePane
+                    && window.activePane.previewKind === "directory"
+                text: window.activePane
+                    ? qsTrId("synapse.files.inspector.composition-value")
+                        .arg(window.activePane.previewFileCount)
+                        .arg(window.activePane.previewDirectoryCount) : ""
+                color: window.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+            }
+            Text {
+                Layout.fillWidth: true
+                visible: window.activePane
+                    && window.activePane.previewKind === "directory"
+                text: window.activePane ? window.activePane.previewTotalFileSize : ""
+                color: window.textSecondary
+                horizontalAlignment: Text.AlignHCenter
+            }
             ScrollView {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
@@ -1228,7 +1374,7 @@ ApplicationWindow {
             Button {
                 Layout.alignment: Qt.AlignHCenter
                 text: qsTrId("synapse.files.action.open")
-                enabled: window.activePane && window.activePane.selectedCount === 1
+                enabled: window.activePane && window.activePane.canOpenSelected
                 onClicked: window.activePane.openSelected()
             }
         }
@@ -1282,6 +1428,80 @@ ApplicationWindow {
         textColor: window.textPrimary
         secondaryTextColor: window.textSecondary
         borderColor: window.border
+    }
+
+    Dialog {
+        id: quickAccessDialog
+        anchors.centerIn: parent
+        modal: true
+        width: Math.min(440, window.width - 24)
+        title: qsTrId("synapse.files.quick-access.add")
+        onOpened: {
+            newQuickGroup.checked = false
+            quickGroupName.text = ""
+            quickGroup.currentIndex = 0
+        }
+        contentItem: ColumnLayout {
+            spacing: 12
+            ComboBox {
+                id: quickGroup
+                Layout.fillWidth: true
+                enabled: !newQuickGroup.checked
+                model: filesWorkspace.quickAccessGroups
+                displayText: currentText === "favorites"
+                    ? qsTrId("synapse.files.quick-access.favorites") : currentText
+                delegate: ItemDelegate {
+                    required property string modelData
+                    width: ListView.view.width
+                    text: modelData === "favorites"
+                        ? qsTrId("synapse.files.quick-access.favorites") : modelData
+                }
+            }
+            CheckBox {
+                id: newQuickGroup
+                text: qsTrId("synapse.files.quick-access.new-group")
+            }
+            TextField {
+                id: quickGroupName
+                Layout.fillWidth: true
+                visible: newQuickGroup.checked
+                maximumLength: 64
+                placeholderText: qsTrId("synapse.files.quick-access.group-name")
+                color: window.textPrimary
+                selectByMouse: true
+                background: Rectangle {
+                    radius: 10
+                    color: window.panel
+                    border.color: quickGroupName.activeFocus ? window.accent : window.border
+                    border.width: quickGroupName.activeFocus ? 2 : 1
+                }
+            }
+        }
+        footer: DialogButtonBox {
+            Button {
+                text: qsTrId("synapse.files.action.cancel")
+                DialogButtonBox.buttonRole: DialogButtonBox.RejectRole
+            }
+            Button {
+                text: qsTrId("synapse.files.action.apply")
+                enabled: newQuickGroup.checked ? quickGroupName.text.length > 0
+                    : quickGroup.count > 0
+                DialogButtonBox.buttonRole: DialogButtonBox.AcceptRole
+            }
+            onRejected: quickAccessDialog.close()
+            onAccepted: {
+                if (newQuickGroup.checked)
+                    filesWorkspace.addActiveToNewQuickAccessGroup(quickGroupName.text)
+                else
+                    filesWorkspace.addActiveToQuickAccess(quickGroup.currentIndex)
+                quickAccessDialog.close()
+            }
+        }
+        background: Rectangle {
+            color: window.panelRaised
+            radius: 18
+            border.color: window.border
+        }
     }
 
     Dialog {
@@ -1911,6 +2131,72 @@ ApplicationWindow {
                     anchors.margins: 10
                     spacing: 8
                     Text {
+                        visible: quickAccessList.count > 0
+                        text: qsTrId("synapse.files.quick-access.title")
+                        color: window.textSecondary
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1.1
+                        leftPadding: 7
+                    }
+                    ListView {
+                        id: quickAccessList
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: Math.min(150, contentHeight)
+                        visible: count > 0
+                        clip: true
+                        spacing: 2
+                        model: filesWorkspace.quickAccess
+                        delegate: ItemDelegate {
+                            id: quickItem
+                            required property int index
+                            required property string name
+                            required property string group
+                            required property string iconName
+                            width: ListView.view.width
+                            height: 42
+                            onClicked: filesWorkspace.navigateQuickAccess(index)
+                            contentItem: RowLayout {
+                                spacing: 7
+                                Image {
+                                    Layout.preferredWidth: 20
+                                    Layout.preferredHeight: 20
+                                    source: window.iconSource(quickItem.iconName, 40)
+                                    sourceSize: Qt.size(40, 40)
+                                }
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 0
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: quickItem.name
+                                        color: window.textPrimary
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 12
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: quickItem.group === "favorites"
+                                            ? qsTrId("synapse.files.quick-access.favorites")
+                                            : quickItem.group
+                                        color: window.textSecondary
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 9
+                                    }
+                                }
+                                ToolbarButton {
+                                    iconId: "action-close"
+                                    labelId: "synapse.files.action.remove"
+                                    onClicked: filesWorkspace.removeQuickAccess(quickItem.index)
+                                }
+                            }
+                            background: Rectangle {
+                                radius: 8
+                                color: quickItem.hovered ? window.panelHover : "transparent"
+                            }
+                        }
+                    }
+                    Text {
                         text: qsTrId("synapse.files.sidebar.places")
                         color: window.textSecondary
                         font.pixelSize: 11
@@ -2014,24 +2300,67 @@ ApplicationWindow {
                             spacing: 10
                             Item {
                                 Layout.fillWidth: true
-                                Layout.preferredHeight: 170
-                                Image {
+                                Layout.preferredHeight: 190
+                                Flickable {
+                                    id: inspectorFlick
                                     anchors.fill: parent
-                                    anchors.margins: 4
-                                    visible: activePane && activePane.previewUrl.toString().length > 0
-                                    source: activePane ? activePane.previewUrl : ""
-                                    fillMode: Image.PreserveAspectFit
-                                    asynchronous: true
-                                    cache: false
+                                    clip: true
+                                    visible: activePane
+                                        && activePane.previewUrl.toString().length > 0
+                                    contentWidth: width * (window.inspectorFit
+                                        ? 1.0 : window.inspectorZoom)
+                                    contentHeight: height * (window.inspectorFit
+                                        ? 1.0 : window.inspectorZoom)
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    Image {
+                                        width: inspectorFlick.contentWidth
+                                        height: inspectorFlick.contentHeight
+                                        source: activePane ? activePane.previewUrl : ""
+                                        fillMode: Image.PreserveAspectFit
+                                        asynchronous: true
+                                        cache: false
+                                    }
                                 }
                                 Image {
                                     anchors.centerIn: parent
                                     width: 84
                                     height: 84
-                                    visible: activePane && activePane.previewUrl.toString().length === 0
-                                    source: window.iconSource(activePane ? activePane.previewIconName : "", 136)
+                                    visible: activePane
+                                        && activePane.previewUrl.toString().length === 0
+                                    source: window.iconSource(activePane
+                                        ? activePane.previewIconName : "", 136)
                                     sourceSize: Qt.size(136, 136)
                                     fillMode: Image.PreserveAspectFit
+                                }
+                            }
+                            RowLayout {
+                                Layout.alignment: Qt.AlignHCenter
+                                visible: activePane
+                                    && activePane.previewUrl.toString().length > 0
+                                Button {
+                                    text: qsTrId("synapse.files.inspector.zoom-out")
+                                    enabled: window.inspectorZoom > 0.5
+                                    onClicked: {
+                                        window.inspectorFit = false
+                                        window.inspectorZoom = Math.max(0.5,
+                                            window.inspectorZoom - 0.25)
+                                    }
+                                }
+                                Button {
+                                    text: qsTrId("synapse.files.inspector.fit")
+                                    onClicked: {
+                                        window.inspectorFit = true
+                                        window.inspectorZoom = 1.0
+                                    }
+                                }
+                                Button {
+                                    text: qsTrId("synapse.files.inspector.zoom-in")
+                                    enabled: window.inspectorZoom < 4.0
+                                    onClicked: {
+                                        window.inspectorFit = false
+                                        window.inspectorZoom = Math.min(4.0,
+                                            window.inspectorZoom + 0.25)
+                                    }
                                 }
                             }
                             Text {
@@ -2054,6 +2383,41 @@ ApplicationWindow {
                                 Text { text: qsTrId("synapse.files.preview.size"); color: window.textSecondary; font.pixelSize: 11 }
                                 Item { Layout.fillWidth: true }
                                 Text { text: activePane ? activePane.previewSize : ""; color: window.textPrimary; font.pixelSize: 11 }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: activePane && activePane.previewKind === "directory"
+                                Text { text: qsTrId("synapse.files.inspector.children"); color: window.textSecondary; font.pixelSize: 11 }
+                                Item { Layout.fillWidth: true }
+                                Text { text: activePane ? activePane.previewChildCount : 0; color: window.textPrimary; font.pixelSize: 11 }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: activePane && activePane.previewKind === "directory"
+                                Text { text: qsTrId("synapse.files.inspector.composition"); color: window.textSecondary; font.pixelSize: 11 }
+                                Item { Layout.fillWidth: true }
+                                Text {
+                                    text: activePane ? qsTrId("synapse.files.inspector.composition-value")
+                                        .arg(activePane.previewFileCount)
+                                        .arg(activePane.previewDirectoryCount) : ""
+                                    color: window.textPrimary
+                                    font.pixelSize: 11
+                                }
+                            }
+                            RowLayout {
+                                Layout.fillWidth: true
+                                visible: activePane && activePane.previewKind === "directory"
+                                Text { text: qsTrId("synapse.files.inspector.total-size"); color: window.textSecondary; font.pixelSize: 11 }
+                                Item { Layout.fillWidth: true }
+                                Text { text: activePane ? activePane.previewTotalFileSize : ""; color: window.textPrimary; font.pixelSize: 11 }
+                            }
+                            Text {
+                                Layout.fillWidth: true
+                                visible: activePane && activePane.previewSummaryTruncated
+                                text: qsTrId("synapse.files.inspector.summary-truncated")
+                                color: window.textSecondary
+                                wrapMode: Text.Wrap
+                                font.pixelSize: 10
                             }
                             ScrollView {
                                 Layout.fillWidth: true
@@ -2078,7 +2442,7 @@ ApplicationWindow {
                             Button {
                                 Layout.alignment: Qt.AlignHCenter
                                 text: qsTrId("synapse.files.action.open")
-                                enabled: activePane && activePane.selectedCount === 1
+                                enabled: activePane && activePane.canOpenSelected
                                 onClicked: activePane.openSelected()
                             }
                         }

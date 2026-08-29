@@ -220,12 +220,16 @@ int main(int argc, char **argv) {
     const QCommandLineOption testRecursiveSearchOption(
         QStringLiteral("test-recursive-search-preview"),
         QStringLiteral("Open a fixed bounded recursive search during workspace testing."));
+    const QCommandLineOption testInspectorOption(
+        QStringLiteral("test-inspector-preview"),
+        QStringLiteral("Select the first item for bounded inspector workspace testing."));
     parser.addOptions({backendOption, themeProviderOption, indexProviderOption, startOption,
                        hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
                        testPaletteOption, testMoreMenuOption, testViewModeOption,
-                       testContextActionsOption, testRecursiveSearchOption});
+                       testContextActionsOption, testRecursiveSearchOption,
+                       testInspectorOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -377,14 +381,16 @@ int main(int argc, char **argv) {
     const bool testMoreMenu = parser.isSet(testMoreMenuOption);
     const bool testContextActions = parser.isSet(testContextActionsOption);
     const bool testRecursiveSearch = parser.isSet(testRecursiveSearchOption);
+    const bool testInspector = parser.isSet(testInspectorOption);
     const int testOverlayCount = (testBatchRename ? 1 : 0) + (testGoTo ? 1 : 0)
         + (testPalette ? 1 : 0) + (testMoreMenu ? 1 : 0) + (testContextActions ? 1 : 0)
-        + (testRecursiveSearch ? 1 : 0);
+        + (testRecursiveSearch ? 1 : 0) + (testInspector ? 1 : 0);
     if (testOverlayCount > 0
         && (testOverlayCount != 1 || testTimeout == 0 || testScreenshot.isEmpty()
             || (workspacePreview && !testMoreMenu && !testContextActions
-                && !testRecursiveSearch)
-            || (!workspacePreview && (testContextActions || testRecursiveSearch)))) {
+                && !testRecursiveSearch && !testInspector)
+            || (!workspacePreview && (testContextActions || testRecursiveSearch
+                                      || testInspector)))) {
         qCritical("synapse-files-gui: overlay preview requires one compatible screenshot mode");
         return 2;
     }
@@ -410,7 +416,7 @@ int main(int argc, char **argv) {
             });
         };
         const auto openRootReviewSurface = [&engine, ready, testContextActions,
-                                            testRecursiveSearch](bool success) {
+                                            testRecursiveSearch, testInspector](bool success) {
             if (!success || engine.rootObjects().isEmpty()) {
                 ready(false);
                 return;
@@ -418,7 +424,7 @@ int main(int argc, char **argv) {
             QObject *root = engine.rootObjects().first();
             const char *method = testContextActions ? "openReviewContextActions"
                 : (testRecursiveSearch ? "openReviewRecursiveSearch"
-                                       : "openReviewMoreMenu");
+                   : (testInspector ? "openReviewInspector" : "openReviewMoreMenu"));
             if (!QMetaObject::invokeMethod(root, method)) {
                 ready(false);
                 return;
@@ -426,7 +432,7 @@ int main(int argc, char **argv) {
             ready(true);
         };
         if (workspacePreview) {
-            if (testMoreMenu || testContextActions || testRecursiveSearch) {
+            if (testMoreMenu || testContextActions || testRecursiveSearch || testInspector) {
                 QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
                                  &application, openRootReviewSurface);
             } else {

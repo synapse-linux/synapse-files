@@ -11,6 +11,7 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <locale.h>
 #include <langinfo.h>
 #include <ncurses.h>
@@ -500,6 +501,87 @@ static int command_preview(const char *path, int json) {
         else if (binary) fputs("Binary preview unavailable\n", stdout);
     }
     free(content);
+    return 0;
+}
+
+static int command_directory_summary(const char *path, int json, int show_hidden,
+                                     size_t limit) {
+    char resolved[SYNAPSE_PATH_MAX];
+    if (!realpath(path, resolved)) {
+        perror("synapse-files: directory summary");
+        return 1;
+    }
+    struct stat root;
+    if (lstat(resolved, &root) != 0 || !S_ISDIR(root.st_mode)) {
+        fputs("synapse-files: directory summary requires a directory\n", stderr);
+        return 2;
+    }
+    int descriptor = open(resolved, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+    if (descriptor < 0) {
+        perror("synapse-files: directory summary");
+        return 1;
+    }
+    int duplicate = dup(descriptor);
+    DIR *stream = duplicate >= 0 ? fdopendir(duplicate) : NULL;
+    if (!stream) {
+        const int saved = errno;
+        if (duplicate >= 0) close(duplicate);
+        close(descriptor);
+        errno = saved;
+        perror("synapse-files: directory summary");
+        return 1;
+    }
+    size_t scanned = 0, files = 0, directories = 0, other = 0;
+    uint64_t total_bytes = 0;
+    int truncated = 0;
+    struct dirent *entry;
+    for (;;) {
+        errno = 0;
+        entry = readdir(stream);
+        if (!entry) break;
+        if (strcmp(entry->d_name, ".") == 0 || strcmp(entry->d_name, "..") == 0) continue;
+        if (!show_hidden && entry->d_name[0] == '.') continue;
+        if (scanned >= limit) { truncated = 1; break; }
+        scanned++;
+        struct stat information;
+        if (fstatat(descriptor, entry->d_name, &information, AT_SYMLINK_NOFOLLOW) != 0) {
+            other++;
+            continue;
+        }
+        if (S_ISDIR(information.st_mode)) directories++;
+        else if (S_ISREG(information.st_mode)) {
+            files++;
+            if (information.st_size > 0 &&
+                (uint64_t)information.st_size <= UINT64_MAX - total_bytes)
+                total_bytes += (uint64_t)information.st_size;
+            else if (information.st_size > 0)
+                total_bytes = UINT64_MAX;
+        } else other++;
+    }
+    const int read_error = errno;
+    closedir(stream);
+    close(descriptor);
+    if (read_error != 0) {
+        errno = read_error;
+        perror("synapse-files: directory summary");
+        return 1;
+    }
+    char total_size[64];
+    human_size(total_bytes > (uint64_t)INT64_MAX ? INT64_MAX : (off_t)total_bytes,
+               total_size, sizeof(total_size));
+    if (json) {
+        fputs("{\"schema\":\"synapse.files.directory-summary/v1\",\"path\":", stdout);
+        synapse_json_string(stdout, resolved);
+        fprintf(stdout, ",\"scannedCount\":%zu,\"fileCount\":%zu,"
+                "\"directoryCount\":%zu,\"otherCount\":%zu,"
+                "\"totalFileBytes\":%" PRIu64 ",\"totalFileSize\":",
+                scanned, files, directories, other, total_bytes);
+        synapse_json_string(stdout, total_size);
+        fprintf(stdout, ",\"truncated\":%s}\n", truncated ? "true" : "false");
+    } else {
+        printf("Items: %zu\nFiles: %zu\nFolders: %zu\nOther: %zu\nTotal file size: %s\n",
+               scanned, files, directories, other, total_size);
+    }
     return 0;
 }
 
@@ -1849,6 +1931,7 @@ static void usage(FILE *out) {
           "  synapse-files list [PATH] [--format text|json] [--hidden] [--limit 1..4096]\n"
           "  synapse-files places [--format text|json]\n"
           "  synapse-files preview PATH [--format text|json]\n"
+          "  synapse-files directory-summary PATH [--hidden] [--limit 1..4096] [--format text|json]\n"
           "  synapse-files open PATH [--format text|json]\n"
           "  synapse-files complete ABSOLUTE-PREFIX [--limit 1..128] [--format text|json]\n"
           "  synapse-files search ROOT QUERY [--limit 1..256] [--entry-limit 1..1000000]\n"
@@ -2088,6 +2171,8 @@ int main(int argc, char **argv) {
     if (strcmp(command, "list") == 0) return command_list(path, json, hidden, list_limit);
     if (strcmp(command, "places") == 0 && !path_set && !hidden && !limit_set) return command_places(json);
     if (strcmp(command, "preview") == 0 && path_set && !hidden && !limit_set) return command_preview(path, json);
+    if (strcmp(command, "directory-summary") == 0 && path_set)
+        return command_directory_summary(path, json, hidden, list_limit);
     if (strcmp(command, "open") == 0 && path_set && !hidden && !limit_set) return command_open(path, json);
     if (strcmp(command, "complete") == 0 && path_set && !hidden) {
         size_t completion_limit = limit_set ? list_limit : COMPLETION_DEFAULT_LIMIT;

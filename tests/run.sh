@@ -439,6 +439,21 @@ SH
   fi
 fi
 
+summary_root="$work/summary-tree"
+mkdir -p "$summary_root/folder"
+printf '1234' >"$summary_root/file.txt"
+printf 'hidden' >"$summary_root/.hidden.txt"
+"$binary" directory-summary "$summary_root" --limit 16 --format json >"$work/summary.json"
+python - "$work/summary.json" "$summary_root" <<'PY'
+import json,os,sys
+value=json.load(open(sys.argv[1],encoding='utf-8'))
+assert value['schema']=='synapse.files.directory-summary/v1'
+assert value['path']==os.path.realpath(sys.argv[2])
+assert value['scannedCount']==2 and value['fileCount']==1
+assert value['directoryCount']==1 and value['otherCount']==0
+assert value['totalFileBytes']==4 and value['truncated'] is False
+PY
+
 search_root="$work/search-tree"
 mkdir -p "$search_root/alpha/deep" "$search_root/beta" "$work/search-outside"
 printf 'one\n' >"$search_root/alpha/needle-report.md"
@@ -680,6 +695,22 @@ PY
     exit 1
   fi
   [[ -s "$work/recursive-search.png" ]]
+  for inspector_size in 560x420 1280x720; do
+    mkdir -p "$work/config-inspector-$inspector_size"
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-inspector-$inspector_size" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+      --workspace-preview --layout "$work/config-inspector-$inspector_size/layout-v1.json" \
+      --test-inspector-preview --test-window-size "$inspector_size" \
+      --test-ready-timeout 10000 --test-screenshot "$work/inspector-$inspector_size.png" \
+      >"$work/inspector-$inspector_size.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+        "$work/inspector-$inspector_size.log"; then
+      cat "$work/inspector-$inspector_size.log" >&2
+      exit 1
+    fi
+    [[ -s "$work/inspector-$inspector_size.png" ]]
+  done
   if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
       "$gui" --backend "$binary" --start "$hostile" --locale en_US \
       --test-view-mode grid --test-ready-timeout 1000 >/dev/null 2>&1; then
@@ -826,6 +857,7 @@ assert 'requestRecursiveSearch(' in recursive
 assert 'activateRecursiveResult(' in recursive
 assert 'function openReviewContextActions()' in workspace
 assert 'function openReviewRecursiveSearch()' in workspace
+assert 'function openReviewInspector()' in workspace
 for source in (legacy,workspace):
     for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
                     'palette.text:', 'palette.button:', 'palette.buttonText:',

@@ -7,9 +7,28 @@
 #include <QAbstractListModel>
 #include <QObject>
 #include <QString>
+#include <QTimer>
 #include <QVector>
 
 class FilesWorkspace;
+
+class QuickAccessModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role { NameRole = Qt::UserRole + 1, GroupRole, IconNameRole };
+    struct Record { QString name; QString group; QString path; };
+
+    explicit QuickAccessModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    const Record *recordAt(int row) const;
+
+private:
+    QVector<Record> records_;
+};
 
 class WorkspaceTabModel final : public QAbstractListModel {
     Q_OBJECT
@@ -33,6 +52,10 @@ class WorkspaceTabModel final : public QAbstractListModel {
 class FilesWorkspace final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel *tabs READ tabs CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *quickAccess READ quickAccess CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *recentLocations READ recentLocations CONSTANT)
+    Q_PROPERTY(QStringList quickAccessGroups READ quickAccessGroups NOTIFY stateChanged)
+    Q_PROPERTY(bool canReopenClosedTab READ canReopenClosedTab NOTIFY stateChanged)
     Q_PROPERTY(int tabCount READ tabCount NOTIFY workspaceChanged)
     Q_PROPERTY(int activeTab READ activeTab NOTIFY workspaceChanged)
     Q_PROPERTY(QObject *primaryPane READ primaryPane NOTIFY workspaceChanged)
@@ -50,8 +73,13 @@ class FilesWorkspace final : public QObject {
     explicit FilesWorkspace(QString backendPath, QString initialPath, bool showHidden,
                             QString layoutPath, QString indexProviderPath = QString(),
                             QObject *parent = nullptr);
+    ~FilesWorkspace() override;
 
     QAbstractItemModel *tabs();
+    QAbstractItemModel *quickAccess();
+    QAbstractItemModel *recentLocations();
+    QStringList quickAccessGroups() const;
+    bool canReopenClosedTab() const;
     int tabCount() const;
     int activeTab() const;
     QObject *primaryPane() const;
@@ -75,6 +103,12 @@ class FilesWorkspace final : public QObject {
     Q_INVOKABLE void swapPanes();
     Q_INVOKABLE void activatePane(int slot);
     Q_INVOKABLE void navigateActivePlace(int row);
+    Q_INVOKABLE void navigateQuickAccess(int row);
+    Q_INVOKABLE void navigateRecent(int row);
+    Q_INVOKABLE bool addActiveToQuickAccess(int group);
+    Q_INVOKABLE bool addActiveToNewQuickAccessGroup(const QString &name);
+    Q_INVOKABLE void removeQuickAccess(int row);
+    Q_INVOKABLE void reopenClosedTab();
     Q_INVOKABLE QString beginInternalDrag(int slot);
     Q_INVOKABLE bool dropInternalDrag(const QString &token, int slot, bool move);
     Q_INVOKABLE void cancelInternalDrag(const QString &token);
@@ -84,6 +118,7 @@ class FilesWorkspace final : public QObject {
     void workspaceChanged();
     void activePaneChanged();
     void actionPaneChanged();
+    void stateChanged();
     void layoutStatusChanged();
     void initialLoadFinished(bool success);
 
@@ -105,9 +140,21 @@ class FilesWorkspace final : public QObject {
         QVector<FilesBackend *> panes;
     };
 
+    struct QuickGroup {
+        QString name;
+        QStringList paths;
+    };
+
     bool readLayout(QVector<TabDefinition> *definitions, int *activeTab);
     bool parseLayout(const QByteArray &content, QVector<TabDefinition> *definitions,
                      int *activeTab) const;
+    bool readState();
+    bool parseState(const QByteArray &content);
+    bool writeState();
+    void scheduleStateSave();
+    void rebuildStateModels();
+    void recordRecent(const QString &path);
+    TabDefinition snapshotTab(const Tab &tab) const;
     FilesBackend *createPane(const PaneDefinition &definition);
     void createTab(const TabDefinition &definition);
     void connectPane(FilesBackend *pane);
@@ -124,13 +171,25 @@ class FilesWorkspace final : public QObject {
     static constexpr int kMaximumPanesPerTab = 2;
     static constexpr int kMaximumHistoryEntries = 32;
     static constexpr int kMaximumLayoutBytes = 256 * 1024;
+    static constexpr int kMaximumStateBytes = 256 * 1024;
+    static constexpr int kMaximumQuickGroups = 8;
+    static constexpr int kMaximumQuickPathsPerGroup = 16;
+    static constexpr int kMaximumRecents = 64;
+    static constexpr int kMaximumClosedTabs = 8;
 
     QString backendPath_;
     QString indexProviderPath_;
     QString initialPath_;
     bool initialShowHidden_ = false;
     QString layoutPath_;
+    QString statePath_;
     QVector<Tab> tabs_;
+    QVector<QuickGroup> quickGroups_;
+    QStringList recents_;
+    QVector<TabDefinition> closedTabs_;
+    QuickAccessModel quickAccessModel_;
+    QuickAccessModel recentModel_;
+    QTimer stateSaveTimer_;
     int activeTab_ = 0;
     int activePaneSlot_ = 0;
     FilesBackend *operationPane_ = nullptr;

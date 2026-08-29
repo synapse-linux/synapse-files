@@ -57,6 +57,7 @@
   <message id="synapse.files.action.continue"><source>synapse.files.action.continue</source><translation>Continue</translation></message>
   <message id="synapse.files.action.apply"><source>synapse.files.action.apply</source><translation>Apply</translation></message>
   <message id="synapse.files.action.search"><source>synapse.files.action.search</source><translation>Search</translation></message>
+  <message id="synapse.files.action.remove"><source>synapse.files.action.remove</source><translation>Remove</translation></message>
   <message id="synapse.files.language.italian"><source>synapse.files.language.italian</source><translation>Italiano</translation></message>
   <message id="synapse.files.language.english"><source>synapse.files.language.english</source><translation>English</translation></message>
   <message id="synapse.files.place.home"><source>synapse.files.place.home</source><translation>Home</translation></message>
@@ -71,6 +72,14 @@
   <message id="synapse.files.preview.type"><source>synapse.files.preview.type</source><translation>Type</translation></message>
   <message id="synapse.files.preview.size"><source>synapse.files.preview.size</source><translation>Size</translation></message>
   <message id="synapse.files.preview.empty"><source>synapse.files.preview.empty</source><translation>Select one item to see its preview and details.</translation></message>
+  <message id="synapse.files.inspector.zoom-out"><source>synapse.files.inspector.zoom-out</source><translation>Out</translation></message>
+  <message id="synapse.files.inspector.fit"><source>synapse.files.inspector.fit</source><translation>Fit</translation></message>
+  <message id="synapse.files.inspector.zoom-in"><source>synapse.files.inspector.zoom-in</source><translation>In</translation></message>
+  <message id="synapse.files.inspector.children"><source>synapse.files.inspector.children</source><translation>Items</translation></message>
+  <message id="synapse.files.inspector.composition"><source>synapse.files.inspector.composition</source><translation>Contents</translation></message>
+  <message id="synapse.files.inspector.composition-value"><source>synapse.files.inspector.composition-value</source><translation>%1 files, %2 folders</translation></message>
+  <message id="synapse.files.inspector.total-size"><source>synapse.files.inspector.total-size</source><translation>File size</translation></message>
+  <message id="synapse.files.inspector.summary-truncated"><source>synapse.files.inspector.summary-truncated</source><translation>Summary reached its item bound.</translation></message>
   <message id="synapse.files.empty.folder"><source>synapse.files.empty.folder</source><translation>This folder is empty</translation></message>
   <message id="synapse.files.empty.search"><source>synapse.files.empty.search</source><translation>No matching items</translation></message>
   <message id="synapse.files.dialog.new-folder"><source>synapse.files.dialog.new-folder</source><translation>New folder</translation></message>
@@ -125,6 +134,13 @@
   <message id="synapse.files.workspace.read-only"><source>synapse.files.workspace.read-only</source><translation>READ-ONLY WORKSPACE</translation></message>
   <message id="synapse.files.workspace.new-tab"><source>synapse.files.workspace.new-tab</source><translation>New tab</translation></message>
   <message id="synapse.files.workspace.close-tab"><source>synapse.files.workspace.close-tab</source><translation>Close tab</translation></message>
+  <message id="synapse.files.workspace.reopen-closed-tab"><source>synapse.files.workspace.reopen-closed-tab</source><translation>Reopen closed tab</translation></message>
+  <message id="synapse.files.quick-access.title"><source>synapse.files.quick-access.title</source><translation>QUICK ACCESS</translation></message>
+  <message id="synapse.files.quick-access.favorites"><source>synapse.files.quick-access.favorites</source><translation>Favorites</translation></message>
+  <message id="synapse.files.quick-access.add"><source>synapse.files.quick-access.add</source><translation>Add current folder to Quick Access</translation></message>
+  <message id="synapse.files.quick-access.new-group"><source>synapse.files.quick-access.new-group</source><translation>Create a new group</translation></message>
+  <message id="synapse.files.quick-access.group-name"><source>synapse.files.quick-access.group-name</source><translation>Group name</translation></message>
+  <message id="synapse.files.recents.title"><source>synapse.files.recents.title</source><translation>RECENT LOCATIONS</translation></message>
   <message id="synapse.files.workspace.move-tab-left"><source>synapse.files.workspace.move-tab-left</source><translation>Move tab left</translation></message>
   <message id="synapse.files.workspace.move-tab-right"><source>synapse.files.workspace.move-tab-right</source><translation>Move tab right</translation></message>
   <message id="synapse.files.workspace.split"><source>synapse.files.workspace.split</source><translation>Split the active tab</translation></message>

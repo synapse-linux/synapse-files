@@ -16,7 +16,12 @@
 - Add opaque UUID drag tokens for guarded intra-workspace copy/move planning. QML receives no source paths, and invalid/stale tokens fail closed.
 - Add fixed-argv preference for the independently released format-neutral `synapse-files-index` provider; accept only exact provider `index`, then fall back automatically to bounded streaming on absence, failure, timeout, malformed data or unsupported identity.
 - Validate integration against `synapse-files-index` commit `1282d60868c02656a016e89003ed2f143f40dd7e`; QML receives only the existing typed search model and provider enum.
-- Keep this candidate source-only while persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
+- Add bounded `synapse.files.workspace-state/v1` persistence for Quick Access groups, recent locations and up to eight closed tabs; writes are owner-only atomic replacements and hostile/symlinked state fails closed.
+- Add Quick Access group creation/removal/navigation, recent navigation and closed-tab reopening without exposing stored paths as model roles.
+- Add one current-directory plus parent `QFileSystemWatcher` per pane, 120 ms debounce and parent-assisted recovery when the current directory disappears/reappears.
+- Add exact `synapse.files.directory-summary/v1` and responsive folder inspector counts/size; summaries inspect at most 4,096 immediate entries without following symlinks.
+- Add shader-free image fit/zoom/pan controls to wide and compact inspector presentations under the existing decode bounds.
+- Keep this candidate source-only while reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
 
 ## 0.2.0-alpha.9 (physical template correction)
 

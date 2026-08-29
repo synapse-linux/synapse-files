@@ -252,6 +252,25 @@ then creates the same copy/move clipboard plan used by keyboard operations.
 Tokens are cleared after drop, cancellation or any workspace structural change;
 raw paths never enter drag MIME data or QML.
 
+## Persistent workspace and inspector lifecycle
+
+A separate `synapse.files.workspace-state/v1` persists bounded Quick Access
+groups, recent canonical locations and closed-tab pane snapshots. Paths are
+private `QuickAccessModel::Record` fields; roles expose only name, group and
+semantic icon. State parsing is all-or-nothing, and owner-only atomic save rejects
+symlink/file-type substitution.
+
+Each backend watches at most its current canonical directory and parent. Events
+are debounced for 120 ms and reload through the ordinary exact-major list
+contract. Keeping the parent watch allows recreation of a removed current
+directory to trigger recovery; watcher events never authorize mutation.
+
+Directory selection invokes fixed `directory-summary` argv and accepts only exact
+`v1` counts/bytes/path. The command inspects at most 4,096 immediate entries with
+no symlink following. Image inspector fit/zoom/pan is ordinary clipped
+Image/Flickable presentation over the already bounded in-memory PNG URL; it uses
+no shader or source path.
+
 Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
 direct-write fallback, then restricts the file to owner read/write permissions.
 Input and output are limited to 256 KiB. Unknown majors, more than four tabs,
