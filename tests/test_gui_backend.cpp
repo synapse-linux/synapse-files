@@ -72,13 +72,16 @@ private slots:
 
         auto *commands = qobject_cast<CommandModel *>(backend.commands());
         QVERIFY(commands);
-        QCOMPARE(commands->rowCount(), 10);
+        QCOMPARE(commands->rowCount(), 14);
         const QHash<int, QByteArray> commandRoles = commands->roleNames();
-        QCOMPARE(commandRoles.size(), 3);
+        QCOMPARE(commandRoles.size(), 4);
         QVERIFY(!commandRoles.values().contains(QByteArray("actionId")));
         backend.setCommandFilter(QStringLiteral("view.list"));
         QCOMPARE(commands->rowCount(), 1);
         QVERIFY(commands->data(commands->index(0, 0), CommandModel::EnabledRole).toBool());
+        QVERIFY(!commands->data(commands->index(0, 0), CommandModel::PinnedRole).toBool());
+        backend.toggleCommandPinned(0);
+        QVERIFY(commands->data(commands->index(0, 0), CommandModel::PinnedRole).toBool());
         backend.invokeCommand(0);
         QCOMPARE(backend.viewMode(), QStringLiteral("list"));
         backend.setCommandFilter(QStringLiteral("view.grid"));
@@ -88,9 +91,11 @@ private slots:
         backend.setCommandFilter(QStringLiteral("does-not-exist"));
         QCOMPARE(commands->rowCount(), 0);
         backend.setCommandFilter(QString());
-        QCOMPARE(commands->rowCount(), 10);
+        QCOMPARE(commands->rowCount(), 14);
+        QCOMPARE(commands->data(commands->index(0, 0), CommandModel::LabelIdRole).toString(),
+                 QStringLiteral("synapse.files.command.list"));
         backend.retranslateCommands();
-        QCOMPARE(commands->rowCount(), 10);
+        QCOMPARE(commands->rowCount(), 14);
     }
 
     void tamperedCompletionFailsClosed() {
@@ -488,6 +493,84 @@ private slots:
         QVERIFY(QFileInfo::exists(protectedFile));
     }
 
+    void recursiveSearchUsesTypedBoundedResultsAndCanCancel() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString target = root + QStringLiteral("/needle-folder");
+        QVERIFY(QDir().mkpath(target));
+        QFile item(target + QStringLiteral("/needle.txt"));
+        QVERIFY(item.open(QIODevice::WriteOnly));
+        QCOMPARE(item.write("value\n"), qint64(6));
+        item.close();
+
+        FilesBackend backend(backendPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        backend.requestRecursiveSearch(QStringLiteral("needle"), QStringLiteral("directory"),
+                                       QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.recursiveSearchBusy(), 8000);
+        QCOMPARE(backend.recursiveSearchProvider(), QStringLiteral("streaming"));
+        QVERIFY(!backend.recursiveSearchTruncated());
+        auto *results = qobject_cast<SearchResultModel *>(backend.recursiveResults());
+        QVERIFY(results);
+        QCOMPARE(results->rowCount(), 1);
+        QCOMPARE(results->data(results->index(0, 0), SearchResultModel::NameRole).toString(),
+                 QStringLiteral("needle-folder"));
+        const QHash<int, QByteArray> roles = results->roleNames();
+        QCOMPARE(roles.size(), 8);
+        QVERIFY(!roles.values().contains(QByteArray("path")));
+        QVERIFY(!roles.values().contains(QByteArray("argv")));
+        backend.activateRecursiveResult(0);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), target, 8000);
+        QCOMPARE(results->rowCount(), 0);
+
+        backend.requestRecursiveSearch(QStringLiteral("needle"), QStringLiteral("file"),
+                                       QStringLiteral("txt"));
+        backend.cancelRecursiveSearch();
+        QVERIFY(!backend.recursiveSearchBusy());
+        QCOMPARE(results->rowCount(), 0);
+        backend.requestRecursiveSearch(QStringLiteral("bad/query"), QStringLiteral("any"),
+                                       QString());
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.search-invalid"));
+    }
+
+    void tamperedRecursiveSearchFailsClosed() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QByteArray listing = QByteArray("{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + root.toUtf8() + QByteArray("\",\"returnedCount\":0,\"truncated\":false,\"items\":[]}");
+        const QByteArray search = QByteArray("{\"schema\":\"synapse.files.search/v1\",\"provider\":\"streaming\",\"root\":\"")
+            + root.toUtf8()
+            + QByteArray("\",\"query\":\"needle\",\"returnedCount\":1,\"scannedEntries\":1,\"matchedEntries\":1,\"openedDirectories\":1,\"skippedDirectories\":0,\"maximumDepth\":0,\"entryLimitHit\":false,\"resultLimitHit\":false,\"deadlineHit\":false,\"items\":[{\"name\":\"passwd\",\"path\":\"/etc/passwd\",\"kind\":\"file\",\"icon\":\"text-x-generic\",\"size\":\"1 B\",\"sizeBytes\":1,\"modifiedEpoch\":1,\"score\":10}]}");
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QByteArray("{\"schema\":\"synapse.files.places/v1\",\"items\":[]}")
+            + QByteArray("';;\nlist) printf '%s\\n' '") + listing
+            + QByteArray("';;\nsearch) printf '%s\\n' '") + search + QByteArray("';;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        backend.requestRecursiveSearch(QStringLiteral("needle"), QStringLiteral("any"),
+                                       QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.recursiveSearchBusy(), 5000);
+        QCOMPARE(backend.recursiveResults()->rowCount(), 0);
+        QCOMPARE(backend.statusMessageId(), QStringLiteral("synapse.files.status.search-failed"));
+    }
+
     void advancedViewModesAndMillerColumnsStayTypedAndBounded() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
@@ -745,6 +828,58 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(!workspace.operationLocked(), 5000);
         QVERIFY(QFileInfo::exists(destination + QStringLiteral("/source.txt")));
         QVERIFY(QFileInfo::exists(sourcePath));
+    }
+
+    void internalDragUsesOnlyAnOpaqueHostToken() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString destination = root + QStringLiteral("/destination");
+        QVERIFY(QDir().mkpath(destination));
+        const QString sourcePath = root + QStringLiteral("/drag.txt");
+        QFile source(sourcePath);
+        QVERIFY(source.open(QIODevice::WriteOnly));
+        QCOMPARE(source.write("drag\n"), qint64(5));
+        source.close();
+
+        FilesWorkspace workspace(backendPath, root, false,
+                                 temporary.path() + QStringLiteral("/layout.json"));
+        QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
+        workspace.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        auto *primary = qobject_cast<FilesBackend *>(workspace.primaryPane());
+        QVERIFY(primary);
+        auto *primaryItems = qobject_cast<ItemModel *>(primary->items());
+        QVERIFY(primaryItems);
+        const int sourceRow = rowNamed(primaryItems, QStringLiteral("drag.txt"));
+        QVERIFY(sourceRow >= 0);
+        primary->selectItem(sourceRow, false);
+        workspace.toggleSplit();
+        auto *secondary = qobject_cast<FilesBackend *>(workspace.secondaryPane());
+        QVERIFY(secondary);
+        QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), root, 8000);
+        auto *secondaryItems = qobject_cast<ItemModel *>(secondary->items());
+        QVERIFY(secondaryItems);
+        const int destinationRow = rowNamed(secondaryItems, QStringLiteral("destination"));
+        QVERIFY(destinationRow >= 0);
+        secondary->activateItem(destinationRow);
+        QTRY_COMPARE_WITH_TIMEOUT(secondary->currentPath(), destination, 8000);
+
+        const QString token = workspace.beginInternalDrag(0);
+        QVERIFY(!token.isEmpty());
+        QCOMPARE(token.size(), 36);
+        QVERIFY(!token.contains(QLatin1Char('/')));
+        QVERIFY(!token.contains(QStringLiteral("drag.txt")));
+        QVERIFY(!workspace.dropInternalDrag(QStringLiteral("invalid"), 1, false));
+        QVERIFY(workspace.dropInternalDrag(token, 1, false));
+        QTRY_VERIFY_WITH_TIMEOUT(secondary->planVisible(), 8000);
+        secondary->applyPendingPlan(QString());
+        QTRY_VERIFY_WITH_TIMEOUT(!secondary->planVisible(), 15000);
+        QVERIFY(QFileInfo::exists(destination + QStringLiteral("/drag.txt")));
+        QVERIFY(QFileInfo::exists(sourcePath));
+        QVERIFY(!workspace.dropInternalDrag(token, 1, false));
     }
 
     void hostileWorkspaceLayoutsFailClosed() {

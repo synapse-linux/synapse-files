@@ -206,6 +206,24 @@ rollback before returning failure.
 Trash inventory uses `synapse.files.trash/v1`; archive inventory uses
 `synapse.files.archive/v1`.
 
+## Recursive search contract
+
+`synapse-files search ROOT QUERY --format json` emits
+`synapse.files.search/v1`. `provider` is exactly `streaming` or `index`; the
+format-neutral index provider may replace the scan only after its independent
+health contract passes. The response echoes one canonical root and bounded query,
+contains at most 256 ranked metadata items and reports scanned/matched/opened/
+skipped counts, maximum depth and entry/result/deadline truncation flags.
+
+Each item contains `name`, canonical `path`, `kind`, semantic `icon`, formatted
+`size`, numeric `sizeBytes`, `modifiedEpoch` and positive integer `score`.
+Results are ordered by descending score and canonical path. The streaming
+provider searches file names only, never content, follows no symlink and remains
+on the root device. CLI bounds are result `1..256`, entries `1..1,000,000`, depth
+`0..64`, deadline `0..60,000 ms` and an optional 32-byte validated extension.
+The GUI uses stricter fixed values: 128 results, 65,536 entries, depth 64 and a
+2-second deadline.
+
 ## Workspace layout contract
 
 The opt-in advanced GUI workspace persists `synapse.files.layout/v1` as local

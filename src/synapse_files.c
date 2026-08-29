@@ -5,6 +5,7 @@
 #include "synapse_files_ops.h"
 #include "synapse_files_archive.h"
 #include "synapse_files_batch_rename.h"
+#include "synapse_files_search.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -1850,6 +1851,10 @@ static void usage(FILE *out) {
           "  synapse-files preview PATH [--format text|json]\n"
           "  synapse-files open PATH [--format text|json]\n"
           "  synapse-files complete ABSOLUTE-PREFIX [--limit 1..128] [--format text|json]\n"
+          "  synapse-files search ROOT QUERY [--limit 1..256] [--entry-limit 1..1000000]\n"
+          "                       [--depth-limit 0..64] [--deadline-ms 0..60000]\n"
+          "                       [--type any|file|directory] [--extension EXT]\n"
+          "                       [--hidden] [--format text|json]\n"
           "  synapse-files archive-list PATH [--format text|json]\n"
           "  synapse-files trash-list [--format text|json]\n"
           "  synapse-files plan ACTION PATH... [--to DEST] [--format text|json]\n"
@@ -1870,6 +1875,83 @@ static int parse_list_limit(const char *value, size_t *limit) {
     unsigned long parsed = strtoul(value, &end, 10);
     if (errno || !end || *end || parsed == 0 || parsed > LIST_MAX_LIMIT) return -1;
     *limit = (size_t)parsed;
+    return 0;
+}
+
+static int parse_u64_range(const char *value, uint64_t minimum, uint64_t maximum,
+                           uint64_t *result) {
+    if (!value || !*value || !result) return -1;
+    errno = 0;
+    char *end = NULL;
+    unsigned long long parsed = strtoull(value, &end, 10);
+    if (errno || !end || *end || parsed < minimum || parsed > maximum) return -1;
+    *result = (uint64_t)parsed;
+    return 0;
+}
+
+static int command_search(int argc, char **argv) {
+    if (argc < 4) { usage(stderr); return 2; }
+    const char *root = argv[2];
+    const char *query = argv[3];
+    const char *format = "text";
+    const char *extension = "";
+    synapse_files_search_config config = {
+        .entry_limit = UINT64_C(65536),
+        .result_limit = 128,
+        .depth_limit = 64,
+        .deadline_ms = UINT64_C(2000),
+        .show_hidden = 0,
+        .type = SYNAPSE_FILES_SEARCH_ANY,
+        .extension = extension,
+    };
+    for (int index = 4; index < argc; ++index) {
+        uint64_t parsed = 0;
+        if (strcmp(argv[index], "--format") == 0 && index + 1 < argc) {
+            format = argv[++index];
+        } else if (strcmp(argv[index], "--json") == 0) {
+            format = "json";
+        } else if (strcmp(argv[index], "--hidden") == 0) {
+            config.show_hidden = 1;
+        } else if (strcmp(argv[index], "--limit") == 0 && index + 1 < argc &&
+                   parse_u64_range(argv[++index], 1, 256, &parsed) == 0) {
+            config.result_limit = (size_t)parsed;
+        } else if (strcmp(argv[index], "--entry-limit") == 0 && index + 1 < argc &&
+                   parse_u64_range(argv[++index], 1, UINT64_C(1000000), &parsed) == 0) {
+            config.entry_limit = parsed;
+        } else if (strcmp(argv[index], "--depth-limit") == 0 && index + 1 < argc &&
+                   parse_u64_range(argv[++index], 0, 64, &parsed) == 0) {
+            config.depth_limit = (unsigned)parsed;
+        } else if (strcmp(argv[index], "--deadline-ms") == 0 && index + 1 < argc &&
+                   parse_u64_range(argv[++index], 0, UINT64_C(60000), &parsed) == 0) {
+            config.deadline_ms = parsed;
+        } else if (strcmp(argv[index], "--type") == 0 && index + 1 < argc) {
+            const char *type = argv[++index];
+            if (strcmp(type, "any") == 0) config.type = SYNAPSE_FILES_SEARCH_ANY;
+            else if (strcmp(type, "file") == 0) config.type = SYNAPSE_FILES_SEARCH_FILE;
+            else if (strcmp(type, "directory") == 0)
+                config.type = SYNAPSE_FILES_SEARCH_DIRECTORY;
+            else { fputs("synapse-files: search type must be any, file or directory\n", stderr); return 2; }
+        } else if (strcmp(argv[index], "--extension") == 0 && index + 1 < argc) {
+            extension = argv[++index];
+            config.extension = extension;
+        } else {
+            fputs("synapse-files: invalid bounded search option\n", stderr);
+            return 2;
+        }
+    }
+    if (!valid_format(format)) {
+        fputs("synapse-files: format must be text or json\n", stderr);
+        return 2;
+    }
+    synapse_files_search_result result;
+    char error[512] = "";
+    if (synapse_files_search_run(root, query, &config, &result, error, sizeof(error)) != 0) {
+        fprintf(stderr, "synapse-files: %s\n", error[0] ? error : strerror(errno));
+        return errno == EINVAL ? 2 : 1;
+    }
+    if (strcmp(format, "json") == 0) synapse_files_search_print_json(&result);
+    else synapse_files_search_print_text(&result);
+    synapse_files_search_destroy(&result);
     return 0;
 }
 
@@ -1981,6 +2063,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(argv[1], "plan") == 0) return command_mutation(argc, argv, 0);
     if (strcmp(argv[1], "apply") == 0) return command_mutation(argc, argv, 1);
+    if (strcmp(argv[1], "search") == 0) return command_search(argc, argv);
 
     const char *command = argv[1], *path = ".", *format = "text";
     int hidden = 0, path_set = 0, limit_set = 0;

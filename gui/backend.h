@@ -165,13 +165,15 @@ public:
     enum Role {
         LabelIdRole = Qt::UserRole + 1,
         ShortcutRole,
-        EnabledRole
+        EnabledRole,
+        PinnedRole
     };
 
     struct Record {
         QString actionId;
         QString labelId;
         QString shortcut;
+        bool pinned = false;
     };
 
     explicit CommandModel(FilesBackend *backend);
@@ -181,6 +183,7 @@ public:
     void setFilter(const QString &query);
     void retranslate();
     void refreshEnabled();
+    void togglePinned(int row);
     const Record *recordAt(int row) const;
 
 private:
@@ -231,11 +234,55 @@ private:
     QVector<Column> columns_;
 };
 
+class SearchResultModel final : public QAbstractListModel {
+    Q_OBJECT
+
+public:
+    enum Role {
+        NameRole = Qt::UserRole + 1,
+        LocationRole,
+        KindRole,
+        IconNameRole,
+        SizeRole,
+        ModifiedEpochRole,
+        ScoreRole,
+        NavigableRole
+    };
+
+    struct Record {
+        QString name;
+        QString path;
+        QString location;
+        QString kind;
+        QString iconName;
+        QString size;
+        qint64 modifiedEpoch = 0;
+        int score = 0;
+        bool navigable = false;
+    };
+
+    explicit SearchResultModel(QObject *parent = nullptr);
+    int rowCount(const QModelIndex &parent = QModelIndex()) const override;
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    void replace(QVector<Record> records);
+    void clear();
+    const Record *recordAt(int row) const;
+
+private:
+    QVector<Record> records_;
+};
+
 class FilesBackend final : public QObject {
     Q_OBJECT
     Q_PROPERTY(QAbstractItemModel *items READ items CONSTANT)
     Q_PROPERTY(QAbstractItemModel *places READ places CONSTANT)
     Q_PROPERTY(QAbstractItemModel *millerColumns READ millerColumns CONSTANT)
+    Q_PROPERTY(QAbstractItemModel *recursiveResults READ recursiveResults CONSTANT)
+    Q_PROPERTY(bool recursiveSearchBusy READ recursiveSearchBusy NOTIFY recursiveSearchChanged)
+    Q_PROPERTY(QString recursiveSearchQuery READ recursiveSearchQuery NOTIFY recursiveSearchChanged)
+    Q_PROPERTY(QString recursiveSearchProvider READ recursiveSearchProvider NOTIFY recursiveSearchChanged)
+    Q_PROPERTY(bool recursiveSearchTruncated READ recursiveSearchTruncated NOTIFY recursiveSearchChanged)
     Q_PROPERTY(QString currentPath READ currentPath NOTIFY navigationChanged)
     Q_PROPERTY(QString currentFolderName READ currentFolderName NOTIFY navigationChanged)
     Q_PROPERTY(QString searchQuery READ searchQuery WRITE setSearchQuery NOTIFY searchQueryChanged)
@@ -278,6 +325,11 @@ public:
     QAbstractItemModel *items();
     QAbstractItemModel *places();
     QAbstractItemModel *millerColumns();
+    QAbstractItemModel *recursiveResults();
+    bool recursiveSearchBusy() const;
+    QString recursiveSearchQuery() const;
+    QString recursiveSearchProvider() const;
+    bool recursiveSearchTruncated() const;
     QString currentPath() const;
     QString currentFolderName() const;
     QString searchQuery() const;
@@ -320,6 +372,7 @@ public:
                           const QString &filter, const QString &viewMode);
     QStringList historyForLayout() const;
     int historyIndexForLayout() const;
+    QStringList selectedPathsForWorkspace() const;
     void setSharedClipboard(const QStringList &paths, bool move);
     void setClipboardPublisher(ClipboardPublisher publisher);
 
@@ -336,6 +389,10 @@ public:
     Q_INVOKABLE void activateMillerColumn(int column);
     Q_INVOKABLE void selectMillerItem(int column, int row);
     Q_INVOKABLE void openMillerItem(int column, int row);
+    Q_INVOKABLE void requestRecursiveSearch(const QString &query, const QString &type,
+                                            const QString &extension);
+    Q_INVOKABLE void cancelRecursiveSearch();
+    Q_INVOKABLE void activateRecursiveResult(int row);
     Q_INVOKABLE void toggleHidden();
     Q_INVOKABLE void copySelected();
     Q_INVOKABLE void cutSelected();
@@ -357,6 +414,7 @@ public:
     Q_INVOKABLE void setCommandFilter(const QString &query);
     Q_INVOKABLE void retranslateCommands();
     Q_INVOKABLE void invokeCommand(int row);
+    Q_INVOKABLE void toggleCommandPinned(int row);
 
 signals:
     void navigationChanged();
@@ -371,6 +429,7 @@ signals:
     void previewChanged();
     void planChanged();
     void batchRenameChanged();
+    void recursiveSearchChanged();
     void initialLoadFinished(bool success);
 
 private:
@@ -425,6 +484,9 @@ private:
                           QVector<LocationCompletionModel::Record> *records,
                           bool *truncated) const;
     bool parsePreview(const QJsonObject &object, const ItemModel::Record &record);
+    bool parseRecursiveSearch(const QJsonObject &object, const QString &query,
+                              QVector<SearchResultModel::Record> *records,
+                              QString *provider, bool *truncated) const;
     QVector<ItemModel::Record> selectedRecords() const;
     bool validateLeafName(const QString &name) const;
     bool rejectReadOnlyMutation();
@@ -455,6 +517,7 @@ private:
     ItemModel items_;
     PlaceModel places_;
     MillerColumnModel millerColumns_;
+    SearchResultModel recursiveResults_;
     BatchRenameModel batchRenameRows_;
     LocationCompletionModel locationCompletions_;
     CommandModel commands_;
@@ -476,6 +539,12 @@ private:
     quint64 previewRevision_ = 0;
     QString pendingMillerSelection_;
     bool pendingMillerOpen_ = false;
+    quint64 recursiveSearchRevision_ = 0;
+    QObject *recursiveSearchCommand_ = nullptr;
+    bool recursiveSearchBusy_ = false;
+    QString recursiveSearchQuery_;
+    QString recursiveSearchProvider_;
+    bool recursiveSearchTruncated_ = false;
     quint64 completionRevision_ = 0;
     bool completionInFlight_ = false;
     bool completionPending_ = false;

@@ -38,6 +38,16 @@ bool boundedString(const QJsonObject &object, const QString &key, int maximumByt
     return true;
 }
 
+bool exactJsonInteger(const QJsonValue &value, qint64 minimum, qint64 maximum,
+                      qint64 *result) {
+    if (!value.isDouble() || !result) return false;
+    const qint64 integer = value.toInteger(minimum - 1);
+    if (integer < minimum || integer > maximum ||
+        value.toDouble() != static_cast<double>(integer)) return false;
+    *result = integer;
+    return true;
+}
+
 bool validAbsolutePath(const QString &path) {
     return !path.isEmpty() && path.startsWith(QLatin1Char('/'))
         && !path.contains(QChar::Null) && path.toUtf8().size() < kMaximumPathBytes;
@@ -415,6 +425,52 @@ QString MillerColumnModel::pathAt(int column) const {
     return column >= 0 && column < columns_.size() ? columns_.at(column).path : QString();
 }
 
+SearchResultModel::SearchResultModel(QObject *parent) : QAbstractListModel(parent) {}
+
+int SearchResultModel::rowCount(const QModelIndex &parent) const {
+    return parent.isValid() ? 0 : records_.size();
+}
+
+QVariant SearchResultModel::data(const QModelIndex &index, int role) const {
+    const Record *record = recordAt(index.row());
+    if (!record || index.column() != 0) return {};
+    switch (role) {
+    case NameRole: return record->name;
+    case LocationRole: return record->location;
+    case KindRole: return record->kind;
+    case IconNameRole: return record->iconName;
+    case SizeRole: return record->size;
+    case ModifiedEpochRole: return record->modifiedEpoch;
+    case ScoreRole: return record->score;
+    case NavigableRole: return record->navigable;
+    default: return {};
+    }
+}
+
+QHash<int, QByteArray> SearchResultModel::roleNames() const {
+    return {{NameRole, "name"}, {LocationRole, "location"}, {KindRole, "kind"},
+            {IconNameRole, "iconName"}, {SizeRole, "size"},
+            {ModifiedEpochRole, "modifiedEpoch"}, {ScoreRole, "score"},
+            {NavigableRole, "navigable"}};
+}
+
+void SearchResultModel::replace(QVector<Record> records) {
+    beginResetModel();
+    records_ = std::move(records);
+    endResetModel();
+}
+
+void SearchResultModel::clear() {
+    if (records_.isEmpty()) return;
+    beginResetModel();
+    records_.clear();
+    endResetModel();
+}
+
+const SearchResultModel::Record *SearchResultModel::recordAt(int row) const {
+    return row >= 0 && row < records_.size() ? &records_.at(row) : nullptr;
+}
+
 LocationCompletionModel::LocationCompletionModel(QObject *parent)
     : QAbstractListModel(parent) {}
 
@@ -472,6 +528,14 @@ CommandModel::CommandModel(FilesBackend *backend)
          QStringLiteral("synapse.files.command.hidden-toggle"), QString()},
         {QStringLiteral("selection.open"), QStringLiteral("synapse.files.command.open"),
          QStringLiteral("Ctrl+O")},
+        {QStringLiteral("selection.copy"), QStringLiteral("synapse.files.command.copy"),
+         QStringLiteral("Ctrl+C")},
+        {QStringLiteral("selection.cut"), QStringLiteral("synapse.files.command.cut"),
+         QStringLiteral("Ctrl+X")},
+        {QStringLiteral("selection.paste"), QStringLiteral("synapse.files.command.paste"),
+         QStringLiteral("Ctrl+V")},
+        {QStringLiteral("selection.trash"), QStringLiteral("synapse.files.command.trash"),
+         QStringLiteral("Delete")},
         {QStringLiteral("selection.clear"), QStringLiteral("synapse.files.command.clear-selection"),
          QString()}
     }) {
@@ -489,13 +553,14 @@ QVariant CommandModel::data(const QModelIndex &index, int role) const {
     case LabelIdRole: return record->labelId;
     case ShortcutRole: return record->shortcut;
     case EnabledRole: return backend_ && backend_->commandEnabled(record->actionId);
+    case PinnedRole: return record->pinned;
     default: return {};
     }
 }
 
 QHash<int, QByteArray> CommandModel::roleNames() const {
     return {{LabelIdRole, "labelId"}, {ShortcutRole, "shortcut"},
-            {EnabledRole, "actionEnabled"}};
+            {EnabledRole, "actionEnabled"}, {PinnedRole, "pinned"}};
 }
 
 void CommandModel::setFilter(const QString &query) {
@@ -510,6 +575,14 @@ void CommandModel::retranslate() { rebuildVisible(); }
 void CommandModel::refreshEnabled() {
     if (!visible_.isEmpty())
         emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {EnabledRole});
+}
+
+void CommandModel::togglePinned(int row) {
+    if (row < 0 || row >= visible_.size()) return;
+    const int source = visible_.at(row);
+    if (source < 0 || source >= records_.size()) return;
+    records_[source].pinned = !records_[source].pinned;
+    rebuildVisible();
 }
 
 const CommandModel::Record *CommandModel::recordAt(int row) const {
@@ -527,6 +600,11 @@ void CommandModel::rebuildVisible() {
         if (filter_.isEmpty() || translated.contains(filter_, Qt::CaseInsensitive)
             || record.actionId.contains(filter_, Qt::CaseInsensitive)) visible_.append(index);
     }
+    std::stable_sort(visible_.begin(), visible_.end(), [this](int left, int right) {
+        if (records_.at(left).pinned != records_.at(right).pinned)
+            return records_.at(left).pinned;
+        return left < right;
+    });
     endResetModel();
 }
 
@@ -610,8 +688,9 @@ void PlaceModel::setActivePath(const QString &path) {
 FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHidden, QObject *parent,
                            bool readOnly)
     : QObject(parent), backendPath_(std::move(backendPath)), initialPath_(std::move(initialPath)),
-      items_(this), places_(this), millerColumns_(this), batchRenameRows_(this),
-      locationCompletions_(this), commands_(this), showHidden_(showHidden), readOnly_(readOnly) {
+      items_(this), places_(this), millerColumns_(this), recursiveResults_(this),
+      batchRenameRows_(this), locationCompletions_(this), commands_(this),
+      showHidden_(showHidden), readOnly_(readOnly) {
     connect(&items_, &ItemModel::selectionChanged, this, [this]() {
         emit selectionChanged();
         commands_.refreshEnabled();
@@ -632,6 +711,11 @@ FilesBackend::FilesBackend(QString backendPath, QString initialPath, bool showHi
 QAbstractItemModel *FilesBackend::items() { return &items_; }
 QAbstractItemModel *FilesBackend::places() { return &places_; }
 QAbstractItemModel *FilesBackend::millerColumns() { return &millerColumns_; }
+QAbstractItemModel *FilesBackend::recursiveResults() { return &recursiveResults_; }
+bool FilesBackend::recursiveSearchBusy() const { return recursiveSearchBusy_; }
+QString FilesBackend::recursiveSearchQuery() const { return recursiveSearchQuery_; }
+QString FilesBackend::recursiveSearchProvider() const { return recursiveSearchProvider_; }
+bool FilesBackend::recursiveSearchTruncated() const { return recursiveSearchTruncated_; }
 QString FilesBackend::currentPath() const { return currentPath_; }
 QString FilesBackend::currentFolderName() const {
     if (currentPath_ == QStringLiteral("/")) return QStringLiteral("/");
@@ -707,6 +791,11 @@ bool FilesBackend::configureSession(const QStringList &history, int historyIndex
 
 QStringList FilesBackend::historyForLayout() const { return history_; }
 int FilesBackend::historyIndexForLayout() const { return historyIndex_; }
+QStringList FilesBackend::selectedPathsForWorkspace() const {
+    QStringList paths;
+    for (const ItemModel::Record &record : selectedRecords()) paths.append(record.path);
+    return paths;
+}
 
 void FilesBackend::setSharedClipboard(const QStringList &paths, bool move) {
     if (readOnly_ || paths.size() > kMaximumOperands) return;
@@ -750,6 +839,8 @@ void FilesBackend::loadPlaces() {
 }
 
 void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int historyIndex) {
+    if (recursiveSearchBusy_ || recursiveResults_.rowCount() > 0)
+        cancelRecursiveSearch();
     const quint64 revision = ++listRevision_;
     QStringList arguments = {QStringLiteral("list"), path, QStringLiteral("--format"),
                              QStringLiteral("json"), QStringLiteral("--limit"),
@@ -943,6 +1034,8 @@ void FilesBackend::invokeCommand(int row) {
     invokeCommandId(record->actionId);
 }
 
+void FilesBackend::toggleCommandPinned(int row) { commands_.togglePinned(row); }
+
 void FilesBackend::selectItem(int row, bool additive) { items_.select(row, additive); }
 
 void FilesBackend::activateItem(int row) {
@@ -1102,6 +1195,102 @@ void FilesBackend::openMillerItem(int column, int row) {
     pendingMillerSelection_ = selected.path;
     pendingMillerOpen_ = true;
     loadDirectory(columnPath, HistoryMode::Push);
+}
+
+void FilesBackend::requestRecursiveSearch(const QString &query, const QString &type,
+                                          const QString &extension) {
+    static const QRegularExpression extensionPattern(QStringLiteral("^[A-Za-z0-9_+-]{0,32}$"));
+    const QByteArray encoded = query.toUtf8();
+    if (currentPath_.isEmpty() || query.isEmpty() || encoded.size() > 128 ||
+        query.contains(QLatin1Char('/')) || query.contains(QChar::Null) ||
+        (type != QStringLiteral("any") && type != QStringLiteral("file") &&
+         type != QStringLiteral("directory")) ||
+        !extensionPattern.match(extension).hasMatch()) {
+        setStatus(QStringLiteral("synapse.files.status.search-invalid"));
+        return;
+    }
+    for (const QChar character : query) {
+        if (character.unicode() < 0x20 || character.unicode() == 0x7f) {
+            setStatus(QStringLiteral("synapse.files.status.search-invalid"));
+            return;
+        }
+    }
+    cancelRecursiveSearch();
+    const quint64 revision = ++recursiveSearchRevision_;
+    recursiveSearchQuery_ = query;
+    recursiveSearchProvider_.clear();
+    recursiveSearchTruncated_ = false;
+    recursiveSearchBusy_ = true;
+    emit recursiveSearchChanged();
+    QStringList arguments = {QStringLiteral("search"), currentPath_, query,
+                             QStringLiteral("--limit"), QStringLiteral("128"),
+                             QStringLiteral("--entry-limit"), QStringLiteral("65536"),
+                             QStringLiteral("--depth-limit"), QStringLiteral("64"),
+                             QStringLiteral("--deadline-ms"), QStringLiteral("2000"),
+                             QStringLiteral("--type"), type};
+    if (!extension.isEmpty()) arguments.append({QStringLiteral("--extension"), extension});
+    if (showHidden_) arguments.append(QStringLiteral("--hidden"));
+    arguments.append({QStringLiteral("--format"), QStringLiteral("json")});
+    recursiveSearchCommand_ = new JsonCommand(
+        backendPath_, arguments, 8 * 1024 * 1024, 3000,
+        [this, revision, query](int exitCode, const QJsonObject &object,
+                                const QString &reason) {
+            if (revision != recursiveSearchRevision_) return;
+            recursiveSearchCommand_ = nullptr;
+            recursiveSearchBusy_ = false;
+            QVector<SearchResultModel::Record> records;
+            QString provider;
+            bool truncated = false;
+            if (!reason.isEmpty() || exitCode != 0 ||
+                !parseRecursiveSearch(object, query, &records, &provider, &truncated)) {
+                recursiveResults_.clear();
+                recursiveSearchProvider_.clear();
+                recursiveSearchTruncated_ = false;
+                setStatus(QStringLiteral("synapse.files.status.search-failed"));
+                emit recursiveSearchChanged();
+                return;
+            }
+            recursiveResults_.replace(std::move(records));
+            recursiveSearchProvider_ = provider;
+            recursiveSearchTruncated_ = truncated;
+            setStatus(truncated ? QStringLiteral("synapse.files.status.search-truncated")
+                                : QStringLiteral("synapse.files.status.search-results"),
+                      QString::number(recursiveResults_.rowCount()));
+            emit recursiveSearchChanged();
+        }, this);
+}
+
+void FilesBackend::cancelRecursiveSearch() {
+    ++recursiveSearchRevision_;
+    if (recursiveSearchCommand_) {
+        delete recursiveSearchCommand_;
+        recursiveSearchCommand_ = nullptr;
+    }
+    const bool changed = recursiveSearchBusy_ || !recursiveSearchQuery_.isEmpty() ||
+        !recursiveSearchProvider_.isEmpty() || recursiveSearchTruncated_ ||
+        recursiveResults_.rowCount() > 0;
+    recursiveSearchBusy_ = false;
+    recursiveSearchQuery_.clear();
+    recursiveSearchProvider_.clear();
+    recursiveSearchTruncated_ = false;
+    recursiveResults_.clear();
+    if (changed) emit recursiveSearchChanged();
+}
+
+void FilesBackend::activateRecursiveResult(int row) {
+    if (recursiveSearchBusy_ || mutationBusy_ || pendingPlan_.valid ||
+        pendingBatchRename_.valid) return;
+    const SearchResultModel::Record *record = recursiveResults_.recordAt(row);
+    if (!record) return;
+    const SearchResultModel::Record selected = *record;
+    cancelRecursiveSearch();
+    if (selected.navigable) {
+        loadDirectory(selected.path, HistoryMode::Push);
+        return;
+    }
+    pendingMillerSelection_ = selected.path;
+    pendingMillerOpen_ = true;
+    loadDirectory(QFileInfo(selected.path).absolutePath(), HistoryMode::Push);
 }
 
 void FilesBackend::toggleHidden() {
@@ -1768,6 +1957,11 @@ bool FilesBackend::commandEnabled(const QString &actionId) const {
         const QVector<ItemModel::Record> selected = selectedRecords();
         return selected.size() == 1 && !selected.first().navigable;
     }
+    if (actionId == QStringLiteral("selection.copy") ||
+        actionId == QStringLiteral("selection.cut") ||
+        actionId == QStringLiteral("selection.trash"))
+        return !readOnly_ && selectedCount() > 0;
+    if (actionId == QStringLiteral("selection.paste")) return canPaste();
     if (actionId == QStringLiteral("selection.clear")) return selectedCount() > 0;
     return false;
 }
@@ -1783,7 +1977,97 @@ void FilesBackend::invokeCommandId(const QString &actionId) {
     else if (actionId == QStringLiteral("view.list")) setViewMode(QStringLiteral("list"));
     else if (actionId == QStringLiteral("visibility.hidden-toggle")) toggleHidden();
     else if (actionId == QStringLiteral("selection.open")) openSelected();
+    else if (actionId == QStringLiteral("selection.copy")) copySelected();
+    else if (actionId == QStringLiteral("selection.cut")) cutSelected();
+    else if (actionId == QStringLiteral("selection.paste")) pasteClipboard();
+    else if (actionId == QStringLiteral("selection.trash")) requestTrash();
     else if (actionId == QStringLiteral("selection.clear")) items_.clearSelection();
+}
+
+bool FilesBackend::parseRecursiveSearch(const QJsonObject &object, const QString &query,
+                                        QVector<SearchResultModel::Record> *records,
+                                        QString *provider, bool *truncated) const {
+    QString schema;
+    QString parsedProvider;
+    QString root;
+    QString parsedQuery;
+    if (!boundedString(object, QStringLiteral("schema"), 96, &schema) ||
+        schema != QStringLiteral("synapse.files.search/v1") ||
+        !boundedString(object, QStringLiteral("provider"), 32, &parsedProvider) ||
+        (parsedProvider != QStringLiteral("streaming") &&
+         parsedProvider != QStringLiteral("index")) ||
+        !boundedString(object, QStringLiteral("root"), kMaximumPathBytes - 1, &root) ||
+        root != currentPath_ || !boundedString(object, QStringLiteral("query"), 128,
+                                                &parsedQuery) || parsedQuery != query)
+        return false;
+    const QJsonValue values = object.value(QStringLiteral("items"));
+    const QJsonValue returned = object.value(QStringLiteral("returnedCount"));
+    const QJsonValue scanned = object.value(QStringLiteral("scannedEntries"));
+    const QJsonValue matched = object.value(QStringLiteral("matchedEntries"));
+    const QJsonValue opened = object.value(QStringLiteral("openedDirectories"));
+    const QJsonValue skipped = object.value(QStringLiteral("skippedDirectories"));
+    const QJsonValue depth = object.value(QStringLiteral("maximumDepth"));
+    const QJsonValue entryHit = object.value(QStringLiteral("entryLimitHit"));
+    const QJsonValue resultHit = object.value(QStringLiteral("resultLimitHit"));
+    const QJsonValue deadlineHit = object.value(QStringLiteral("deadlineHit"));
+    if (!values.isArray() || !returned.isDouble() || !scanned.isDouble() ||
+        !matched.isDouble() || !opened.isDouble() || !skipped.isDouble() ||
+        !depth.isDouble() || !entryHit.isBool() || !resultHit.isBool() ||
+        !deadlineHit.isBool())
+        return false;
+    const QJsonArray items = values.toArray();
+    if (items.size() > 128 || returned.toInt(-1) != items.size() ||
+        scanned.toDouble() < 0 || matched.toDouble() < 0 || opened.toDouble() < 0 ||
+        skipped.toDouble() < 0 || depth.toInt(-1) < 0 || depth.toInt() > 64)
+        return false;
+    QVector<SearchResultModel::Record> parsed;
+    parsed.reserve(items.size());
+    QSet<QString> paths;
+    int previousScore = std::numeric_limits<int>::max();
+    QString previousPath;
+    static const QSet<QString> kinds = {QStringLiteral("directory"), QStringLiteral("file"),
+        QStringLiteral("symlink"), QStringLiteral("character-device"),
+        QStringLiteral("block-device"), QStringLiteral("fifo"),
+        QStringLiteral("socket"), QStringLiteral("other")};
+    const QString rootPrefix = root == QStringLiteral("/") ? root : root + QLatin1Char('/');
+    for (const QJsonValue &value : items) {
+        if (!value.isObject()) return false;
+        const QJsonObject item = value.toObject();
+        SearchResultModel::Record record;
+        qint64 sizeBytes = 0;
+        if (!boundedString(item, QStringLiteral("name"), kMaximumNameBytes, &record.name) ||
+            !boundedString(item, QStringLiteral("path"), kMaximumPathBytes - 1, &record.path) ||
+            !boundedString(item, QStringLiteral("kind"), 32, &record.kind) ||
+            !boundedString(item, QStringLiteral("icon"), 96, &record.iconName) ||
+            !boundedString(item, QStringLiteral("size"), 64, &record.size) ||
+            !validLeafContract(record.name) || !validNormalizedAbsolutePath(record.path) ||
+            !record.path.startsWith(rootPrefix) || paths.contains(record.path) ||
+            QFileInfo(record.path).fileName() != record.name || !kinds.contains(record.kind) ||
+            !validIconName(record.iconName) ||
+            !exactJsonInteger(item.value(QStringLiteral("sizeBytes")), 0,
+                              INT64_C(9007199254740991), &sizeBytes) ||
+            !exactJsonInteger(item.value(QStringLiteral("modifiedEpoch")), 0,
+                              INT64_C(9007199254740991), &record.modifiedEpoch))
+            return false;
+        const QJsonValue scoreValue = item.value(QStringLiteral("score"));
+        if (!scoreValue.isDouble()) return false;
+        record.score = scoreValue.toInt(-1);
+        if (record.score <= 0 || scoreValue.toDouble() != record.score ||
+            record.score > previousScore ||
+            (record.score == previousScore && !previousPath.isEmpty() &&
+             record.path < previousPath))
+            return false;
+        previousScore = record.score;
+        previousPath = record.path;
+        record.location = QFileInfo(record.path).absolutePath();
+        record.navigable = record.kind == QStringLiteral("directory");
+        paths.insert(record.path);
+        parsed.append(std::move(record));
+    }
+    *records = std::move(parsed);
+    *provider = parsedProvider;
+    *truncated = entryHit.toBool() || resultHit.toBool() || deadlineHit.toBool();
+    return true;
 }
 
 bool FilesBackend::parseListing(const QJsonObject &object, QVector<ItemModel::Record> *records,

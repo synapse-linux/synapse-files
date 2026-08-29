@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QSaveFile>
+#include <QUuid>
 
 #include <algorithm>
 #include <utility>
@@ -230,6 +231,37 @@ void FilesWorkspace::navigateActivePlace(int row) {
     auto *pane = qobject_cast<FilesBackend *>(activePane());
     if (pane)
         pane->navigatePlace(row);
+}
+
+QString FilesWorkspace::beginInternalDrag(int slot) {
+    if (operationLocked()) return {};
+    FilesBackend *pane = paneAt(slot);
+    if (!pane) return {};
+    const QStringList paths = pane->selectedPathsForWorkspace();
+    if (paths.isEmpty() || paths.size() > 256) return {};
+    dragToken_ = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    dragPaths_ = paths;
+    return dragToken_;
+}
+
+bool FilesWorkspace::dropInternalDrag(const QString &token, int slot, bool move) {
+    if (operationLocked() || token.isEmpty() || token != dragToken_ || dragPaths_.isEmpty())
+        return false;
+    FilesBackend *target = paneAt(slot);
+    if (!target) return false;
+    const QStringList paths = dragPaths_;
+    dragToken_.clear();
+    dragPaths_.clear();
+    activatePane(slot);
+    propagateClipboard(paths, move);
+    target->pasteClipboard();
+    return target->mutationBusy() || target->planVisible();
+}
+
+void FilesWorkspace::cancelInternalDrag(const QString &token) {
+    if (token != dragToken_) return;
+    dragToken_.clear();
+    dragPaths_.clear();
 }
 
 bool FilesWorkspace::saveLayout() {
@@ -486,6 +518,8 @@ void FilesWorkspace::refreshOperationOwner() {
 }
 
 void FilesWorkspace::updateWorkspaceSignals() {
+    dragToken_.clear();
+    dragPaths_.clear();
     tabModel_.reset();
     emit workspaceChanged();
     emit activePaneChanged();

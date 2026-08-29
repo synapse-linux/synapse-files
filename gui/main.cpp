@@ -207,10 +207,17 @@ int main(int argc, char **argv) {
     const QCommandLineOption testViewModeOption(QStringLiteral("test-view-mode"),
         QStringLiteral("Select one workspace view mode during screenshot testing."),
         QStringLiteral("mode"));
+    const QCommandLineOption testContextActionsOption(
+        QStringLiteral("test-context-actions-preview"),
+        QStringLiteral("Open the first-party context action surface during workspace testing."));
+    const QCommandLineOption testRecursiveSearchOption(
+        QStringLiteral("test-recursive-search-preview"),
+        QStringLiteral("Open a fixed bounded recursive search during workspace testing."));
     parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
                        workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testWindowSizeOption, testBatchRenameOption, testGoToOption,
-                       testPaletteOption, testMoreMenuOption, testViewModeOption});
+                       testPaletteOption, testMoreMenuOption, testViewModeOption,
+                       testContextActionsOption, testRecursiveSearchOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
                                  QStringLiteral("[directory]"));
@@ -353,11 +360,16 @@ int main(int argc, char **argv) {
     const bool testGoTo = parser.isSet(testGoToOption);
     const bool testPalette = parser.isSet(testPaletteOption);
     const bool testMoreMenu = parser.isSet(testMoreMenuOption);
+    const bool testContextActions = parser.isSet(testContextActionsOption);
+    const bool testRecursiveSearch = parser.isSet(testRecursiveSearchOption);
     const int testOverlayCount = (testBatchRename ? 1 : 0) + (testGoTo ? 1 : 0)
-        + (testPalette ? 1 : 0) + (testMoreMenu ? 1 : 0);
+        + (testPalette ? 1 : 0) + (testMoreMenu ? 1 : 0) + (testContextActions ? 1 : 0)
+        + (testRecursiveSearch ? 1 : 0);
     if (testOverlayCount > 0
         && (testOverlayCount != 1 || testTimeout == 0 || testScreenshot.isEmpty()
-            || (workspacePreview && !testMoreMenu))) {
+            || (workspacePreview && !testMoreMenu && !testContextActions
+                && !testRecursiveSearch)
+            || (!workspacePreview && (testContextActions || testRecursiveSearch)))) {
         qCritical("synapse-files-gui: overlay preview requires one compatible screenshot mode");
         return 2;
     }
@@ -382,29 +394,33 @@ int main(int argc, char **argv) {
                 application.exit(success ? 0 : 5);
             });
         };
-        const auto openMoreMenu = [&engine, ready](bool success) {
+        const auto openRootReviewSurface = [&engine, ready, testContextActions,
+                                            testRecursiveSearch](bool success) {
             if (!success || engine.rootObjects().isEmpty()) {
                 ready(false);
                 return;
             }
             QObject *root = engine.rootObjects().first();
-            if (!QMetaObject::invokeMethod(root, "openReviewMoreMenu")) {
+            const char *method = testContextActions ? "openReviewContextActions"
+                : (testRecursiveSearch ? "openReviewRecursiveSearch"
+                                       : "openReviewMoreMenu");
+            if (!QMetaObject::invokeMethod(root, method)) {
                 ready(false);
                 return;
             }
             ready(true);
         };
         if (workspacePreview) {
-            if (testMoreMenu) {
+            if (testMoreMenu || testContextActions || testRecursiveSearch) {
                 QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
-                                 &application, openMoreMenu);
+                                 &application, openRootReviewSurface);
             } else {
                 QObject::connect(workspace.get(), &FilesWorkspace::initialLoadFinished,
                                  &application, ready);
             }
         } else if (testMoreMenu) {
             QObject::connect(backend.get(), &FilesBackend::initialLoadFinished,
-                             &application, openMoreMenu);
+                             &application, openRootReviewSurface);
         } else if (testBatchRename) {
             QObject::connect(backend.get(), &FilesBackend::batchRenameChanged, &application,
                              [backendPointer = backend.get(), ready]() {

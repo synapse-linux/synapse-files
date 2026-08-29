@@ -222,6 +222,30 @@ reconciled into the authoritative active-pane model before preview or fixed
 viewer routing. Compact layouts keep horizontal scrolling rather than removing
 hierarchy context.
 
+## Recursive search, context actions and internal drag
+
+The C11 `search` command emits exact `synapse.files.search/v1`. Streaming walks
+one canonical root through directory descriptors, never follows symlinks, does
+not cross mount devices by default, and enforces result, entry, depth and
+monotonic-deadline caps. It searches metadata names only, applies optional exact
+type/extension filters, retains the best bounded fuzzy matches and sorts by score
+then canonical path. The Qt host accepts only providers `streaming` or `index`,
+revalidates every item/root/order/count, stores full result paths privately and
+publishes a typed display model. Closing or replacing a query destroys the owned
+process and invalidates its revision.
+
+The local context surface consumes the same `CommandModel` as the command
+palette. QML sees localized label IDs, fixed shortcut text, enabled state and an
+in-memory pin bit, never the opaque action ID. Copy, cut, paste and Trash resolve
+to fixed host methods and retain the normal plan/apply boundary. Windows/system
+handlers and third-party actions are absent.
+
+Internal pointer drag publishes only a one-use opaque UUID token. `FilesWorkspace`
+retains the selected validated paths, checks the exact token and target pane,
+then creates the same copy/move clipboard plan used by keyboard operations.
+Tokens are cleared after drop, cancellation or any workspace structural change;
+raw paths never enter drag MIME data or QML.
+
 Explicit save writes `synapse.files.layout/v1` through `QSaveFile`, without a
 direct-write fallback, then restricts the file to owner read/write permissions.
 Input and output are limited to 256 KiB. Unknown majors, more than four tabs,

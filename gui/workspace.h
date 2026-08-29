@@ -74,6 +74,9 @@ class FilesWorkspace final : public QObject {
     Q_INVOKABLE void swapPanes();
     Q_INVOKABLE void activatePane(int slot);
     Q_INVOKABLE void navigateActivePlace(int row);
+    Q_INVOKABLE QString beginInternalDrag(int slot);
+    Q_INVOKABLE bool dropInternalDrag(const QString &token, int slot, bool move);
+    Q_INVOKABLE void cancelInternalDrag(const QString &token);
     Q_INVOKABLE bool saveLayout();
 
   signals:
@@ -131,6 +134,8 @@ class FilesWorkspace final : public QObject {
     FilesBackend *operationPane_ = nullptr;
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
+    QString dragToken_;
+    QStringList dragPaths_;
     bool layoutLoaded_ = false;
     bool started_ = false;
     bool initialSignalSent_ = false;

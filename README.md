@@ -142,9 +142,12 @@ vertical Columns, selected-branch Tree and Miller Columns. The Miller model keep
 canonical paths in C++; QML receives bounded titles and typed item models, then
 returns only column/row indexes for navigation, selection and opening. Up to four
 ancestor/current columns are loaded through the same capped list contract and
-scroll horizontally on narrow windows. This remains offline source work: later
-search/index/provider leaves and physical functional acceptance are still
-required before packaging.
+scroll horizontally on narrow windows. The workspace now also provides a cancellable bounded recursive metadata search,
+a searchable/pinnable first-party context action surface and opaque-token
+internal drag planning. Streaming search stays the fallback contract; the
+format-neutral index provider remains a separate current-release leaf. This
+remains offline source work: persistent state/provider leaves and physical
+functional acceptance are still required before packaging.
 
 ## Architecture
 

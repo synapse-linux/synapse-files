@@ -67,6 +67,20 @@ ApplicationWindow {
         moreMenu.open()
     }
 
+    function openReviewContextActions() {
+        if (!window.activePane)
+            return
+        window.activePane.selectItem(0, false)
+        window.openContextActions(window.activePane)
+    }
+
+    function openReviewRecursiveSearch() {
+        if (!window.activePane)
+            return
+        recursiveSearch.showFor(window.activePane)
+        window.activePane.requestRecursiveSearch("note", "any", "")
+    }
+
     function openNameDialog(mode) {
         if (!window.activePane || filesWorkspace.operationLocked)
             return
@@ -81,6 +95,18 @@ ApplicationWindow {
             return
         batchRenameRuleDialog.backend = window.activePane
         batchRenameRuleDialog.open()
+    }
+
+    function openContextActions(targetBackend) {
+        if (!targetBackend || filesWorkspace.operationLocked)
+            return
+        contextActions.showFor(targetBackend)
+    }
+
+    function openRecursiveSearch() {
+        if (!window.activePane || filesWorkspace.operationLocked)
+            return
+        recursiveSearch.showFor(window.activePane)
     }
 
     component ToolbarButton: ToolButton {
@@ -123,6 +149,18 @@ ApplicationWindow {
         color: window.canvas
         border.width: filesWorkspace.activePane === pane ? 2 : 1
         border.color: filesWorkspace.activePane === pane ? window.accent : window.border
+
+        DropArea {
+            anchors.fill: parent
+            z: 100
+            keys: ["application/x-synapse-files-token"]
+            onDropped: function(drop) {
+                const token = drop.getDataAsString("application/x-synapse-files-token")
+                const move = (drop.modifiers & Qt.ShiftModifier) !== 0
+                if (filesWorkspace.dropInternalDrag(token, paneRoot.slot, move))
+                    drop.acceptProposedAction()
+            }
+        }
 
         ColumnLayout {
             anchors.fill: parent
@@ -263,6 +301,7 @@ ApplicationWindow {
                         required property string size
                         required property bool navigable
                         required property bool selected
+                        property string internalDragToken: ""
                         width: gridView.cellWidth - 8
                         height: gridView.cellHeight - 8
                         radius: 13
@@ -270,6 +309,31 @@ ApplicationWindow {
                             : (tileMouse.containsMouse ? window.panelRaised : "transparent")
                         border.color: selected ? window.accent : "transparent"
                         border.width: selected ? 1 : 0
+                        Drag.active: tileDragHandler.active && internalDragToken.length > 0
+                        Drag.dragType: Drag.Internal
+                        Drag.keys: ["application/x-synapse-files-token"]
+                        Drag.mimeData: internalDragToken.length > 0
+                            ? {"application/x-synapse-files-token": internalDragToken} : ({})
+                        Drag.hotSpot.x: width / 2
+                        Drag.hotSpot.y: height / 2
+                        DragHandler {
+                            id: tileDragHandler
+                            acceptedButtons: Qt.LeftButton
+                            onActiveChanged: {
+                                if (active) {
+                                    filesWorkspace.activatePane(paneRoot.slot)
+                                    pane.selectItem(tile.index, false)
+                                    tile.internalDragToken = filesWorkspace.beginInternalDrag(
+                                        paneRoot.slot)
+                                } else if (tile.internalDragToken.length > 0) {
+                                    const token = tile.internalDragToken
+                                    tile.internalDragToken = ""
+                                    Qt.callLater(function() {
+                                        filesWorkspace.cancelInternalDrag(token)
+                                    })
+                                }
+                            }
+                        }
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: window.compactLayout && window.verticalSplit ? 4 : 9
@@ -308,14 +372,17 @@ ApplicationWindow {
                             id: tileMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: function(mouse) {
                                 filesWorkspace.activatePane(paneRoot.slot)
                                 gridView.pointerSelection = true
                                 gridView.currentIndex = tile.index
                                 gridView.forceActiveFocus()
                                 gridView.pointerSelection = false
-                                pane.selectItem(tile.index, (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                pane.selectItem(tile.index, mouse.button === Qt.LeftButton
+                                    && (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                if (mouse.button === Qt.RightButton)
+                                    window.openContextActions(pane)
                             }
                             onDoubleClicked: pane.activateItem(tile.index)
                         }
@@ -348,11 +415,37 @@ ApplicationWindow {
                         required property double modifiedEpoch
                         required property bool navigable
                         required property bool selected
+                        property string internalDragToken: ""
                         width: ListView.view.width
                         height: 50
                         radius: 9
                         color: selected ? window.accentSoft
                             : (rowMouse.containsMouse ? window.panelRaised : "transparent")
+                        Drag.active: rowDragHandler.active && internalDragToken.length > 0
+                        Drag.dragType: Drag.Internal
+                        Drag.keys: ["application/x-synapse-files-token"]
+                        Drag.mimeData: internalDragToken.length > 0
+                            ? {"application/x-synapse-files-token": internalDragToken} : ({})
+                        Drag.hotSpot.x: width / 2
+                        Drag.hotSpot.y: height / 2
+                        DragHandler {
+                            id: rowDragHandler
+                            acceptedButtons: Qt.LeftButton
+                            onActiveChanged: {
+                                if (active) {
+                                    filesWorkspace.activatePane(paneRoot.slot)
+                                    pane.selectItem(rowDelegate.index, false)
+                                    rowDelegate.internalDragToken = filesWorkspace.beginInternalDrag(
+                                        paneRoot.slot)
+                                } else if (rowDelegate.internalDragToken.length > 0) {
+                                    const token = rowDelegate.internalDragToken
+                                    rowDelegate.internalDragToken = ""
+                                    Qt.callLater(function() {
+                                        filesWorkspace.cancelInternalDrag(token)
+                                    })
+                                }
+                            }
+                        }
                         RowLayout {
                             anchors.fill: parent
                             anchors.leftMargin: 10
@@ -395,15 +488,17 @@ ApplicationWindow {
                             id: rowMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            acceptedButtons: Qt.LeftButton
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onClicked: function(mouse) {
                                 filesWorkspace.activatePane(paneRoot.slot)
                                 listView.pointerSelection = true
                                 listView.currentIndex = rowDelegate.index
                                 listView.forceActiveFocus()
                                 listView.pointerSelection = false
-                                pane.selectItem(rowDelegate.index,
-                                    (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                pane.selectItem(rowDelegate.index, mouse.button === Qt.LeftButton
+                                    && (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                if (mouse.button === Qt.RightButton)
+                                    window.openContextActions(pane)
                             }
                             onDoubleClicked: pane.activateItem(rowDelegate.index)
                         }
@@ -476,6 +571,7 @@ ApplicationWindow {
                                 id: columnMouse
                                 anchors.fill: parent
                                 hoverEnabled: true
+                                acceptedButtons: Qt.LeftButton | Qt.RightButton
                                 onClicked: function(mouse) {
                                     filesWorkspace.activatePane(paneRoot.slot)
                                     columnsView.pointerSelection = true
@@ -483,7 +579,10 @@ ApplicationWindow {
                                     columnsView.forceActiveFocus()
                                     columnsView.pointerSelection = false
                                     pane.selectItem(columnItem.index,
-                                        (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                        mouse.button === Qt.LeftButton
+                                            && (mouse.modifiers & Qt.ControlModifier) !== 0)
+                                    if (mouse.button === Qt.RightButton)
+                                        window.openContextActions(pane)
                                 }
                                 onDoubleClicked: pane.activateItem(columnItem.index)
                             }
@@ -752,6 +851,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Open]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: activePane.openSelected() }
     Shortcut { sequence: "Ctrl+L"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: goToPopup.show() }
     Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: commandPalette.show() }
+    Shortcut { sequence: "Ctrl+Shift+F"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openRecursiveSearch() }
     Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.addTab() }
     Shortcut { sequence: "Ctrl+W"; enabled: filesWorkspace.canCloseTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.closeActiveTab() }
     Shortcut { sequence: "Alt+Left"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoBack; onActivated: activePane.goBack() }
@@ -845,6 +945,13 @@ ApplicationWindow {
                 onClicked: commandPalette.show()
             }
             ToolbarButton {
+                visible: window.wideLayout
+                iconId: "action-search"
+                labelId: "synapse.files.recursive-search.title"
+                enabled: window.activePane && !filesWorkspace.operationLocked
+                onClicked: window.openRecursiveSearch()
+            }
+            ToolbarButton {
                 visible: !window.persistentPlaces
                 iconId: "action-sidebar"
                 labelId: "synapse.files.sidebar.places"
@@ -891,6 +998,11 @@ ApplicationWindow {
                         text: qsTrId("synapse.files.action.command-palette")
                         enabled: window.activePane && !filesWorkspace.operationLocked
                         onTriggered: commandPalette.show()
+                    }
+                    MenuItem {
+                        text: qsTrId("synapse.files.recursive-search.title")
+                        enabled: window.activePane && !filesWorkspace.operationLocked
+                        onTriggered: window.openRecursiveSearch()
                     }
                     Menu {
                         title: qsTrId("synapse.files.action.file-actions")
@@ -1139,6 +1251,30 @@ ApplicationWindow {
         id: commandPalette
         parent: window.contentItem
         backend: window.activePane
+        panelColor: window.panelRaised
+        fieldColor: window.panel
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
+    }
+
+    ContextActions {
+        id: contextActions
+        parent: window.contentItem
+        panelColor: window.panelRaised
+        fieldColor: window.panel
+        hoverColor: window.panelHover
+        accentColor: window.accent
+        textColor: window.textPrimary
+        secondaryTextColor: window.textSecondary
+        borderColor: window.border
+    }
+
+    RecursiveSearch {
+        id: recursiveSearch
+        parent: window.contentItem
         panelColor: window.panelRaised
         fieldColor: window.panel
         hoverColor: window.panelHover

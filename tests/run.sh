@@ -439,6 +439,52 @@ SH
   fi
 fi
 
+search_root="$work/search-tree"
+mkdir -p "$search_root/alpha/deep" "$search_root/beta" "$work/search-outside"
+printf 'one\n' >"$search_root/alpha/needle-report.md"
+printf 'two\n' >"$search_root/alpha/deep/NeedleNotes.txt"
+printf 'three\n' >"$search_root/beta/unrelated.txt"
+printf 'hidden\n' >"$search_root/.needle-hidden.txt"
+printf 'outside\n' >"$work/search-outside/needle-secret.txt"
+ln -s "$work/search-outside" "$search_root/external-link"
+"$binary" search "$search_root" needle --limit 8 --entry-limit 128 \
+  --depth-limit 8 --deadline-ms 5000 --format json >"$work/search.json"
+python - "$work/search.json" "$search_root" <<'PY'
+import json,os,sys
+path,root=sys.argv[1:]
+value=json.load(open(path,encoding='utf-8'))
+assert value['schema']=='synapse.files.search/v1'
+assert value['provider']=='streaming'
+assert value['root']==os.path.realpath(root)
+assert value['query']=='needle'
+assert value['returnedCount']==len(value['items'])==2
+assert value['scannedEntries']>=5
+assert not value['deadlineHit']
+assert all(item['path'].startswith(value['root']+'/') for item in value['items'])
+assert all('search-outside' not in item['path'] for item in value['items'])
+assert all(not item['name'].startswith('.') for item in value['items'])
+assert [(-item['score'],item['path']) for item in value['items']]==sorted(
+       (-item['score'],item['path']) for item in value['items'])
+assert all(set(item)=={'name','path','kind','icon','size','sizeBytes','modifiedEpoch','score'}
+           for item in value['items'])
+PY
+"$binary" search "$search_root" needle --extension md --type file --limit 8 \
+  --entry-limit 128 --depth-limit 8 --deadline-ms 5000 --hidden --format json \
+  >"$work/search-filtered.json"
+python - "$work/search-filtered.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1],encoding='utf-8'))
+assert [item['name'] for item in value['items']]==['needle-report.md']
+PY
+if "$binary" search "$search_root" 'bad/query' --format json >/dev/null 2>&1; then
+  echo 'search accepted a path-bearing query' >&2
+  exit 1
+fi
+if "$binary" search "$search_root" needle --limit 257 --format json >/dev/null 2>&1; then
+  echo 'search accepted an excessive result limit' >&2
+  exit 1
+fi
+
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
@@ -606,6 +652,34 @@ PY
     fi
     [[ -s "$work/view-$view_mode.png" ]]
   done
+  mkdir -p "$work/config-context-actions"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-context-actions" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-context-actions/layout-v1.json" \
+    --test-context-actions-preview --test-window-size 900x600 \
+    --test-ready-timeout 10000 --test-screenshot "$work/context-actions.png" \
+    >"$work/context-actions.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/context-actions.log"; then
+    cat "$work/context-actions.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/context-actions.png" ]]
+  mkdir -p "$work/config-recursive-search"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-recursive-search" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-recursive-search/layout-v1.json" \
+    --test-recursive-search-preview --test-window-size 900x600 \
+    --test-ready-timeout 10000 --test-screenshot "$work/recursive-search.png" \
+    >"$work/recursive-search.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/recursive-search.log"; then
+    cat "$work/recursive-search.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/recursive-search.png" ]]
   if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
       "$gui" --backend "$binary" --start "$hostile" --locale en_US \
       --test-view-mode grid --test-ready-timeout 1000 >/dev/null 2>&1; then
@@ -687,6 +761,8 @@ SH
       "$source_root/gui/qml/Workspace.qml" \
       "$source_root/gui/qml/GoTo.qml" \
       "$source_root/gui/qml/CommandPalette.qml" \
+      "$source_root/gui/qml/ContextActions.qml" \
+      "$source_root/gui/qml/RecursiveSearch.qml" \
       "$source_root/gui/i18n/synapse-files_en_US.ts" \
       "$source_root/gui/i18n/synapse-files_it_IT.ts" <<'PY'
 import re,sys,xml.etree.ElementTree as ET
@@ -694,23 +770,26 @@ legacy=open(sys.argv[1],encoding='utf-8').read()
 workspace=open(sys.argv[2],encoding='utf-8').read()
 goto=open(sys.argv[3],encoding='utf-8').read()
 palette=open(sys.argv[4],encoding='utf-8').read()
-qml='\n'.join((legacy,workspace,goto,palette))
+context=open(sys.argv[5],encoding='utf-8').read()
+recursive=open(sys.argv[6],encoding='utf-8').read()
+qml='\n'.join((legacy,workspace,goto,palette,context,recursive))
 static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
 dynamic={
   *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','more','close','new-folder','new-file','rename','copy','cut','paste','trash','open','batch-rename','goto','command-palette')),
   *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
   *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
   *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
-  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated')),
+  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated','batch-rename-invalid','batch-rename-plan-failed','batch-rename-apply-failed','batch-rename-applied','goto-invalid','goto-failed','goto-results','goto-truncated','search-invalid','search-failed','search-results','search-truncated')),
   *(f'synapse.files.batch-rename.rule.{x}' for x in ('prefix','suffix','replace')),
-  *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','grid','list','hidden-toggle','open','clear-selection')),
+  *(f'synapse.files.command.{x}' for x in ('back','forward','up','home','refresh','grid','list','hidden-toggle','open','copy','cut','paste','trash','clear-selection')),
   *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
   *(f'synapse.files.workspace.{x}' for x in ('layout-saved','layout-invalid','layout-unavailable','layout-unready','layout-too-large')),
   *(f'synapse.files.view.{x}' for x in ('grid','list','details','columns','tree','miller')),
+  *(f'synapse.files.recursive-search.provider.{x}' for x in ('streaming','index')),
 }
 required=static|dynamic
 catalogs=[]
-for path in sys.argv[5:]:
+for path in sys.argv[7:]:
     root=ET.parse(path).getroot()
     messages=[m for m in root.findall('.//message') if 'id' in m.attrib]
     ids={m.attrib['id'] for m in messages}
@@ -733,6 +812,14 @@ assert 'function activateCompletion(index)' in goto
 assert 'onClicked: popup.activateCompletion(index)' in goto
 assert 'function activateCommand(index)' in palette
 assert 'onClicked: popup.activateCommand(index)' in palette
+assert 'objectName: "synapseFilesContextActions"' in context
+assert 'toggleCommandPinned(' in context
+assert 'backend.invokeCommand(index)' in context
+assert 'objectName: "synapseFilesRecursiveSearch"' in recursive
+assert 'requestRecursiveSearch(' in recursive
+assert 'activateRecursiveResult(' in recursive
+assert 'function openReviewContextActions()' in workspace
+assert 'function openReviewRecursiveSearch()' in workspace
 for source in (legacy,workspace):
     for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
                     'palette.text:', 'palette.button:', 'palette.buttonText:',

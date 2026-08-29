@@ -68,9 +68,9 @@ CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE
 	-fmacro-prefix-map=$(abspath $(CORE_ROOT))=core,)
 
 SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c \
-	src/synapse_files_batch_rename.c
+	src/synapse_files_batch_rename.c src/synapse_files_search.c
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h \
-	src/synapse_files_batch_rename.h
+	src/synapse_files_batch_rename.h src/synapse_files_search.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp
@@ -141,12 +141,15 @@ $(SEMANTIC_ICON_FILES): $(SEMANTIC_ICON_INDEX)
 	@test -f "$@"
 
 $(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
-		gui/qml/CommandPalette.qml $(GUI_QM) $(SEMANTIC_ICON_INDEX) $(SEMANTIC_ICON_FILES) | $(BUILD_DIR)
+		gui/qml/CommandPalette.qml gui/qml/ContextActions.qml \
+		gui/qml/RecursiveSearch.qml $(GUI_QM) $(SEMANTIC_ICON_INDEX) $(SEMANTIC_ICON_FILES) | $(BUILD_DIR)
 	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
 		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
 		'<file alias="qml/Workspace.qml">$(abspath gui/qml/Workspace.qml)</file>' \
 		'<file alias="qml/GoTo.qml">$(abspath gui/qml/GoTo.qml)</file>' \
 		'<file alias="qml/CommandPalette.qml">$(abspath gui/qml/CommandPalette.qml)</file>' \
+		'<file alias="qml/ContextActions.qml">$(abspath gui/qml/ContextActions.qml)</file>' \
+		'<file alias="qml/RecursiveSearch.qml">$(abspath gui/qml/RecursiveSearch.qml)</file>' \
 		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
 		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
 		'<file alias="semantic-icons/consumer-index.json">$(abspath $(SEMANTIC_ICON_INDEX))</file>' \

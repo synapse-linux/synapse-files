@@ -10,7 +10,11 @@
 - Add typed Grid, List, Details, vertical Columns, selected-branch Tree and horizontally cascading Miller Columns projections to each pane.
 - Keep Miller paths private in C++; QML receives only bounded column titles, item models and loading state, while selection/navigation/open calls use column and row indexes.
 - Persist all six exact view enums and add deterministic per-view software screenshot and backend traversal coverage.
-- Keep this candidate source-only while indexed search, context/drag, persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
+- Promote the bounded streaming probe into `synapse.files.search/v1`: fuzzy metadata search with type/extension filters, deterministic ranking, result/entry/depth/deadline caps, same-device traversal and no symlink following.
+- Add a cancellable recursive-search surface that exposes typed results but keeps executable selection and fixed argv in the host; retain `streaming`/`index` as the only provider enums.
+- Add a searchable/pinnable first-party context action surface over opaque host action IDs; no action ID, third-party handler or argv enters QML.
+- Add opaque UUID drag tokens for guarded intra-workspace copy/move planning. QML receives no source paths, and invalid/stale tokens fail closed.
+- Keep this candidate source-only while the format-neutral index provider, persistent state/inspector, reversible/archive work, MIT alignment and full physical functional acceptance remain open Tasks leaves.
 
 ## 0.2.0-alpha.9 (physical template correction)
 
