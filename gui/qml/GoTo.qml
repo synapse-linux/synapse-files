@@ -7,13 +7,13 @@ Popup {
     id: popup
     objectName: "synapseFilesGoTo"
     property var backend: null
-    property color panelColor: "#172036"
-    property color fieldColor: "#0d1424"
-    property color hoverColor: "#202b45"
-    property color accentColor: "#7c8cff"
-    property color textColor: "#f4f7ff"
-    property color secondaryTextColor: "#aab4ca"
-    property color borderColor: "#29334a"
+    property color panelColor: filesTheme.surface
+    property color fieldColor: filesTheme.surface
+    property color hoverColor: filesTheme.surfaceHover
+    property color accentColor: filesTheme.accent
+    property color textColor: filesTheme.text
+    property color secondaryTextColor: filesTheme.muted
+    property color borderColor: filesTheme.border
 
     width: Math.min(720, parent ? parent.width - 80 : 720)
     height: 430
@@ -70,7 +70,7 @@ Popup {
             maximumLength: 4095
             placeholderText: qsTrId("synapse.files.goto.placeholder")
             color: popup.textColor
-            placeholderTextColor: "#74809a"
+            placeholderTextColor: popup.secondaryTextColor
             selectByMouse: true
             leftPadding: 13
             rightPadding: 13

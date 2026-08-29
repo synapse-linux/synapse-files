@@ -15,6 +15,9 @@ build/synapse-files --version
 build/synapse-files tui "$HOME"
 build/synapse-files-gui --start "$HOME"
 
+# Development preview against an explicit trusted theme provider.
+build/synapse-files-gui --theme-provider /absolute/path/to/synapse-theme --start "$HOME"
+
 # Offline Phase 1 preview: bounded read-only tabs, split panes and saved layout.
 build/synapse-files-gui --workspace-preview --start "$HOME"
 
@@ -73,6 +76,15 @@ contract. The palette searches localized labels over ten host-owned opaque actio
 IDs; QML receives no action ID, executable or argv, and no third-party command or
 desktop-global shortcut can enter the model.
 
+The corrected 0.2.0-alpha.4 candidate removes the fixed navy GUI palette. Its Qt
+host invokes an absolute trusted `synapse-theme` provider with fixed direct argv,
+validates exactly `synapse.theme.current/v3`, and publishes only eight typed colors
+plus host-derived contrast colors to QML. Unknown majors, malformed colors,
+provider failure, timeout and output beyond 32 KiB fail closed to the last valid
+palette or a deterministic startup fallback. Theme paths, descriptions, provider
+argv and raw JSON never enter QML. Main, workspace, Go To and local-palette views
+now follow dark and light Synapse themes and reload after an atomic theme change.
+
 The opt-in 0.2 workspace preview adds at most four tabs and two independently
 navigable panes per tab. Each pane owns its bounded location history, local
 filter, hidden-file state and grid/list view. Tabs can be reordered, panes can be
@@ -117,7 +129,8 @@ streaming as the current baseline and explicitly does not authorize an index.
 
 Runtime dependencies for the core are `libsynapse-core.so.0`, ncursesw and
 libarchive. The GUI additionally uses Qt 6 Core, Gui, Qml, Quick and Quick
-Controls. Packaging remains owned by `synapse-pkgbuilds/synapse-files` and must
+Controls and requires the first-party `/usr/bin/synapse-theme` contract for
+managed theme integration. Packaging remains owned by `synapse-pkgbuilds/synapse-files` and must
 be updated separately after GUI acceptance.
 
 ## Safety

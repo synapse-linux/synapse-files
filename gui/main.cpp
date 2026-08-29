@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "backend.h"
 #include "localization.h"
+#include "theme.h"
 #include "workspace.h"
 
 #include <QCommandLineOption>
@@ -21,15 +22,23 @@
 #include <QStandardPaths>
 #include <QTimer>
 
+#include <atomic>
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.3"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.4"
 #endif
 
 class ThemeIconProvider final : public QQuickImageProvider {
 public:
     ThemeIconProvider() : QQuickImageProvider(QQuickImageProvider::Image) {}
+
+    void setPalette(const QColor &accent, const QColor &surface, const QColor &onAccent) {
+        primary_.store(accent.rgba(), std::memory_order_relaxed);
+        secondary_.store(accent.lighter(125).rgba(), std::memory_order_relaxed);
+        canvas_.store(surface.rgba(), std::memory_order_relaxed);
+        ink_.store(onAccent.rgba(), std::memory_order_relaxed);
+    }
 
     QImage requestImage(const QString &id, QSize *size, const QSize &requestedSize) override {
         QString iconName = id.section(QLatin1Char('/'), 0, 0);
@@ -48,9 +57,10 @@ public:
             painter.setRenderHint(QPainter::Antialiasing);
             const qreal scale = side / 64.0;
             painter.scale(scale, scale);
-            const QColor primary(QStringLiteral("#7183f5"));
-            const QColor secondary(QStringLiteral("#9aa8ff"));
-            const QColor ink(QStringLiteral("#eef2ff"));
+            const QColor primary = QColor::fromRgba(primary_.load(std::memory_order_relaxed));
+            const QColor secondary = QColor::fromRgba(secondary_.load(std::memory_order_relaxed));
+            const QColor canvas = QColor::fromRgba(canvas_.load(std::memory_order_relaxed));
+            const QColor ink = QColor::fromRgba(ink_.load(std::memory_order_relaxed));
             const QString semantic = iconName.toLower();
             painter.setPen(Qt::NoPen);
 
@@ -71,7 +81,7 @@ public:
             } else if (semantic.contains(QStringLiteral("image"))) {
                 painter.setBrush(primary);
                 painter.drawRoundedRect(QRectF(8, 7, 48, 50), 8, 8);
-                painter.setBrush(QColor(QStringLiteral("#1a2440")));
+                painter.setBrush(canvas);
                 painter.drawRoundedRect(QRectF(13, 12, 38, 40), 5, 5);
                 painter.setBrush(secondary);
                 painter.drawEllipse(QRectF(37, 17, 8, 8));
@@ -90,7 +100,7 @@ public:
             } else if (semantic.contains(QStringLiteral("drive"))) {
                 painter.setBrush(primary);
                 painter.drawRoundedRect(QRectF(7, 13, 50, 39), 8, 8);
-                painter.setBrush(QColor(QStringLiteral("#1a2440")));
+                painter.setBrush(canvas);
                 painter.drawRoundedRect(QRectF(12, 18, 40, 22), 4, 4);
                 painter.setBrush(ink);
                 painter.drawEllipse(QRectF(43, 44, 6, 6));
@@ -111,12 +121,22 @@ public:
         if (size) *size = image.size();
         return image;
     }
+
+private:
+    std::atomic<QRgb> primary_{QColor(QStringLiteral("#7183f5")).rgba()};
+    std::atomic<QRgb> secondary_{QColor(QStringLiteral("#9aa8ff")).rgba()};
+    std::atomic<QRgb> canvas_{QColor(QStringLiteral("#1a2440")).rgba()};
+    std::atomic<QRgb> ink_{QColor(QStringLiteral("#eef2ff")).rgba()};
 };
 
 static QString defaultBackendPath() {
     const QString sibling = QCoreApplication::applicationDirPath() + QStringLiteral("/synapse-files");
     if (QFileInfo(sibling).isExecutable()) return QFileInfo(sibling).canonicalFilePath();
     return QStringLiteral("/usr/bin/synapse-files");
+}
+
+static QString defaultThemeProviderPath() {
+    return QStringLiteral("/usr/bin/synapse-theme");
 }
 
 static QString validatedExecutable(const QString &candidate) {
@@ -141,6 +161,9 @@ int main(int argc, char **argv) {
     const QCommandLineOption backendOption(QStringLiteral("backend"),
         QStringLiteral("Authoritative synapse-files executable (development/testing only)."),
         QStringLiteral("path"));
+    const QCommandLineOption themeProviderOption(QStringLiteral("theme-provider"),
+        QStringLiteral("Authoritative synapse-theme executable (development/testing only)."),
+        QStringLiteral("path"));
     const QCommandLineOption startOption(QStringLiteral("start"),
         QStringLiteral("Initial directory."), QStringLiteral("path"));
     const QCommandLineOption hiddenOption(QStringLiteral("hidden"),
@@ -163,8 +186,8 @@ int main(int argc, char **argv) {
         QStringLiteral("Open Go To during screenshot testing."));
     const QCommandLineOption testPaletteOption(QStringLiteral("test-command-palette-preview"),
         QStringLiteral("Open the command palette during screenshot testing."));
-    parser.addOptions({backendOption, startOption, hiddenOption, localeOption, workspaceOption,
-                       layoutOption, testTimeoutOption, testScreenshotOption,
+    parser.addOptions({backendOption, themeProviderOption, startOption, hiddenOption, localeOption,
+                       workspaceOption, layoutOption, testTimeoutOption, testScreenshotOption,
                        testBatchRenameOption, testGoToOption, testPaletteOption});
     parser.addPositionalArgument(QStringLiteral("directory"),
                                  QStringLiteral("Directory to open."),
@@ -181,6 +204,13 @@ int main(int argc, char **argv) {
     const QString backendPath = validatedExecutable(requestedBackend);
     if (backendPath.isEmpty()) {
         qCritical("synapse-files-gui: authoritative backend is unavailable");
+        return 2;
+    }
+    const QString requestedThemeProvider = parser.isSet(themeProviderOption)
+        ? parser.value(themeProviderOption) : defaultThemeProviderPath();
+    const QString themeProviderPath = validatedExecutable(requestedThemeProvider);
+    if (parser.isSet(themeProviderOption) && themeProviderPath.isEmpty()) {
+        qCritical("synapse-files-gui: authoritative theme provider is unavailable");
         return 2;
     }
 
@@ -227,6 +257,10 @@ int main(int argc, char **argv) {
         qCritical("synapse-files-gui: translation catalog unavailable");
         return 2;
     }
+    FilesTheme theme(themeProviderPath.isEmpty() ? requestedThemeProvider : themeProviderPath);
+    (void)theme.reload();
+    theme.watchConfig(QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
+                      + QStringLiteral("/synapse/theme.conf"));
 
     QQmlApplicationEngine engine;
     localization.attachEngine(&engine);
@@ -235,7 +269,14 @@ int main(int argc, char **argv) {
     else
         engine.rootContext()->setContextProperty(QStringLiteral("filesBackend"), backend.get());
     engine.rootContext()->setContextProperty(QStringLiteral("localization"), &localization);
-    engine.addImageProvider(QStringLiteral("synapseicons"), new ThemeIconProvider());
+    engine.rootContext()->setContextProperty(QStringLiteral("filesTheme"), &theme);
+    auto *iconProvider = new ThemeIconProvider();
+    const auto updateIconPalette = [&theme, iconProvider]() {
+        iconProvider->setPalette(theme.accent(), theme.surfaceHover(), theme.onAccent());
+    };
+    updateIconPalette();
+    QObject::connect(&theme, &FilesTheme::paletteChanged, &engine, updateIconPalette);
+    engine.addImageProvider(QStringLiteral("synapseicons"), iconProvider);
     engine.load(QUrl(workspacePreview ? QStringLiteral("qrc:/qml/Workspace.qml")
                                      : QStringLiteral("qrc:/qml/Main.qml")));
     if (engine.rootObjects().isEmpty()) return 3;

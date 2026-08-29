@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.0-alpha.4 (unreleased)
+
+- Replace the fixed navy Qt Quick palette with a bounded typed projection of the
+  first-party `synapse.theme.current/v3` contract.
+- Validate the exact provider schema, stable theme ID and eight `#RRGGBB` fields;
+  reject oversized output, timeouts, invalid colors and unknown majors while
+  retaining the last valid palette or deterministic startup fallback.
+- Invoke only an absolute validated `synapse-theme` executable through fixed
+  direct argv; QML receives typed colors but no executable, path, prose or JSON.
+- Watch the owner theme configuration for atomic changes and re-query through a
+  120 ms debounce without allowing QML to construct provider requests.
+- Propagate dark and light theme colors through the legacy browser, read-only
+  panes, dialogs, Go To and application-local palette; recolor bounded fallback
+  icons from an atomic host palette snapshot and revision their cache keys.
+- Correct Qt standard-key bindings to use `Shortcut.sequences`, removing the two
+  runtime warnings found during the rejected Alpha 3 physical preview.
+- Add hostile-provider, output/time bounds, fallback, dark/light software-rendered
+  screenshot and no-hardcoded-QML-palette tests.
+
 ## bounded-search-probe 0.1.0 (unreleased, uninstalled)
 
 - Add a C11 symlink-safe streaming metadata probe with explicit entry, result,

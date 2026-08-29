@@ -34,8 +34,30 @@ Each backend request has:
 - stale list/preview revision rejection.
 
 Directory output is capped at 4096 items/8 MiB for the GUI. Preview is capped at
-256 KiB transport and 64 KiB text. Ordinary plan/apply output is capped at 1 MiB. Batch-rename plans are capped at
-8 MiB to cover at most 256 pairs of maximum-length escaped paths.
+256 KiB transport and 64 KiB text. Ordinary plan/apply output is capped at 1 MiB.
+Batch-rename plans are capped at 8 MiB to cover at most 256 pairs of maximum-length
+escaped paths.
+
+## Theme boundary
+
+The GUI host, never QML, invokes the absolute managed `/usr/bin/synapse-theme`
+provider as `current --format json`. A development-only option may select another
+absolute executable. The host supplies only `HOME`, `XDG_CONFIG_HOME`,
+`XDG_STATE_HOME` and deterministic `C.UTF-8`; it uses no shell or `PATH` lookup,
+waits at most 1.5 seconds and accepts at most 32 KiB of stdout.
+
+Only exact `synapse.theme.current/v3` is accepted. The root and nested theme IDs
+must match a bounded stable-ID grammar, and all eight palette fields must be exact
+opaque `#RRGGBB` values. The provider's paths, wallpapers, prose, source labels,
+raw JSON and executable never enter QML. QML receives a typed `FilesTheme` object
+with background, surface, hover, border, accent, text, muted and urgent colors,
+plus host-derived contrast and translucent colors.
+
+An owner theme-config file and its parent are watched to survive atomic
+replacement. Changes are debounced for 120 ms and trigger the same bounded query.
+A failed update retains the last valid palette and exposes only a reviewed bounded
+reason ID; startup failure uses a deterministic internal fallback. Unknown majors
+never fall back to parsing prose or untyped fields.
 
 ## Mutation flow
 
@@ -99,7 +121,9 @@ desktop-global shortcut-guide bridge.
 ## Presentation and localization
 
 `Main.qml` provides one adaptive three-region window: Places, grid/list browser
-and Preview. Icons come from a bounded semantic theme-image provider. Local image
+and Preview. `Main.qml`, `Workspace.qml`, Go To and the local palette consume only
+the typed `FilesTheme` colors; a static gate rejects embedded six/eight-digit QML
+palette literals. Icons come from a bounded semantic theme-image provider. Local image
 preview is decoded by the host from an explicit raster-format allowlist with
 input, pixel, allocation, dimension and encoded-output limits, scaled to at most
 1024×1024 and exposed as an in-memory image URL. QML never receives the source

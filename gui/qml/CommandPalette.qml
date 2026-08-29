@@ -7,13 +7,13 @@ Popup {
     id: popup
     objectName: "synapseFilesCommandPalette"
     property var backend: null
-    property color panelColor: "#172036"
-    property color fieldColor: "#0d1424"
-    property color hoverColor: "#202b45"
-    property color accentColor: "#7c8cff"
-    property color textColor: "#f4f7ff"
-    property color secondaryTextColor: "#aab4ca"
-    property color borderColor: "#29334a"
+    property color panelColor: filesTheme.surface
+    property color fieldColor: filesTheme.surface
+    property color hoverColor: filesTheme.surfaceHover
+    property color accentColor: filesTheme.accent
+    property color textColor: filesTheme.text
+    property color secondaryTextColor: filesTheme.muted
+    property color borderColor: filesTheme.border
 
     width: Math.min(640, parent ? parent.width - 80 : 640)
     height: 500
@@ -66,7 +66,7 @@ Popup {
             maximumLength: 128
             placeholderText: qsTrId("synapse.files.palette.placeholder")
             color: popup.textColor
-            placeholderTextColor: "#74809a"
+            placeholderTextColor: popup.secondaryTextColor
             selectByMouse: true
             leftPadding: 13
             rightPadding: 13
@@ -117,13 +117,13 @@ Popup {
                     spacing: 10
                     Text {
                         text: "›"
-                        color: commandDelegate.actionEnabled ? popup.accentColor : "#596278"
+                        color: commandDelegate.actionEnabled ? popup.accentColor : popup.secondaryTextColor
                         font.pixelSize: 18
                     }
                     Text {
                         Layout.fillWidth: true
                         text: qsTrId(commandDelegate.labelId)
-                        color: commandDelegate.actionEnabled ? popup.textColor : "#657087"
+                        color: commandDelegate.actionEnabled ? popup.textColor : popup.secondaryTextColor
                         font.pixelSize: 13
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight

@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.3' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.4' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
@@ -433,11 +433,14 @@ SH
   printf '\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" PATH="$work/fake-bin:$PATH" \
     TERM=xterm-256color script -qfec "'$binary' tui '$work/open-binary'" /dev/null >"$work/open-binary.log" 2>&1
   grep -aFq 'Nessuna applicazione associata' "$work/open-binary.log"
-  ! grep -aFq 'stderr must stay out of ncurses' "$work/open-binary.log"
+  if grep -aFq 'stderr must stay out of ncurses' "$work/open-binary.log"; then
+    echo 'TUI leaked opener stderr into ncurses output' >&2
+    exit 1
+  fi
 fi
 
 if [[ -n $gui ]]; then
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.3' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.4' ]]
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder"
   set +e
@@ -463,6 +466,15 @@ if [[ -n $gui ]]; then
 import base64,sys
 open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
 PY
+  cat >"$work/theme-dark" <<'SH'
+#!/bin/sh
+printf '%s\n' '{"schema":"synapse.theme.current/v3","id":"kanagawa","theme":{"id":"kanagawa","palette":{"background":"#1F1F28","surface":"#17171E","surfaceHover":"#223249","border":"#54546D","accent":"#DCD7BA","text":"#DCD7BA","muted":"#727169","urgent":"#C34043"}}}'
+SH
+  cat >"$work/theme-light" <<'SH'
+#!/bin/sh
+printf '%s\n' '{"schema":"synapse.theme.current/v3","id":"white","theme":{"id":"white","palette":{"background":"#FFFFFF","surface":"#F5F5F5","surfaceHover":"#C0C0C0","border":"#808080","accent":"#6E6E6E","text":"#000000","muted":"#606060","urgent":"#A42A2A"}}}'
+SH
+  chmod 0700 "$work/theme-dark" "$work/theme-light"
   for locale in it_IT en_US; do
     (cd "$work" && XDG_CONFIG_HOME="$work/config-legacy-$locale" \
       QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -540,6 +552,25 @@ PY
   [[ -s $work/command-palette-it_IT.png && -s $work/command-palette-en_US.png ]]
   [[ -s $work/workspace-it_IT.png && -s $work/workspace-en_US.png ]]
   [[ -s $work/workspace-split-it_IT.png && -s $work/workspace-split-en_US.png ]]
+  for variant in dark light; do
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-theme-$variant" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --theme-provider "$work/theme-$variant" \
+      --start "$hostile" --locale en_US --test-ready-timeout 8000 \
+      --test-screenshot "$work/theme-$variant.png" >"$work/theme-$variant.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|is not a type|module .* is not installed' "$work/theme-$variant.log"; then
+      cat "$work/theme-$variant.log" >&2
+      exit 1
+    fi
+  done
+  [[ -s $work/theme-dark.png && -s $work/theme-light.png ]]
+  [[ $(sha256sum "$work/theme-dark.png" | cut -d' ' -f1) != $(sha256sum "$work/theme-light.png" | cut -d' ' -f1) ]]
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --theme-provider relative-provider --start "$hostile" \
+      --test-ready-timeout 2000 >/dev/null 2>&1; then
+    echo 'GUI accepted a relative theme provider' >&2
+    exit 1
+  fi
   [[ $(sha256sum "$work/gui-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/gui-en_US.png" | cut -d' ' -f1) ]]
   [[ $(sha256sum "$work/batch-rename-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/batch-rename-en_US.png" | cut -d' ' -f1) ]]
   [[ $(sha256sum "$work/goto-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/goto-en_US.png" | cut -d' ' -f1) ]]
@@ -598,6 +629,9 @@ for path in sys.argv[5:]:
     assert not missing, (path, sorted(missing))
     catalogs.append(ids)
 assert catalogs[0]==catalogs[1]
+assert not re.search(r'#[0-9A-Fa-f]{6,8}',qml), 'hard-coded GUI palette literal'
+assert 'filesTheme.' in legacy and 'filesTheme.' in workspace
+assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'
 assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
 for forbidden in ('requestCreateFolder(', 'requestCreateFile(', 'requestRename(',
                   'requestTrash(', 'pasteClipboard(', 'applyPendingPlan(',

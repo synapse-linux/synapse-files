@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.3
+VERSION := 0.2.0-alpha.4
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -64,14 +64,17 @@ HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h \
 	src/synapse_files_batch_rename.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
-GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp
-GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h
-GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp $(BUILD_DIR)/moc_localization.cpp
+GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp
+GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h
+GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
+	$(BUILD_DIR)/moc_localization.cpp $(BUILD_DIR)/moc_theme.cpp
 GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
 GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
 GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
+THEME_TEST_MOC := $(BUILD_DIR)/test_theme.moc
+THEME_TEST_BINARY := $(BUILD_DIR)/test-theme
 BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
 SEARCH_PROBE := $(BUILD_DIR)/bounded-search-probe
 BENCHMARK_OUTPUT ?= .work/bounded-search-benchmark
@@ -109,6 +112,9 @@ $(BUILD_DIR)/moc_workspace.cpp: gui/workspace.h | $(BUILD_DIR)
 $(BUILD_DIR)/moc_localization.cpp: gui/localization.h | $(BUILD_DIR)
 	"$(MOC6)" -f localization.h -o "$@" "$<"
 
+$(BUILD_DIR)/moc_theme.cpp: gui/theme.h | $(BUILD_DIR)
+	"$(MOC6)" -f theme.h -o "$@" "$<"
+
 $(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
 	install -d -m 0755 "$(BUILD_DIR)/i18n"
 	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
@@ -145,6 +151,9 @@ $(BATCH_TEST_BINARY): tests/test_batch_rename.c src/synapse_files_batch_rename.c
 $(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
 	"$(MOC6)" -o "$@" "$<"
 
+$(THEME_TEST_MOC): tests/test_theme.cpp | $(BUILD_DIR)
+	"$(MOC6)" -o "$@" "$<"
+
 $(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui/workspace.cpp gui/workspace.h \
 		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) -Igui -I$(BUILD_DIR) \
@@ -153,13 +162,22 @@ $(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui
 		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
-test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
+$(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
+		$(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
+		-Igui -I$(BUILD_DIR) $$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
+		tests/test_theme.cpp gui/theme.cpp $(BUILD_DIR)/moc_theme.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
+
+test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) \
+		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(THEME_TEST_BINARY),)
 	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
 	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \
 		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
 ifeq ($(GUI_ENABLED),1)
 	$(TEST_ENV) SYNAPSE_FILES_TEST_BACKEND="$(abspath $(BINARY))" "$(abspath $(GUI_TEST_BINARY))"
+	$(TEST_ENV) QT_QPA_PLATFORM=offscreen "$(abspath $(THEME_TEST_BINARY))"
 endif
 
 benchmark-search: $(SEARCH_PROBE)

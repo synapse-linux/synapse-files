@@ -12,17 +12,18 @@ ApplicationWindow {
     minimumHeight: 600
     visible: true
     title: qsTrId("synapse.files.title")
-    color: "#0a0f1e"
+    color: filesTheme.background
 
-    readonly property color panel: "#11182a"
-    readonly property color panelRaised: "#172036"
-    readonly property color panelHover: "#202b45"
-    readonly property color accent: "#7c8cff"
-    readonly property color accentSoft: "#29345f"
-    readonly property color textPrimary: "#f4f7ff"
-    readonly property color textSecondary: "#aab4ca"
-    readonly property color border: "#29334a"
-    readonly property color danger: "#ff6b7a"
+    readonly property color canvas: filesTheme.background
+    readonly property color panel: filesTheme.surface
+    readonly property color panelRaised: filesTheme.surface
+    readonly property color panelHover: filesTheme.surfaceHover
+    readonly property color accent: filesTheme.accent
+    readonly property color accentSoft: filesTheme.accentSoft
+    readonly property color textPrimary: filesTheme.text
+    readonly property color textSecondary: filesTheme.muted
+    readonly property color border: filesTheme.border
+    readonly property color danger: filesTheme.urgent
 
     function translated(messageId, argument) {
         if (!messageId || messageId.length === 0)
@@ -39,6 +40,7 @@ ApplicationWindow {
 
     function iconSource(name, size) {
         return "image://synapseicons/" + (name || "text-x-generic") + "/" + size
+            + "/" + filesTheme.revision
     }
 
     component ToolbarButton: ToolButton {
@@ -53,7 +55,7 @@ ApplicationWindow {
         ToolTip.text: labelId.length > 0 ? qsTrId(labelId) : ""
         contentItem: Text {
             text: control.glyph
-            color: control.enabled ? window.textPrimary : "#596278"
+            color: control.enabled ? window.textPrimary : window.textSecondary
             font.pixelSize: 18
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
@@ -79,7 +81,7 @@ ApplicationWindow {
         bottomPadding: 10
         contentItem: Text {
             text: control.text
-            color: control.destructive ? "#fff5f6" : window.textPrimary
+            color: control.destructive ? filesTheme.onUrgent : filesTheme.onAccent
             font.pixelSize: 14
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
@@ -88,20 +90,22 @@ ApplicationWindow {
         background: Rectangle {
             radius: 10
             color: control.destructive
-                ? (control.down ? "#a42f43" : (control.hovered ? "#d94a60" : "#bc3c51"))
-                : (control.down ? "#5362c4" : (control.hovered ? "#7180ed" : window.accent))
+                ? (control.down ? Qt.darker(window.danger, 1.22)
+                    : (control.hovered ? Qt.lighter(window.danger, 1.12) : window.danger))
+                : (control.down ? Qt.darker(window.accent, 1.22)
+                    : (control.hovered ? Qt.lighter(window.accent, 1.12) : window.accent))
             opacity: control.enabled ? 1 : 0.38
             border.width: control.activeFocus ? 2 : 0
-            border.color: "white"
+            border.color: control.destructive ? filesTheme.onUrgent : filesTheme.onAccent
         }
     }
 
-    Shortcut { sequence: StandardKey.Refresh; onActivated: filesBackend.refresh() }
-    Shortcut { sequence: StandardKey.Copy; enabled: filesBackend.selectedCount > 0; onActivated: filesBackend.copySelected() }
-    Shortcut { sequence: StandardKey.Cut; enabled: filesBackend.selectedCount > 0; onActivated: filesBackend.cutSelected() }
-    Shortcut { sequence: StandardKey.Paste; enabled: filesBackend.canPaste; onActivated: filesBackend.pasteClipboard() }
-    Shortcut { sequence: StandardKey.Open; enabled: filesBackend.selectedCount === 1; onActivated: filesBackend.openSelected() }
-    Shortcut { sequence: StandardKey.Find; onActivated: searchField.forceActiveFocus() }
+    Shortcut { sequences: [StandardKey.Refresh]; onActivated: filesBackend.refresh() }
+    Shortcut { sequences: [StandardKey.Copy]; enabled: filesBackend.selectedCount > 0; onActivated: filesBackend.copySelected() }
+    Shortcut { sequences: [StandardKey.Cut]; enabled: filesBackend.selectedCount > 0; onActivated: filesBackend.cutSelected() }
+    Shortcut { sequences: [StandardKey.Paste]; enabled: filesBackend.canPaste; onActivated: filesBackend.pasteClipboard() }
+    Shortcut { sequences: [StandardKey.Open]; enabled: filesBackend.selectedCount === 1; onActivated: filesBackend.openSelected() }
+    Shortcut { sequences: [StandardKey.Find]; onActivated: searchField.forceActiveFocus() }
     Shortcut {
         sequence: "Ctrl+L"
         enabled: !filesBackend.mutationBusy && !filesBackend.planVisible
@@ -143,13 +147,13 @@ ApplicationWindow {
                 Layout.preferredHeight: 40
                 radius: 13
                 gradient: Gradient {
-                    GradientStop { position: 0; color: "#91a0ff" }
-                    GradientStop { position: 1; color: "#6575e8" }
+                    GradientStop { position: 0; color: Qt.lighter(window.accent, 1.16) }
+                    GradientStop { position: 1; color: window.accent }
                 }
                 Text {
                     anchors.centerIn: parent
                     text: "S"
-                    color: "white"
+                    color: filesTheme.onAccent
                     font.pixelSize: 20
                     font.weight: Font.Bold
                 }
@@ -165,7 +169,7 @@ ApplicationWindow {
                 Layout.preferredHeight: 42
                 Layout.minimumWidth: 220
                 radius: 13
-                color: "#0d1424"
+                color: window.panel
                 border.color: window.border
                 border.width: 1
                 RowLayout {
@@ -191,14 +195,14 @@ ApplicationWindow {
                 placeholderText: qsTrId("synapse.files.search.placeholder")
                 text: filesBackend.searchQuery
                 color: window.textPrimary
-                placeholderTextColor: "#74809a"
+                placeholderTextColor: window.textSecondary
                 selectByMouse: true
                 leftPadding: 14
                 rightPadding: 14
                 onTextEdited: filesBackend.setSearchQuery(text)
                 background: Rectangle {
                     radius: 13
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: searchField.activeFocus ? window.accent : window.border
                     border.width: searchField.activeFocus ? 2 : 1
                 }
@@ -257,7 +261,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 56
-            color: "#0d1424"
+            color: window.panel
             border.color: window.border
             border.width: 1
 
@@ -363,7 +367,7 @@ ApplicationWindow {
                                 Text {
                                     Layout.fillWidth: true
                                     text: qsTrId(placeDelegate.labelId)
-                                    color: placeDelegate.active ? "white" : window.textSecondary
+                                    color: placeDelegate.active ? window.textPrimary : window.textSecondary
                                     font.pixelSize: 14
                                     font.weight: placeDelegate.active ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
@@ -384,7 +388,7 @@ ApplicationWindow {
             Rectangle {
                 SplitView.fillWidth: true
                 SplitView.minimumWidth: 430
-                color: "#0a0f1e"
+                color: window.canvas
 
                 StackLayout {
                     anchors.fill: parent
@@ -659,7 +663,7 @@ ApplicationWindow {
                                     color: window.textSecondary
                                     font.family: "monospace"
                                     font.pixelSize: 12
-                                    background: Rectangle { color: "#0d1424"; radius: 10; border.color: window.border }
+                                    background: Rectangle { color: window.panel; radius: 10; border.color: window.border }
                                 }
                             }
                             ActionButton {
@@ -677,7 +681,7 @@ ApplicationWindow {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "▧"
-                                color: "#536078"
+                                color: window.textSecondary
                                 font.pixelSize: 50
                             }
                             Text {
@@ -698,7 +702,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 34
-            color: "#0d1424"
+            color: window.panel
             border.color: window.border
             border.width: 1
             RowLayout {
@@ -734,7 +738,7 @@ ApplicationWindow {
         parent: window.contentItem
         backend: filesBackend
         panelColor: window.panelRaised
-        fieldColor: "#0d1424"
+        fieldColor: window.panel
         hoverColor: window.panelHover
         accentColor: window.accent
         textColor: window.textPrimary
@@ -747,7 +751,7 @@ ApplicationWindow {
         parent: window.contentItem
         backend: filesBackend
         panelColor: window.panelRaised
-        fieldColor: "#0d1424"
+        fieldColor: window.panel
         hoverColor: window.panelHover
         accentColor: window.accent
         textColor: window.textPrimary
@@ -786,7 +790,7 @@ ApplicationWindow {
                 onAccepted: nameDialog.submit()
                 background: Rectangle {
                     radius: 10
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: nameField.activeFocus ? window.accent : window.border
                     border.width: nameField.activeFocus ? 2 : 1
                 }
@@ -864,7 +868,7 @@ ApplicationWindow {
                 selectByMouse: true
                 background: Rectangle {
                     radius: 10
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: batchText.activeFocus ? window.accent : window.border
                     border.width: batchText.activeFocus ? 2 : 1
                 }
@@ -879,7 +883,7 @@ ApplicationWindow {
                 selectByMouse: true
                 background: Rectangle {
                     radius: 10
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: batchMatch.activeFocus ? window.accent : window.border
                     border.width: batchMatch.activeFocus ? 2 : 1
                 }
@@ -894,7 +898,7 @@ ApplicationWindow {
                 selectByMouse: true
                 background: Rectangle {
                     radius: 10
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: batchReplacement.activeFocus ? window.accent : window.border
                     border.width: batchReplacement.activeFocus ? 2 : 1
                 }
@@ -953,7 +957,7 @@ ApplicationWindow {
                     width: ListView.view.width
                     height: 48
                     radius: 9
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: window.border
                     RowLayout {
                         anchors.fill: parent
@@ -982,8 +986,8 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: batchConfirmColumn.implicitHeight + 24
                 radius: 12
-                color: "#3b1f2a"
-                border.color: "#7b3344"
+                color: Qt.rgba(window.danger.r, window.danger.g, window.danger.b, 0.18)
+                border.color: window.danger
                 ColumnLayout {
                     id: batchConfirmColumn
                     anchors.fill: parent
@@ -993,7 +997,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: qsTrId("synapse.files.plan.destructive")
                             .arg(filesBackend.batchRenameConfirmation)
-                        color: "#ffd9de"
+                        color: window.textPrimary
                         wrapMode: Text.Wrap
                         font.pixelSize: 13
                     }
@@ -1002,7 +1006,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         placeholderText: filesBackend.batchRenameConfirmation
                         color: window.textPrimary
-                        background: Rectangle { color: "#25151c"; radius: 9; border.color: "#7b3344" }
+                        background: Rectangle { color: window.panel; radius: 9; border.color: window.danger }
                     }
                 }
             }
@@ -1056,8 +1060,8 @@ ApplicationWindow {
                 Layout.preferredHeight: destructiveColumn.implicitHeight + 24
                 visible: filesBackend.planDestructive
                 radius: 12
-                color: "#3b1f2a"
-                border.color: "#7b3344"
+                color: Qt.rgba(window.danger.r, window.danger.g, window.danger.b, 0.18)
+                border.color: window.danger
                 ColumnLayout {
                     id: destructiveColumn
                     anchors.fill: parent
@@ -1066,7 +1070,7 @@ ApplicationWindow {
                     Text {
                         Layout.fillWidth: true
                         text: qsTrId("synapse.files.plan.destructive").arg(filesBackend.planConfirmation)
-                        color: "#ffd9de"
+                        color: window.textPrimary
                         wrapMode: Text.Wrap
                         font.pixelSize: 13
                     }
@@ -1075,7 +1079,7 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         placeholderText: filesBackend.planConfirmation
                         color: window.textPrimary
-                        background: Rectangle { color: "#25151c"; radius: 9; border.color: "#7b3344" }
+                        background: Rectangle { color: window.panel; radius: 9; border.color: window.danger }
                     }
                 }
             }

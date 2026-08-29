@@ -5,6 +5,40 @@ are locale-neutral. Additive fields may appear within a supported major; clients
 must reject an unknown schema name or major and must never parse human text as a
 fallback.
 
+## Consumed presentation contract
+
+### `synapse.theme.current/v3`
+
+The GUI host consumes this first-party contract from an absolute trusted
+`synapse-theme current --format json` invocation. It is not produced by Files and
+never enters QML as JSON.
+
+```json
+{
+  "schema": "synapse.theme.current/v3",
+  "id": "kanagawa",
+  "theme": {
+    "id": "kanagawa",
+    "palette": {
+      "background": "#1F1F28",
+      "surface": "#17171E",
+      "surfaceHover": "#223249",
+      "border": "#54546D",
+      "accent": "#DCD7BA",
+      "text": "#DCD7BA",
+      "muted": "#727169",
+      "urgent": "#C34043"
+    }
+  }
+}
+```
+
+The two IDs must match `[a-z0-9][a-z0-9-]{0,63}` and each of the eight required
+colors must be exactly `#RRGGBB`. Additive provider fields are ignored. Unknown
+schema majors, malformed JSON, invalid colors, nonzero exit, timeout and output
+over 32 KiB are rejected. Failure never authorizes parsing names, descriptions,
+wallpaper paths or other human fields as palette or command data.
+
 ## Read contracts
 
 ### `synapse.files.list/v1`

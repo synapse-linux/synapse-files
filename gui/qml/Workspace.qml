@@ -12,16 +12,17 @@ ApplicationWindow {
     minimumHeight: 680
     visible: true
     title: qsTrId("synapse.files.title")
-    color: "#0a0f1e"
+    color: filesTheme.background
 
-    readonly property color panel: "#11182a"
-    readonly property color panelRaised: "#172036"
-    readonly property color panelHover: "#202b45"
-    readonly property color accent: "#7c8cff"
-    readonly property color accentSoft: "#29345f"
-    readonly property color textPrimary: "#f4f7ff"
-    readonly property color textSecondary: "#aab4ca"
-    readonly property color border: "#29334a"
+    readonly property color canvas: filesTheme.background
+    readonly property color panel: filesTheme.surface
+    readonly property color panelRaised: filesTheme.surface
+    readonly property color panelHover: filesTheme.surfaceHover
+    readonly property color accent: filesTheme.accent
+    readonly property color accentSoft: filesTheme.accentSoft
+    readonly property color textPrimary: filesTheme.text
+    readonly property color textSecondary: filesTheme.muted
+    readonly property color border: filesTheme.border
     readonly property var activePane: filesWorkspace.activePane
 
     function translated(messageId, argument) {
@@ -37,6 +38,7 @@ ApplicationWindow {
 
     function iconSource(name, size) {
         return "image://synapseicons/" + (name || "text-x-generic") + "/" + size
+            + "/" + filesTheme.revision
     }
 
     component ToolbarButton: ToolButton {
@@ -51,7 +53,7 @@ ApplicationWindow {
         ToolTip.text: labelId.length > 0 ? qsTrId(labelId) : ""
         contentItem: Text {
             text: control.glyph
-            color: control.enabled ? window.textPrimary : "#596278"
+            color: control.enabled ? window.textPrimary : window.textSecondary
             font.pixelSize: 17
             font.weight: Font.DemiBold
             horizontalAlignment: Text.AlignHCenter
@@ -75,7 +77,7 @@ ApplicationWindow {
         Layout.fillHeight: true
         Layout.minimumWidth: 330
         radius: 13
-        color: "#0a0f1e"
+        color: window.canvas
         border.width: filesWorkspace.activePane === pane ? 2 : 1
         border.color: filesWorkspace.activePane === pane ? window.accent : window.border
 
@@ -116,7 +118,7 @@ ApplicationWindow {
                     Layout.preferredHeight: 36
                     Layout.minimumWidth: 100
                     radius: 9
-                    color: "#0d1424"
+                    color: window.panel
                     border.color: window.border
                     Text {
                         anchors.fill: parent
@@ -140,7 +142,7 @@ ApplicationWindow {
                     placeholderText: qsTrId("synapse.files.search.placeholder")
                     text: pane ? pane.searchQuery : ""
                     color: window.textPrimary
-                    placeholderTextColor: "#74809a"
+                    placeholderTextColor: window.textSecondary
                     selectByMouse: true
                     leftPadding: 10
                     rightPadding: 10
@@ -148,7 +150,7 @@ ApplicationWindow {
                     onTextEdited: if (pane) pane.setSearchQuery(text)
                     background: Rectangle {
                         radius: 9
-                        color: "#0d1424"
+                        color: window.panel
                         border.color: filterField.activeFocus ? window.accent : window.border
                         border.width: filterField.activeFocus ? 2 : 1
                     }
@@ -409,8 +411,8 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequence: StandardKey.Refresh; enabled: activePane; onActivated: activePane.refresh() }
-    Shortcut { sequence: StandardKey.Find; enabled: activePane; onActivated: paneFilterShortcut() }
+    Shortcut { sequences: [StandardKey.Refresh]; enabled: activePane; onActivated: activePane.refresh() }
+    Shortcut { sequences: [StandardKey.Find]; enabled: activePane; onActivated: paneFilterShortcut() }
     Shortcut { sequence: "Ctrl+L"; enabled: activePane; onActivated: goToPopup.show() }
     Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane; onActivated: commandPalette.show() }
     Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab; onActivated: filesWorkspace.addTab() }
@@ -444,7 +446,7 @@ ApplicationWindow {
                 Text {
                     anchors.centerIn: parent
                     text: "S"
-                    color: "white"
+                    color: filesTheme.onAccent
                     font.pixelSize: 19
                     font.weight: Font.Bold
                 }
@@ -464,7 +466,7 @@ ApplicationWindow {
                     id: readOnlyLabel
                     anchors.centerIn: parent
                     text: qsTrId("synapse.files.workspace.read-only")
-                    color: "#cbd2ff"
+                    color: window.textPrimary
                     font.pixelSize: 11
                     font.weight: Font.DemiBold
                 }
@@ -537,7 +539,7 @@ ApplicationWindow {
         parent: window.contentItem
         backend: window.activePane
         panelColor: window.panelRaised
-        fieldColor: "#0d1424"
+        fieldColor: window.panel
         hoverColor: window.panelHover
         accentColor: window.accent
         textColor: window.textPrimary
@@ -550,7 +552,7 @@ ApplicationWindow {
         parent: window.contentItem
         backend: window.activePane
         panelColor: window.panelRaised
-        fieldColor: "#0d1424"
+        fieldColor: window.panel
         hoverColor: window.panelHover
         accentColor: window.accent
         textColor: window.textPrimary
@@ -565,7 +567,7 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             Layout.preferredHeight: 48
-            color: "#0d1424"
+            color: window.panel
             border.color: window.border
             border.width: 1
             RowLayout {
@@ -697,7 +699,7 @@ ApplicationWindow {
                                 Text {
                                     Layout.fillWidth: true
                                     text: qsTrId(placeDelegate.labelId)
-                                    color: placeDelegate.active ? "white" : window.textSecondary
+                                    color: placeDelegate.active ? window.textPrimary : window.textSecondary
                                     font.pixelSize: 13
                                     font.weight: placeDelegate.active ? Font.DemiBold : Font.Normal
                                     elide: Text.ElideRight
@@ -716,7 +718,7 @@ ApplicationWindow {
             Rectangle {
                 SplitView.fillWidth: true
                 SplitView.minimumWidth: 650
-                color: "#0a0f1e"
+                color: window.canvas
                 RowLayout {
                     anchors.fill: parent
                     anchors.margins: 10
@@ -815,7 +817,7 @@ ApplicationWindow {
                                     font.family: "monospace"
                                     font.pixelSize: 11
                                     background: Rectangle {
-                                        color: "#0d1424"
+                                        color: window.panel
                                         radius: 9
                                         border.color: window.border
                                     }
@@ -835,7 +837,7 @@ ApplicationWindow {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: "▧"
-                                color: "#536078"
+                                color: window.textSecondary
                                 font.pixelSize: 44
                             }
                             Text {
