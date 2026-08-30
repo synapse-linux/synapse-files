@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.16' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.17' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -19,17 +19,19 @@ printf '\0binary' >"$work/files/data.bin"
 ln -s missing-target "$work/files/broken-link"
 "$binary" list "$work/files" --format json >"$work/files.json"
 "$binary" list "$work/files" --limit 1 --format json >"$work/files-limited.json"
+"$binary" list / --limit 256 --format json >"$work/root-list.json"
 "$binary" places --format json >"$work/places.json"
 "$binary" preview "$work/files/readme.txt" --format json >"$work/preview.json"
 LC_ALL=C.UTF-8 "$binary" list "$work/files" --format text >"$work/list-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" list "$work/files" --format text >"$work/list-it.txt"
 cmp "$work/list-c.txt" "$work/list-it.txt"
-python - "$work/files.json" "$work/files-limited.json" "$work/places.json" "$work/preview.json" <<'PY'
+python - "$work/files.json" "$work/files-limited.json" "$work/root-list.json" "$work/places.json" "$work/preview.json" <<'PY'
 import json,sys
 listing=json.load(open(sys.argv[1]))
 limited=json.load(open(sys.argv[2]))
-places=json.load(open(sys.argv[3]))
-preview=json.load(open(sys.argv[4]))
+root_listing=json.load(open(sys.argv[3]))
+places=json.load(open(sys.argv[4]))
+preview=json.load(open(sys.argv[5]))
 assert listing['schema']=='synapse.files.list/v1'
 assert listing['returnedCount']==4 and listing['truncated'] is False
 assert listing['items'][0]['kind']=='directory'
@@ -41,6 +43,9 @@ assert all(isinstance(item['modifiedEpoch'],int) and isinstance(item['navigable'
 assert all(len(item['permissions'])==10 and item['inode'].isdigit() for item in listing['items'])
 assert all(isinstance(item['allocatedBytes'],int) and item['allocatedBytes']>=0 for item in listing['items'])
 assert limited['schema']=='synapse.files.list/v1' and limited['returnedCount']==1 and limited['truncated'] is True
+assert root_listing['schema']=='synapse.files.list/v1' and root_listing['path']=='/'
+assert all(item['path']=='/'+item['name'] and not item['path'].startswith('//')
+           for item in root_listing['items'])
 assert places['schema']=='synapse.files.places/v1'
 assert {'home','root','trash','temporary'} <= {item['id'] for item in places['items']}
 assert all(set(item)=={'id','path','icon','available'} for item in places['items'])
@@ -572,6 +577,15 @@ assert 'treeNode.width - x - 4' in value
 assert 'Math.min(treeLabel.implicitWidth, treeLabel.width) + 10' in value
 assert 'color: treeNode.currentNode ? window.accentSoft : window.panelRaised' in value
 assert 'color: currentNode ? window.accentSoft' not in value
+assert 'id: tabStrip' in value
+assert 'height: tabView.height' in value
+assert 'anchors.bottom: parent.bottom\n                            height: 42' in value
+assert 'height: tabSlot.active ? 3 : 1' in value
+assert 'color: tabSlot.active ? window.accent : window.border' in value
+assert 'color: tabButton.active ? window.accentSoft' not in value
+assert 'pendingMillerSnapshot_.remaining != 0' in backend
+assert 'millerColumns_.replaceComplete' in backend
+assert 'sameTreeRecords(records_, records)' in backend
 assert 'QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);' in backend
 assert 'childMask |= quint32(1) << (depth - 1);' in backend
 assert 'record.expandable = source.navigable;' in backend
@@ -583,7 +597,7 @@ PY
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.16' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.17' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"

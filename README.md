@@ -217,6 +217,13 @@ capsule around the expansion node, semantic icon and visible label. Branch rails
 and unused row space therefore remain neutral and immediately distinguishable
 from the current location.
 
+The 0.2.0-alpha.17 tab strip uses bottom-aligned fixed-height tab bodies with an
+attached lower edge, active underline and neutral separators rather than detached
+pills. Tree and Miller refreshes are generation-atomic: all bounded columns must
+validate before one complete snapshot is published. A stale or failed generation
+keeps the previous complete view, and an unchanged generation causes no model
+reset, avoiding partial redraw and scroll/delegate churn.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

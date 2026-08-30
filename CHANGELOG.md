@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0-alpha.17 (aligned tabs and atomic structural refresh in progress)
+
+- Record scoped physical acceptance of Alpha 16's compact current-node highlight, while rejecting misaligned pill-like workspace tabs and reporting unexplained refresh defects.
+- Bottom-align every fixed-height tab in one clipped strip, square its attached lower edge, use a clear active underline and neutral separators, and keep responsive labels and controls bounded.
+- Reproduce Tree refresh as five visible projection publications per refresh: one empty/synthetic reset followed by four independently completing ancestor columns.
+- Load every bounded Tree/Miller column into a revision-owned pending snapshot and publish the complete validated generation once; stale or failed generations never replace the last complete projection.
+- Correct root-directory item construction from `//name` to normalized `/name`, allowing the root ancestor column to participate in the same exact listing contract.
+- Avoid model resets when a completed Tree/Miller generation is byte-for-field equivalent, preserving stable scroll and delegate state during no-op/manual refresh.
+- Add regression coverage for exactly one complete projection notification, zero model resets on unchanged refresh and fail-closed preservation after a column contract error.
+
 ## 0.2.0-alpha.16 (compact Tree current-node indicator in progress)
 
 - Record scoped physical acceptance that Alpha 15 Tree branching and file leaves work, while rejecting the persistent current-folder highlight across the full row as visually confusing.

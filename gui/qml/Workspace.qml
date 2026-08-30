@@ -882,6 +882,7 @@ ApplicationWindow {
                     ListView {
                         id: directoryTree
                         clip: true
+                        enabled: pane && !pane.busy
                         activeFocusOnTab: true
                         keyNavigationEnabled: true
                         spacing: 0
@@ -1048,6 +1049,7 @@ ApplicationWindow {
                     ListView {
                         id: millerView
                         clip: true
+                        enabled: pane && !pane.busy
                         orientation: ListView.Horizontal
                         spacing: 6
                         model: pane ? pane.millerColumns : null
@@ -2409,11 +2411,17 @@ ApplicationWindow {
         spacing: 0
 
         Rectangle {
+            id: tabStrip
             Layout.fillWidth: true
             Layout.preferredHeight: 48
             color: window.panel
-            border.color: window.border
-            border.width: 1
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                color: window.border
+            }
             RowLayout {
                 anchors.fill: parent
                 anchors.leftMargin: window.compactLayout ? 6 : 12
@@ -2424,46 +2432,94 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     orientation: ListView.Horizontal
-                    spacing: 5
+                    spacing: 2
                     clip: true
                     model: filesWorkspace.tabs
-                    delegate: ToolButton {
-                        id: tabButton
+                    currentIndex: filesWorkspace.activeTab
+                    boundsBehavior: Flickable.StopAtBounds
+                    delegate: Item {
+                        id: tabSlot
                         required property int index
                         required property string title
                         required property int paneCount
                         required property bool active
-                        width: window.compactLayout ? Math.max(92, Math.min(150, titleText.implicitWidth + 36))
-                            : Math.max(112, Math.min(210, titleText.implicitWidth + 48))
-                        height: 38
-                        onClicked: filesWorkspace.activateTab(index)
-                        contentItem: RowLayout {
-                            spacing: 7
-                            Image {
-                                Layout.preferredWidth: 22
-                                Layout.preferredHeight: 22
-                                source: window.iconSource(tabButton.paneCount === 2
-                                    ? "action-split-pane" : "file-folder", 38)
-                                sourceSize: Qt.size(38, 38)
-                                fillMode: Image.PreserveAspectFit
-                                opacity: tabButton.active ? 1 : 0.72
+                        width: window.compactLayout
+                            ? Math.max(96, Math.min(154, titleText.implicitWidth + 40))
+                            : Math.max(116, Math.min(214, titleText.implicitWidth + 52))
+                        height: tabView.height
+                        ToolButton {
+                            id: tabButton
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: 42
+                            leftPadding: 10
+                            rightPadding: 10
+                            topPadding: 5
+                            bottomPadding: 5
+                            activeFocusOnTab: true
+                            onClicked: filesWorkspace.activateTab(tabSlot.index)
+                            contentItem: RowLayout {
+                                spacing: 7
+                                Image {
+                                    Layout.preferredWidth: 22
+                                    Layout.preferredHeight: 22
+                                    source: window.iconSource(tabSlot.paneCount === 2
+                                        ? "action-split-pane" : "file-folder", 38)
+                                    sourceSize: Qt.size(38, 38)
+                                    fillMode: Image.PreserveAspectFit
+                                    opacity: tabSlot.active ? 1 : 0.72
+                                }
+                                Text {
+                                    id: titleText
+                                    Layout.fillWidth: true
+                                    text: tabSlot.title
+                                    color: tabSlot.active
+                                        ? window.textPrimary : window.textSecondary
+                                    elide: Text.ElideMiddle
+                                    font.pixelSize: 12
+                                    font.weight: tabSlot.active
+                                        ? Font.DemiBold : Font.Normal
+                                }
                             }
-                            Text {
-                                id: titleText
-                                Layout.fillWidth: true
-                                text: tabButton.title
-                                color: tabButton.active ? window.textPrimary : window.textSecondary
-                                elide: Text.ElideMiddle
-                                font.pixelSize: 12
-                                font.weight: tabButton.active ? Font.DemiBold : Font.Normal
+                            background: Item {
+                                Rectangle {
+                                    id: tabSurface
+                                    anchors.fill: parent
+                                    radius: 9
+                                    color: tabSlot.active ? window.panelRaised
+                                        : (tabButton.hovered ? window.panelHover : "transparent")
+                                    border.color: tabSlot.active ? window.border : "transparent"
+                                    border.width: tabSlot.active ? 1 : 0
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 9
+                                    visible: tabSlot.active || tabButton.hovered
+                                    color: tabSurface.color
+                                }
+                                Rectangle {
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: tabSlot.active ? 3 : 1
+                                    visible: tabSlot.active || tabButton.hovered
+                                    color: tabSlot.active ? window.accent : window.border
+                                }
                             }
+                            ToolTip.visible: hovered
+                            ToolTip.text: tabSlot.title
                         }
-                        background: Rectangle {
-                            radius: 10
-                            color: tabButton.active ? window.accentSoft
-                                : (tabButton.hovered ? window.panelHover : "transparent")
-                            border.color: tabButton.active ? window.accent : "transparent"
-                            border.width: tabButton.active ? 1 : 0
+                        Rectangle {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: 1
+                            height: 22
+                            visible: !tabSlot.active
+                                && tabSlot.index + 1 < filesWorkspace.tabCount
+                            color: window.border
                         }
                     }
                 }

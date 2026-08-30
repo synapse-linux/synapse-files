@@ -125,6 +125,51 @@ QString normalizedAbsolute(const QString &path) {
     return QDir::cleanPath(path);
 }
 
+bool sameItemRecord(const ItemModel::Record &left, const ItemModel::Record &right) {
+    return left.name == right.name && left.path == right.path && left.kind == right.kind
+        && left.iconName == right.iconName && left.size == right.size
+        && left.sizeBytes == right.sizeBytes && left.modifiedEpoch == right.modifiedEpoch
+        && left.permissions == right.permissions && left.owner == right.owner
+        && left.allocatedSize == right.allocatedSize
+        && left.allocatedBytes == right.allocatedBytes && left.linkCount == right.linkCount
+        && left.inode == right.inode
+        && left.occupationLogicalSize == right.occupationLogicalSize
+        && left.occupationAllocatedSize == right.occupationAllocatedSize
+        && left.occupationSharePermille == right.occupationSharePermille
+        && left.occupationFileCount == right.occupationFileCount
+        && left.occupationDirectoryCount == right.occupationDirectoryCount
+        && left.occupationReady == right.occupationReady
+        && left.occupationComplete == right.occupationComplete
+        && left.navigable == right.navigable;
+}
+
+bool sameItemRecords(const QVector<ItemModel::Record> &left,
+                     const QVector<ItemModel::Record> &right) {
+    if (left.size() != right.size()) return false;
+    for (int index = 0; index < left.size(); ++index) {
+        if (!sameItemRecord(left.at(index), right.at(index))) return false;
+    }
+    return true;
+}
+
+bool sameTreeRecord(const TreeRowModel::Record &left, const TreeRowModel::Record &right) {
+    return left.name == right.name && left.path == right.path
+        && left.iconName == right.iconName && left.depth == right.depth
+        && left.guideMask == right.guideMask && left.expandable == right.expandable
+        && left.expanded == right.expanded && left.current == right.current
+        && left.lastSibling == right.lastSibling
+        && left.branchContinues == right.branchContinues;
+}
+
+bool sameTreeRecords(const QVector<TreeRowModel::Record> &left,
+                     const QVector<TreeRowModel::Record> &right) {
+    if (left.size() != right.size()) return false;
+    for (int index = 0; index < left.size(); ++index) {
+        if (!sameTreeRecord(left.at(index), right.at(index))) return false;
+    }
+    return true;
+}
+
 QUrl boundedImageDataUrl(const ItemModel::Record &record) {
     constexpr qint64 maximumInputBytes = 32LL * 1024LL * 1024LL;
     constexpr qint64 maximumPixels = 64LL * 1024LL * 1024LL;
@@ -480,6 +525,41 @@ void MillerColumnModel::setRecords(int column, QVector<ItemModel::Record> record
     emit dataChanged(index(column, 0), index(column, 0), {ItemsRole, LoadingRole});
 }
 
+bool MillerColumnModel::replaceComplete(const QVector<Definition> &definitions,
+                                        QVector<QVector<ItemModel::Record>> records,
+                                        const QVector<bool> &truncated) {
+    if (definitions.size() != records.size() || definitions.size() != truncated.size())
+        return false;
+    bool unchanged = columns_.size() == definitions.size();
+    for (int index = 0; unchanged && index < definitions.size(); ++index) {
+        const Definition &definition = definitions.at(index);
+        const Column &column = columns_.at(index);
+        unchanged = !column.loading && column.path == definition.path
+            && column.title == definition.title && column.selectedPath == definition.selectedPath
+            && column.items->truncated() == truncated.at(index)
+            && sameItemRecords(column.items->records(), records.at(index));
+    }
+    if (unchanged) return true;
+    beginResetModel();
+    clear();
+    columns_.reserve(definitions.size());
+    for (int index = 0; index < definitions.size(); ++index) {
+        const Definition &definition = definitions.at(index);
+        Column column;
+        column.path = definition.path;
+        column.title = definition.title;
+        column.selectedPath = definition.selectedPath;
+        column.items = new ItemModel(this);
+        column.items->replace(std::move(records[index]), truncated.at(index));
+        if (!column.selectedPath.isEmpty())
+            (void)column.items->selectPath(column.selectedPath);
+        column.loading = false;
+        columns_.append(std::move(column));
+    }
+    endResetModel();
+    return true;
+}
+
 const ItemModel::Record *MillerColumnModel::recordAt(int column, int row) const {
     return column >= 0 && column < columns_.size() ? columns_.at(column).items->recordAt(row)
                                                    : nullptr;
@@ -534,6 +614,7 @@ QHash<int, QByteArray> TreeRowModel::roleNames() const {
 }
 
 void TreeRowModel::replace(QVector<Record> records) {
+    if (sameTreeRecords(records_, records)) return;
     beginResetModel();
     records_ = std::move(records);
     endResetModel();
@@ -1138,6 +1219,10 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
     if (recursiveSearchBusy_ || recursiveResults_.rowCount() > 0)
         cancelRecursiveSearch();
     cancelOccupation();
+    if (viewMode_ == QStringLiteral("tree") || viewMode_ == QStringLiteral("miller")) {
+        ++millerRevision_;
+        pendingMillerSnapshot_ = {};
+    }
     const quint64 revision = ++listRevision_;
     QStringList arguments = {QStringLiteral("list"), path, QStringLiteral("--format"),
                              QStringLiteral("json"), QStringLiteral("--limit"),
@@ -1411,6 +1496,7 @@ void FilesBackend::setViewMode(const QString &mode) {
 
 void FilesBackend::rebuildMillerColumns() {
     const quint64 revision = ++millerRevision_;
+    pendingMillerSnapshot_ = {};
     if (currentPath_.isEmpty()) {
         millerColumns_.reset({});
         treeRows_.replace({});
@@ -1441,8 +1527,13 @@ void FilesBackend::rebuildMillerColumns() {
         if (index + 1 < paths.size()) definition.selectedPath = paths.at(index + 1);
         definitions.append(std::move(definition));
     }
-    millerColumns_.reset(definitions);
-    rebuildTreeProjection();
+    pendingMillerSnapshot_.valid = true;
+    pendingMillerSnapshot_.revision = revision;
+    pendingMillerSnapshot_.definitions = definitions;
+    pendingMillerSnapshot_.records.resize(paths.size());
+    pendingMillerSnapshot_.truncated = QVector<bool>(paths.size(), false);
+    pendingMillerSnapshot_.received = QVector<bool>(paths.size(), false);
+    pendingMillerSnapshot_.remaining = paths.size();
     for (int index = 0; index < paths.size(); ++index)
         loadMillerColumn(index, paths.at(index), revision);
 }
@@ -1455,19 +1546,39 @@ void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 rev
     runJson(arguments, 8 * 1024 * 1024, 8000,
             [this, column, path, revision](int exitCode, const QJsonObject &object,
                                            const QString &reason) {
-        if (revision != millerRevision_) return;
-        QVector<ItemModel::Record> records;
-        QString canonicalPath;
-        bool truncated = false;
-        if (!reason.isEmpty() || exitCode != 0 ||
-            !parseListing(object, &records, &canonicalPath, &truncated) ||
-            canonicalPath != QDir::cleanPath(path)) {
-            millerColumns_.setRecords(column, {}, false);
-            rebuildTreeProjection();
+        if (revision != millerRevision_ || !pendingMillerSnapshot_.valid ||
+            pendingMillerSnapshot_.revision != revision)
+            return;
+        if (column < 0 || column >= pendingMillerSnapshot_.definitions.size() ||
+            pendingMillerSnapshot_.received.at(column)) {
+            pendingMillerSnapshot_.valid = false;
             setStatus(QStringLiteral("synapse.files.status.contract-error"));
             return;
         }
-        millerColumns_.setRecords(column, std::move(records), truncated);
+        QVector<ItemModel::Record> records;
+        QString canonicalPath;
+        bool truncated = false;
+        const bool parsed = reason.isEmpty() && exitCode == 0
+            && parseListing(object, &records, &canonicalPath, &truncated);
+        if (!parsed || canonicalPath != QDir::cleanPath(path)) {
+            pendingMillerSnapshot_.valid = false;
+            setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            return;
+        }
+        pendingMillerSnapshot_.records[column] = std::move(records);
+        pendingMillerSnapshot_.truncated[column] = truncated;
+        pendingMillerSnapshot_.received[column] = true;
+        --pendingMillerSnapshot_.remaining;
+        if (pendingMillerSnapshot_.remaining != 0) return;
+
+        PendingMillerSnapshot complete = std::move(pendingMillerSnapshot_);
+        pendingMillerSnapshot_ = {};
+        if (!millerColumns_.replaceComplete(complete.definitions,
+                                            std::move(complete.records),
+                                            complete.truncated)) {
+            setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            return;
+        }
         rebuildTreeProjection();
     });
 }

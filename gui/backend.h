@@ -259,6 +259,9 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     void reset(const QVector<Definition> &definitions);
     void setRecords(int column, QVector<ItemModel::Record> records, bool truncated);
+    bool replaceComplete(const QVector<Definition> &definitions,
+                         QVector<QVector<ItemModel::Record>> records,
+                         const QVector<bool> &truncated);
     const ItemModel::Record *recordAt(int column, int row) const;
     QString pathAt(int column) const;
     QString titleAt(int column) const;
@@ -686,6 +689,16 @@ private:
         quint64 contextRevision = 0;
     };
 
+    struct PendingMillerSnapshot {
+        bool valid = false;
+        quint64 revision = 0;
+        QVector<MillerColumnModel::Definition> definitions;
+        QVector<QVector<ItemModel::Record>> records;
+        QVector<bool> truncated;
+        QVector<bool> received;
+        int remaining = 0;
+    };
+
     struct JournalEntry {
         QString action;
         QStringList sources;
@@ -794,6 +807,7 @@ private:
     bool started_ = false;
     quint64 listRevision_ = 0;
     quint64 millerRevision_ = 0;
+    PendingMillerSnapshot pendingMillerSnapshot_;
     quint64 previewRevision_ = 0;
     QString pendingMillerSelection_;
     bool pendingMillerOpen_ = false;

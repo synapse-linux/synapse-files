@@ -199,7 +199,10 @@ The opt-in `--workspace-preview` surface owns a bounded collection of host-side
 entries per pane. Every pane has an independent typed item model, canonical
 location, local filter, history, hidden-file state and exact
 `grid|list|details|columns|tree|miller` presentation enum. The active pane alone feeds Places and the inspector. Reordering tabs or
-swapping panes changes only host-owned references.
+swapping panes changes only host-owned references. The tab strip uses one shared
+48-pixel baseline: every fixed-height tab body is bottom-aligned, its lower corners
+join the strip instead of forming a detached pill, and an active underline plus
+neutral separators distinguish tab identity without changing tab semantics.
 
 Workspace panes use the same guarded mutation authority as the legacy GUI. A
 host-only clipboard publisher distributes at most 256 already validated absolute
@@ -230,9 +233,14 @@ control, semantic icon and visible label, leaving branch rails and unused row
 space neutral. QML receives name/icon/depth/guide/branch roles and row indexes,
 never a node path. Miller Columns owns
 at most four host-side ancestor/current columns, each loaded through the same
-4,096-item/8 MiB exact-major list boundary. Column canonical paths and selected
-paths are private C++ fields; roles expose only a bounded title, an `ItemModel`
-and loading state. QML returns column/row indexes to fixed invokables. Folder
+4,096-item/8 MiB exact-major list boundary. A revision-owned pending generation
+collects every column away from the exposed models; only after all columns validate
+does one model reset publish the complete snapshot and rebuild Tree once. Failed
+or stale generations retain the previous complete snapshot. Field-equivalent
+refreshes emit no model reset, preserving scroll and delegate state. Column
+canonical paths and selected paths are private C++ fields; roles expose only a
+bounded title, an `ItemModel` and loading state. QML returns column/row indexes to
+fixed invokables. Folder
 selection performs canonical navigation, while file selection/opening is
 reconciled into the authoritative active-pane model before preview or fixed
 viewer routing. Compact layouts keep horizontal scrolling rather than removing

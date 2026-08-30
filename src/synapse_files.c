@@ -39,7 +39,7 @@
 #define COMPLETION_SCAN_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.16"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.17"
 #endif
 
 typedef struct {
@@ -193,7 +193,8 @@ static int load_directory(directory_model *model, const char *path, const char *
         candidates++;
 
         char full_path[SYNAPSE_PATH_MAX];
-        int written = snprintf(full_path, sizeof(full_path), "%s/%s", path, dir_entry->d_name);
+        int written = snprintf(full_path, sizeof(full_path), "%s%s%s", path,
+                               strcmp(path, "/") == 0 ? "" : "/", dir_entry->d_name);
         if (written < 0 || (size_t)written >= sizeof(full_path)) continue;
         struct stat info;
         if (lstat(full_path, &info) != 0) continue;

@@ -78,7 +78,8 @@ Produced by `synapse-files list PATH --limit N --format json`.
 projection. The fixed ten-character `permissions` value includes the file type;
 owner IDs are locale-neutral integers and inode is decimal text so no JSON number
 precision is lost. A client must disclose `truncated=true` rather than treating
-the view as complete.
+the view as complete. Every item path is the normalized direct child of the echoed
+canonical directory; root children are `/name`, never `//name`.
 
 ### `synapse.files.places/v1`
 
