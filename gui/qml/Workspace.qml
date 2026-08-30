@@ -911,10 +911,23 @@ ApplicationWindow {
                             required property bool branchContinues
                             width: ListView.view.width
                             height: 40
-                            radius: 8
-                            color: currentNode ? window.accentSoft
-                                : (treeNodeMouse.containsMouse ? window.panelRaised : "transparent")
-                            border.color: currentNode ? window.accent : "transparent"
+                            color: "transparent"
+
+                            Rectangle {
+                                id: treeNodeHighlight
+                                x: Math.max(4, (treeNode.expandable ? treeToggle.x : treeIcon.x) - 4)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: Math.max(0, Math.min(treeNode.width - x - 4,
+                                    treeLabel.x - x
+                                    + Math.min(treeLabel.implicitWidth, treeLabel.width) + 10))
+                                height: 32
+                                radius: 8
+                                visible: treeNode.currentNode || treeNodeMouse.containsMouse
+                                    || treeToggleMouse.containsMouse
+                                color: treeNode.currentNode ? window.accentSoft : window.panelRaised
+                                border.width: treeNode.currentNode ? 1 : 0
+                                border.color: treeNode.currentNode ? window.accent : "transparent"
+                            }
 
                             Repeater {
                                 model: treeNode.depth
@@ -1004,6 +1017,7 @@ ApplicationWindow {
                                 sourceSize: Qt.size(48, 48)
                             }
                             Text {
+                                id: treeLabel
                                 anchors.left: treeIcon.right
                                 anchors.leftMargin: 8
                                 anchors.right: parent.right

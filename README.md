@@ -211,6 +211,12 @@ still-loading listing omits a directory already present in the validated current
 path chain, the host synthesizes that directory node so the ancestry stays
 connected without exposing its path to QML.
 
+The 0.2.0-alpha.16 Tree keeps the full row transparent. Its persistent
+current-folder indicator and transient hover treatment are bounded to a compact
+capsule around the expansion node, semantic icon and visible label. Branch rails
+and unused row space therefore remain neutral and immediately distinguishable
+from the current location.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

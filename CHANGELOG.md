@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0-alpha.16 (compact Tree current-node indicator in progress)
+
+- Record scoped physical acceptance that Alpha 15 Tree branching and file leaves work, while rejecting the persistent current-folder highlight across the full row as visually confusing.
+- Keep each Tree delegate transparent and constrain current-folder accent fill/border to a bounded capsule around the expansion node, semantic folder icon and visible label.
+- Constrain hover presentation to the same compact node capsule so hierarchy rails and unused row space remain visually neutral.
+- Preserve Alpha 15 branch geometry, directory and file projection, fixed-argv file activation, responsive clipping and private path roles.
+
 ## 0.2.0-alpha.15 (complete Tree projection in progress)
 
 - Record physical Alpha 14 feedback that Tree branch rails disappear in some sibling/descendant arrangements and that the main Tree view shows only folders.

@@ -224,8 +224,11 @@ plus/minus controls; file leaves expose their semantic icon without an expansion
 control and activate only through the host's fixed-argv open contract. A selected
 current-path directory omitted by a hidden, truncated or still-loading parent
 listing is synthesized from the already validated private ancestry so the visible
-spine never disconnects. QML receives name/icon/depth/guide/branch roles and row
-indexes, never a node path. Miller Columns owns
+spine never disconnects. The delegate row itself stays transparent: current-node
+and hover presentation is clipped to a width-bounded capsule around the expansion
+control, semantic icon and visible label, leaving branch rails and unused row
+space neutral. QML receives name/icon/depth/guide/branch roles and row indexes,
+never a node path. Miller Columns owns
 at most four host-side ancestor/current columns, each loaded through the same
 4,096-item/8 MiB exact-major list boundary. Column canonical paths and selected
 paths are private C++ fields; roles expose only a bounded title, an `ItemModel`

@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.15' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.16' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -566,6 +566,12 @@ assert 'required property bool branchContinues' in value
 assert 'visible: treeNode.branchContinues' in value
 assert 'visible: !treeNode.expandable' in value
 assert 'visible: treeNode.expandable' in value
+assert 'id: treeNodeHighlight' in value
+assert 'color: "transparent"\n\n                            Rectangle {\n                                id: treeNodeHighlight' in value
+assert 'treeNode.width - x - 4' in value
+assert 'Math.min(treeLabel.implicitWidth, treeLabel.width) + 10' in value
+assert 'color: treeNode.currentNode ? window.accentSoft : window.panelRaised' in value
+assert 'color: currentNode ? window.accentSoft' not in value
 assert 'QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);' in backend
 assert 'childMask |= quint32(1) << (depth - 1);' in backend
 assert 'record.expandable = source.navigable;' in backend
@@ -577,7 +583,7 @@ PY
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.15' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.16' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
