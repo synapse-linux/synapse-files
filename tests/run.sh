@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.12' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.13' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -547,10 +547,24 @@ if "$binary" search "$search_root" needle --limit 257 --format json >/dev/null 2
   exit 1
 fi
 
+python - "$source_root/gui/qml/Workspace.qml" <<'PY'
+import sys
+value=open(sys.argv[1],encoding='utf-8').read()
+assert 'id: viewHost' in value and 'id: flatEmptyState' in value
+start=value.index('id: flatEmptyState')
+end=value.index('spacing: 8',start)
+block=value[start:end]
+for mode,view in (('grid','gridView'),('list','listView'),('details','detailsView'),('columns','columnsView')):
+    assert f'pane.viewMode === "{mode}" && {view}.count === 0' in block
+assert 'tree' not in block and 'miller' not in block
+host=value[value.rfind('Item {',0,value.index('id: viewHost')):value.index('StackLayout {',value.index('id: viewHost'))]
+assert 'clip: true' in host
+PY
+
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.12' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.13' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
@@ -560,7 +574,7 @@ if [[ -n $gui ]]; then
     exit 1
   fi
   hostile="$work/gui;touch pwn"
-  mkdir -p "$hostile/subfolder"
+  mkdir -p "$hostile/subfolder" "$hostile/empty"
   cp "$work/value.zip" "$hostile/archive.zip"
   mkdir -p "$work/archive-preview-root"
   cp "$work/value.zip" "$work/archive-preview-root/archive.zip"
@@ -724,6 +738,22 @@ PY
       exit 1
     fi
     [[ -s "$work/view-$view_mode.png" ]]
+  done
+  for view_mode in grid list details columns tree miller; do
+    mkdir -p "$work/config-empty-view-$view_mode"
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-empty-view-$view_mode" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile/empty" --locale en_US \
+      --workspace-preview --layout "$work/config-empty-view-$view_mode/layout-v1.json" \
+      --test-view-mode "$view_mode" --test-window-size 560x420 \
+      --test-ready-timeout 12000 --test-screenshot "$work/empty-view-$view_mode.png" \
+      >"$work/empty-view-$view_mode.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+        "$work/empty-view-$view_mode.log"; then
+      cat "$work/empty-view-$view_mode.log" >&2
+      exit 1
+    fi
+    [[ -s "$work/empty-view-$view_mode.png" ]]
   done
   mkdir -p "$work/config-details-custom"
   cat >"$work/config-details-custom/workspace-state-v1.json" <<'JSON'

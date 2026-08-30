@@ -369,8 +369,10 @@ ApplicationWindow {
             }
 
             Item {
+                id: viewHost
                 Layout.fillWidth: true
                 Layout.fillHeight: true
+                clip: true
 
                 StackLayout {
                     anchors.fill: parent
@@ -1115,9 +1117,14 @@ ApplicationWindow {
                 }
 
                 Column {
+                    id: flatEmptyState
                     anchors.centerIn: parent
-                    visible: pane && !pane.busy
-                        && (pane.viewMode === "grid" ? gridView.count : listView.count) === 0
+                    anchors.verticalCenterOffset: pane && pane.viewMode === "details" ? 18 : 0
+                    visible: pane && !pane.busy && (
+                        (pane.viewMode === "grid" && gridView.count === 0)
+                        || (pane.viewMode === "list" && listView.count === 0)
+                        || (pane.viewMode === "details" && detailsView.count === 0)
+                        || (pane.viewMode === "columns" && columnsView.count === 0))
                     spacing: 8
                     Image {
                         anchors.horizontalCenter: parent.horizontalCenter

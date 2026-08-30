@@ -39,7 +39,7 @@
 #define COMPLETION_SCAN_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.12"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.13"
 #endif
 
 typedef struct {

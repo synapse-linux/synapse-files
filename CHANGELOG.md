@@ -1,6 +1,13 @@
 # Changelog
 
-## 0.2.0-alpha.12 (selectable Details fields in progress)
+## 0.2.0-alpha.13 (empty-view isolation in progress)
+
+- Record the physical Alpha 12 defect that an empty folder's generic icon and message overlay Tree and Miller structural content.
+- Restrict the generic empty-folder state to Grid, List, Details and Columns using each active view's own item count; Tree and Miller remain authoritative even when the current directory has no direct children.
+- Clip the empty state to the pane content host so compact tiling or vertical splits cannot paint it over the navigation/view toolbar.
+- Keep the Details placeholder below its persistent column header and add six-view empty-folder screenshot and source-contract regressions.
+
+## 0.2.0-alpha.12 (physically superseded)
 
 - Record scoped physical feedback that Alpha 11's richer Details columns are much better, while rejecting an arbitrary fixed field set and Folder Occupation as a separate view.
 - Replace the seventh view with a bounded Details field chooser; Name remains mandatory and ten reviewed optional fields can be shown or hidden without accepting arbitrary IDs.

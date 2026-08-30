@@ -189,6 +189,14 @@ counts and complete/partial state. Scanning occurs only while Details and either
 occupation field are active and is cancelled on disable, navigation or view
 change.
 
+The 0.2.0-alpha.13 correction isolates empty-folder presentation by interaction
+family. Grid, List, Details and Columns may show the generic empty-folder state
+using their own active model counts. Tree and Miller never receive that overlay:
+their host-owned hierarchy/column projections remain legible even when the
+current directory has no direct children. The placeholder is clipped to the
+content host so compact compositor tiling and split panes cannot paint it over
+the navigation or view controls.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus
