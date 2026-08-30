@@ -197,6 +197,10 @@ current directory has no direct children. The placeholder is clipped to the
 content host so compact compositor tiling and split panes cannot paint it over
 the navigation or view controls.
 
+The 0.2.0-alpha.14 candidate also corrects the Tree row hit area's typed anchor
+binding. Its left edge is bound to `treeIcon.left`, never to the Image object;
+live Tree startup must remain free of incompatible-anchor diagnostics.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

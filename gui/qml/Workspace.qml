@@ -999,7 +999,7 @@ ApplicationWindow {
                             }
                             MouseArea {
                                 id: treeNodeMouse
-                                anchors.left: treeIcon
+                                anchors.left: treeIcon.left
                                 anchors.right: parent.right
                                 anchors.top: parent.top
                                 anchors.bottom: parent.bottom

@@ -1,6 +1,11 @@
 # Changelog
 
-## 0.2.0-alpha.13 (empty-view isolation in progress)
+## 0.2.0-alpha.14 (corrected empty-view review in progress)
+
+- Correct the Tree row hit area's invalid `anchors.left` binding from the Image object to its typed left anchor line.
+- Reject the incompatible source form in tests and require live Tree startup without `Unable to assign` QML diagnostics before physical review.
+
+## 0.2.0-alpha.13 (live-postflight superseded)
 
 - Record the physical Alpha 12 defect that an empty folder's generic icon and message overlay Tree and Miller structural content.
 - Restrict the generic empty-folder state to Grid, List, Details and Columns using each active view's own item count; Tree and Miller remain authoritative even when the current directory has no direct children.
