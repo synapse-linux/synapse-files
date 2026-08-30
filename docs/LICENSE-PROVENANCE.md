@@ -10,9 +10,9 @@ Provenance review at alignment time:
   `<mariogiustiniani@gmail.com>`;
 - the C11 core, Qt host, QML presentation, tests and tooling were authored in the
   Synapse workspaces;
-- File Pilot was observed only through public behavior as a clean-room UX
-  reference; no File Pilot code, binary, icon, screenshot, video, branding or
-  asset is present;
+- interaction behavior was independently specified and implemented; no external
+  application code, binary, icon, screenshot, video, branding or asset is
+  present;
 - Qt, ncurses, libarchive and other system libraries remain independent runtime
   dependencies under their own licenses;
 - `libsynapse-core` is dynamically linked and remains a separately released

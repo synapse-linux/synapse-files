@@ -8,6 +8,14 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
+# Public documentation describes Synapse Files independently. Behavioral-research
+# product names remain confined to the private wiki and Tasks evidence.
+if grep -Eir 'file[[:space:]-]*pilot' \
+     "$source_root/README.md" "$source_root/CHANGELOG.md" "$source_root/docs"; then
+  echo 'public documentation exposes an internal behavioral-research product' >&2
+  exit 1
+fi
+
 [[ $($binary --version) == 'synapse-files 0.2.0-alpha.18' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"

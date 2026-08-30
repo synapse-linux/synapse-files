@@ -21,5 +21,11 @@
   this repository.
 - Pass strict GCC/Clang, ASan/UBSan, analyzer, JSON, hostile-input, PTY,
   offscreen QML, translation coverage and guarded GUI-backend gates.
+- Public project documentation describes Synapse Files on its own terms and must
+  not identify external products consulted during internal behavioral research.
+  Those research references belong only in the private wiki or Tasks records.
+- This documentation policy never permits copying proprietary code, binaries,
+  assets, branding, screenshots or product-specific expression. Implement only
+  independently specified behavior and preserve private provenance evidence.
 - Packaging lives only in `synapse-pkgbuilds/synapse-files`; OS composition pins
   a signed package and never builds this mutable branch directly.
