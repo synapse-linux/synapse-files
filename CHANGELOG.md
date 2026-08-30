@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0-alpha.18 (spatially stable Tree refresh in progress)
+
+- Record physical rejection of Alpha 17's remaining delayed Tree shift: the complete ancestry appeared after the visible window, the current-row binding recentred the view, and disclosure of a non-current directory navigated/rebased instead of expanding in place.
+- Delay workspace mapping until the active pane's complete initial structural generation is ready, so the first visible Tree frame already contains its connected hierarchy and current node.
+- Replace projection-wide Tree resets with bounded path-keyed row insertion/removal and typed data changes; changed and unchanged refreshes preserve persistent ListView rows and viewport identity.
+- Remove projection-driven current-index binding and emit a row-only reveal request exclusively after explicit navigation, never after manual or watched refresh.
+- Retain one stable Tree root while navigation remains inside its bounded 12-level scope; rebase only when leaving that scope or exceeding the depth cap.
+- Make plus/minus disclosure explicit: a sibling directory loads bounded children and expands in place without changing the canonical current directory, while collapsed branches stay collapsed across refresh.
+- Bound host-private expanded-branch state to 32 directories and 8,192 cached records; QML continues to receive no canonical node paths.
+- Add regressions for structurally complete initial readiness, in-place sibling expansion, collapse preservation, zero model resets on changed refresh, no refresh reveal request, and stable root across deeper navigation.
+
 ## 0.2.0-alpha.17 (aligned tabs and atomic structural refresh in progress)
 
 - Record scoped physical acceptance of Alpha 16's compact current-node highlight, while rejecting misaligned pill-like workspace tabs and reporting unexplained refresh defects.

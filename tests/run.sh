@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.17' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.18' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -583,21 +583,34 @@ assert 'anchors.bottom: parent.bottom\n                            height: 42' i
 assert 'height: tabSlot.active ? 3 : 1' in value
 assert 'color: tabSlot.active ? window.accent : window.border' in value
 assert 'color: tabButton.active ? window.accentSoft' not in value
+assert 'visible: filesWorkspace.startupFinished' in value
+assert 'visible: pane && pane.treeReady' in value
+tree_view=value[value.index('id: directoryTree'):value.index('delegate: Rectangle {',value.index('id: directoryTree'))]
+assert 'currentIndex: -1' in tree_view
+assert 'onCurrentIndexChanged:' not in tree_view
+assert 'onTreeRevealRequested(row)' in tree_view
+assert 'positionViewAtIndex(row, ListView.Contain)' in tree_view
 assert 'pendingMillerSnapshot_.remaining != 0' in backend
 assert 'millerColumns_.replaceComplete' in backend
 assert 'sameTreeRecords(records_, records)' in backend
-assert 'QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);' in backend
+assert 'beginRemoveRows(QModelIndex(), prefix, oldSuffix - 1)' in backend
+assert 'beginInsertRows(QModelIndex(), prefix, newSuffix - 1)' in backend
+assert 'loadTreeExpansion(const QString &path)' in backend
+assert 'kMaximumTreeExpandedDirectories = 32' in backend
+assert 'kMaximumTreeCachedItems = 8192' in backend
 assert 'childMask |= quint32(1) << (depth - 1);' in backend
 assert 'record.expandable = source.navigable;' in backend
 assert 'rows[index].branchContinues' in backend
 assert 'const int firstColumn = std::max(0, columnCount - kMaximumTreeDepth);' in backend
-assert 'appendChildren(firstColumn, 1, 0);' in backend
+toggle=backend[backend.index('void FilesBackend::toggleTreeItem'):backend.index('void FilesBackend::activateTreeItem')]
+assert 'loadTreeExpansion(path);' in toggle
+assert 'loadDirectory(path, HistoryMode::Push)' not in toggle
 PY
 
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.17' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.18' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"

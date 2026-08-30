@@ -936,6 +936,128 @@ private slots:
         QCOMPARE(millerResets.size(), 0);
     }
 
+    void treeInitialReadyIncludesStableCurrentProjection() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString current = temporary.path() + QStringLiteral("/files/alpha/child");
+        QVERIFY(QDir().mkpath(current));
+        QFile leaf(current + QStringLiteral("/leaf.txt"));
+        QVERIFY(leaf.open(QIODevice::WriteOnly));
+        QCOMPARE(leaf.write("leaf\n"), qint64(5));
+        leaf.close();
+
+        FilesBackend backend(backendPath, current, false);
+        QVERIFY(backend.configureSession({current}, 0, QString(), QStringLiteral("tree")));
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        int rowsWhenReady = -1;
+        int currentWhenReady = -1;
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        connect(&backend, &FilesBackend::initialLoadFinished, &backend,
+                [&rowsWhenReady, &currentWhenReady, tree](bool success) {
+            if (!success) return;
+            rowsWhenReady = tree->rowCount();
+            currentWhenReady = tree->currentRow();
+        });
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        QVERIFY(rowsWhenReady > 0);
+        QVERIFY(currentWhenReady >= 0);
+        QVERIFY(treeRowNamed(tree, QStringLiteral("leaf.txt")) >= 0);
+    }
+
+    void treeDisclosureExpandsInPlaceWithoutNavigation() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString current = root + QStringLiteral("/alpha/child");
+        const QString sibling = root + QStringLiteral("/alpha/omega");
+        QVERIFY(QDir().mkpath(current));
+        QVERIFY(QDir().mkpath(sibling));
+        QFile leaf(sibling + QStringLiteral("/omega.txt"));
+        QVERIFY(leaf.open(QIODevice::WriteOnly));
+        QCOMPARE(leaf.write("omega\n"), qint64(6));
+        leaf.close();
+
+        FilesBackend backend(backendPath, current, false);
+        QVERIFY(backend.configureSession({current}, 0, QString(), QStringLiteral("tree")));
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        const int siblingRow = treeRowNamed(tree, QStringLiteral("omega"));
+        QVERIFY(siblingRow >= 0);
+        QVERIFY(!tree->data(tree->index(siblingRow, 0),
+                            TreeRowModel::ExpandedRole).toBool());
+        backend.toggleTreeItem(siblingRow);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        QCOMPARE(backend.currentPath(), current);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("omega.txt")) >= 0, 8000);
+        const int expandedSibling = treeRowNamed(tree, QStringLiteral("omega"));
+        QVERIFY(tree->data(tree->index(expandedSibling, 0),
+                           TreeRowModel::ExpandedRole).toBool());
+        backend.toggleTreeItem(expandedSibling);
+        QVERIFY(treeRowNamed(tree, QStringLiteral("omega.txt")) < 0);
+        backend.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        const int collapsedSibling = treeRowNamed(tree, QStringLiteral("omega"));
+        QVERIFY(collapsedSibling >= 0);
+        QVERIFY(!tree->data(tree->index(collapsedSibling, 0),
+                            TreeRowModel::ExpandedRole).toBool());
+        QVERIFY(treeRowNamed(tree, QStringLiteral("omega.txt")) < 0);
+        QCOMPARE(backend.currentPath(), current);
+    }
+
+    void treeRefreshKeepsRootAndUsesIncrementalRows() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString current = temporary.path() + QStringLiteral("/files/alpha/child");
+        const QString deeper = current + QStringLiteral("/deep");
+        QVERIFY(QDir().mkpath(deeper));
+
+        FilesBackend backend(backendPath, current, false);
+        QVERIFY(backend.configureSession({current}, 0, QString(), QStringLiteral("tree")));
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        QVERIFY(tree->rowCount() > 0);
+        const QString rootBefore = tree->recordAt(0)->path;
+        QSignalSpy resets(tree, &QAbstractItemModel::modelReset);
+        QSignalSpy inserted(tree, &QAbstractItemModel::rowsInserted);
+        QSignalSpy reveal(&backend, &FilesBackend::treeRevealRequested);
+
+        QFile added(current + QStringLiteral("/added.txt"));
+        QVERIFY(added.open(QIODevice::WriteOnly));
+        QCOMPARE(added.write("added\n"), qint64(6));
+        added.close();
+        backend.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("added.txt")) >= 0, 8000);
+        QCOMPARE(resets.size(), 0);
+        QVERIFY(inserted.size() >= 1);
+        QCOMPARE(reveal.size(), 0);
+        QCOMPARE(tree->recordAt(0)->path, rootBefore);
+
+        backend.goToPath(deeper);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), deeper, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 8000);
+        QCOMPARE(tree->recordAt(0)->path, rootBefore);
+        QCOMPARE(reveal.size(), 1);
+        QCOMPARE(reveal.first().first().toInt(), backend.treeCurrentRow());
+    }
+
     void treeFailedRefreshKeepsLastCompleteSnapshot() {
         const QString realBackend = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
         QVERIFY2(QFileInfo(realBackend).isExecutable(), "test backend is unavailable");
@@ -1304,10 +1426,14 @@ private slots:
         QCOMPARE(workspace.tabCount(), 1);
         QVERIFY(!workspace.split());
         QVERIFY(!workspace.layoutLoaded());
+        QVERIFY(!workspace.startupFinished());
+        QSignalSpy startup(&workspace, &FilesWorkspace::startupFinishedChanged);
         QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
         workspace.start();
         QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
         QVERIFY(initial.first().first().toBool());
+        QVERIFY(workspace.startupFinished());
+        QCOMPARE(startup.size(), 1);
         auto *primary = qobject_cast<FilesBackend *>(workspace.primaryPane());
         QVERIFY(primary && !primary->readOnly());
         auto *primaryModel = qobject_cast<ItemModel *>(primary->items());

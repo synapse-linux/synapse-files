@@ -214,6 +214,7 @@ bool FilesWorkspace::canCloseTab() const { return tabs_.size() > 1; }
 bool FilesWorkspace::layoutLoaded() const { return layoutLoaded_; }
 QStringList FilesWorkspace::detailColumns() const { return detailColumns_; }
 QString FilesWorkspace::layoutStatusMessageId() const { return layoutStatusMessageId_; }
+bool FilesWorkspace::startupFinished() const { return startupFinished_; }
 
 void FilesWorkspace::start() {
     if (started_)
@@ -877,6 +878,8 @@ void FilesWorkspace::connectPane(FilesBackend *pane) {
     connect(pane, &FilesBackend::initialLoadFinished, this, [this, pane](bool success) {
         if (!initialSignalSent_ && pane == paneAt(0)) {
             initialSignalSent_ = true;
+            startupFinished_ = true;
+            emit startupFinishedChanged();
             emit initialLoadFinished(success);
         }
     });

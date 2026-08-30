@@ -10,7 +10,7 @@ ApplicationWindow {
     height: 760
     minimumWidth: 560
     minimumHeight: 420
-    visible: true
+    visible: filesWorkspace.startupFinished
     title: qsTrId("synapse.files.title")
     color: filesTheme.background
     palette.window: filesTheme.background
@@ -882,22 +882,28 @@ ApplicationWindow {
                     ListView {
                         id: directoryTree
                         clip: true
+                        visible: pane && pane.treeReady
                         enabled: pane && !pane.busy
                         activeFocusOnTab: true
                         keyNavigationEnabled: true
                         spacing: 0
                         model: pane ? pane.treeRows : null
-                        currentIndex: pane ? pane.treeCurrentRow : -1
+                        currentIndex: -1
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.vertical: ScrollBar {}
                         Keys.onReturnPressed: if (currentIndex >= 0) pane.activateTreeItem(currentIndex)
                         Keys.onEnterPressed: if (currentIndex >= 0) pane.activateTreeItem(currentIndex)
-                        onCurrentIndexChanged: if (currentIndex >= 0)
-                            Qt.callLater(function() {
-                                directoryTree.positionViewAtIndex(currentIndex, ListView.Center)
-                            })
                         onActiveFocusChanged: if (activeFocus)
                             filesWorkspace.activatePane(paneRoot.slot)
+                        Connections {
+                            target: pane
+                            function onTreeRevealRequested(row) {
+                                if (row >= 0) {
+                                    directoryTree.currentIndex = row
+                                    directoryTree.positionViewAtIndex(row, ListView.Contain)
+                                }
+                            }
+                        }
                         delegate: Rectangle {
                             id: treeNode
                             required property int index
@@ -1039,6 +1045,7 @@ ApplicationWindow {
                                 hoverEnabled: true
                                 onClicked: {
                                     filesWorkspace.activatePane(paneRoot.slot)
+                                    directoryTree.currentIndex = treeNode.index
                                     directoryTree.forceActiveFocus()
                                 }
                                 onDoubleClicked: pane.activateTreeItem(treeNode.index)

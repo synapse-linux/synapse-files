@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.17
+VERSION := 0.2.0-alpha.18
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -24,6 +24,7 @@ BUILD_GUI ?= auto
 PACKAGES := ncursesw libarchive
 GUI_PACKAGES := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2
 GUI_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Test
+VIEWPORT_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Qml Qt6Quick
 GUI_CXX_COMPAT := $(if $(findstring clang,$(shell $(CXX) --version 2>/dev/null)),-Wno-c++26-extensions,)
 GUI_TEST_COMPAT := $(if $(findstring GCC,$(shell $(CXX) --version 2>/dev/null)),-Wno-sfinae-incomplete,)
 QMAKE6 ?= qmake6
@@ -87,6 +88,7 @@ GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
 GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
+VIEWPORT_TEST_BINARY := $(BUILD_DIR)/test-tree-viewport
 THEME_TEST_MOC := $(BUILD_DIR)/test_theme.moc
 THEME_TEST_BINARY := $(BUILD_DIR)/test-theme
 BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
@@ -190,6 +192,13 @@ $(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui
 		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
+$(VIEWPORT_TEST_BINARY): tests/test_tree_viewport.cpp gui/backend.cpp gui/backend.h \
+		$(BUILD_DIR)/moc_backend.cpp $(BINARY) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) -Igui -I$(BUILD_DIR) \
+		$$( $(PKG_CONFIG) --cflags $(VIEWPORT_TEST_PACKAGES) ) -o "$@" \
+		tests/test_tree_viewport.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(VIEWPORT_TEST_PACKAGES) )
+
 $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
 		$(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
@@ -198,7 +207,7 @@ $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
 test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) \
-		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(THEME_TEST_BINARY),)
+		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
 ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
 endif
@@ -208,6 +217,8 @@ endif
 		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
 ifeq ($(GUI_ENABLED),1)
 	$(TEST_ENV) SYNAPSE_FILES_TEST_BACKEND="$(abspath $(BINARY))" "$(abspath $(GUI_TEST_BINARY))"
+	$(TEST_ENV) LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+		"$(abspath $(VIEWPORT_TEST_BINARY))" "$(abspath $(BINARY))"
 	$(TEST_ENV) QT_QPA_PLATFORM=offscreen "$(abspath $(THEME_TEST_BINARY))"
 endif
 

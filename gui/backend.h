@@ -4,6 +4,7 @@
 
 #include <QAbstractListModel>
 #include <QFileSystemWatcher>
+#include <QHash>
 #include <QJsonObject>
 #include <QObject>
 #include <QSet>
@@ -437,6 +438,7 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(QAbstractItemModel *millerColumns READ millerColumns CONSTANT)
     Q_PROPERTY(QAbstractItemModel *treeRows READ treeRows CONSTANT)
     Q_PROPERTY(int treeCurrentRow READ treeCurrentRow NOTIFY treeProjectionChanged)
+    Q_PROPERTY(bool treeReady READ treeReady NOTIFY treeProjectionChanged)
     Q_PROPERTY(QAbstractItemModel *recursiveResults READ recursiveResults CONSTANT)
     Q_PROPERTY(QAbstractItemModel *occupationRows READ occupationRows CONSTANT)
     Q_PROPERTY(bool occupationBusy READ occupationBusy NOTIFY occupationChanged)
@@ -509,6 +511,7 @@ public:
     QAbstractItemModel *millerColumns();
     QAbstractItemModel *treeRows();
     int treeCurrentRow() const;
+    bool treeReady() const;
     QAbstractItemModel *recursiveResults();
     QAbstractItemModel *occupationRows();
     bool occupationBusy() const;
@@ -652,6 +655,7 @@ signals:
     void journalChanged();
     void recursiveSearchChanged();
     void treeProjectionChanged();
+    void treeRevealRequested(int row);
     void occupationChanged();
     void initialLoadFinished(bool success);
 
@@ -726,7 +730,9 @@ private:
                             const QString &extension, bool tryIndex);
     void rebuildMillerColumns();
     void loadMillerColumn(int column, const QString &path, quint64 revision);
+    void loadTreeExpansion(const QString &path);
     void rebuildTreeProjection();
+    void finishInitialLoad(bool success);
     void runOccupation();
     void cancelOccupation();
     void setStatus(const QString &messageId, const QString &argument = QString());
@@ -811,7 +817,13 @@ private:
     quint64 previewRevision_ = 0;
     QString pendingMillerSelection_;
     bool pendingMillerOpen_ = false;
+    QString treeRootPath_;
+    QString treeProjectedCurrentPath_;
     QSet<QString> collapsedTreePaths_;
+    QSet<QString> expandedTreePaths_;
+    QHash<QString, QVector<ItemModel::Record>> treeExpansionRecords_;
+    quint64 treeExpansionRevision_ = 0;
+    bool treeReady_ = false;
     quint64 recursiveSearchRevision_ = 0;
     QObject *recursiveSearchCommand_ = nullptr;
     bool recursiveSearchBusy_ = false;

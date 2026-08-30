@@ -224,6 +224,16 @@ validate before one complete snapshot is published. A stale or failed generation
 keeps the previous complete view, and an unchanged generation causes no model
 reset, avoiding partial redraw and scroll/delegate churn.
 
+The 0.2.0-alpha.18 Tree also preserves spatial identity. The workspace does not
+map until the active pane's first complete structural generation is ready. Later
+refreshes update path-keyed rows incrementally and never request current-node
+recentering; only an explicit navigation may reveal a new current row. The Tree
+root stays fixed while navigation remains inside its bounded scope. Plus/minus
+controls expand or collapse the requested directory in place without navigating,
+and a collapsed branch remains closed across manual and watched refreshes.
+Expanded-branch records remain host-private and are capped independently by
+directory and aggregate-item limits.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

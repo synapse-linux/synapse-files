@@ -28,6 +28,8 @@ constexpr int kMaximumPreviewBytes = 64 * 1024;
 constexpr int kMaximumOperands = 256;
 constexpr int kMaximumHistoryEntries = 32;
 constexpr int kMaximumTreeDepth = 12;
+constexpr int kMaximumTreeExpandedDirectories = 32;
+constexpr int kMaximumTreeCachedItems = 8192;
 
 bool boundedString(const QJsonObject &object, const QString &key, int maximumBytes,
                    QString *value) {
@@ -615,9 +617,47 @@ QHash<int, QByteArray> TreeRowModel::roleNames() const {
 
 void TreeRowModel::replace(QVector<Record> records) {
     if (sameTreeRecords(records_, records)) return;
-    beginResetModel();
-    records_ = std::move(records);
-    endResetModel();
+
+    int prefix = 0;
+    while (prefix < records_.size() && prefix < records.size()
+           && records_.at(prefix).path == records.at(prefix).path)
+        ++prefix;
+    int oldSuffix = records_.size();
+    int newSuffix = records.size();
+    while (oldSuffix > prefix && newSuffix > prefix
+           && records_.at(oldSuffix - 1).path == records.at(newSuffix - 1).path) {
+        --oldSuffix;
+        --newSuffix;
+    }
+
+    if (oldSuffix > prefix) {
+        beginRemoveRows(QModelIndex(), prefix, oldSuffix - 1);
+        records_.erase(records_.begin() + prefix, records_.begin() + oldSuffix);
+        endRemoveRows();
+    }
+    if (newSuffix > prefix) {
+        beginInsertRows(QModelIndex(), prefix, newSuffix - 1);
+        for (int index = prefix; index < newSuffix; ++index)
+            records_.insert(index, records.at(index));
+        endInsertRows();
+    }
+
+    Q_ASSERT(records_.size() == records.size());
+    int firstChanged = -1;
+    int lastChanged = -1;
+    for (int index = 0; index < records.size(); ++index) {
+        Q_ASSERT(records_.at(index).path == records.at(index).path);
+        if (sameTreeRecord(records_.at(index), records.at(index))) continue;
+        records_[index] = records.at(index);
+        if (firstChanged < 0) firstChanged = index;
+        lastChanged = index;
+    }
+    if (firstChanged >= 0) {
+        emit dataChanged(index(firstChanged, 0), index(lastChanged, 0),
+                         {NameRole, IconNameRole, DepthRole, ExpandableRole,
+                          ExpandedRole, CurrentRole, LastSiblingRole,
+                          GuideMaskRole, BranchContinuesRole});
+    }
 }
 
 const TreeRowModel::Record *TreeRowModel::recordAt(int row) const {
@@ -1034,6 +1074,7 @@ QAbstractItemModel *FilesBackend::places() { return &places_; }
 QAbstractItemModel *FilesBackend::millerColumns() { return &millerColumns_; }
 QAbstractItemModel *FilesBackend::treeRows() { return &treeRows_; }
 int FilesBackend::treeCurrentRow() const { return treeRows_.currentRow(); }
+bool FilesBackend::treeReady() const { return treeReady_; }
 QAbstractItemModel *FilesBackend::recursiveResults() { return &recursiveResults_; }
 QAbstractItemModel *FilesBackend::occupationRows() { return &occupationRows_; }
 bool FilesBackend::occupationBusy() const { return occupationBusy_; }
@@ -1114,6 +1155,12 @@ void FilesBackend::start() {
     started_ = true;
     loadPlaces();
     loadDirectory(initialPath_.isEmpty() ? QDir::homePath() : initialPath_, HistoryMode::Initial);
+}
+
+void FilesBackend::finishInitialLoad(bool success) {
+    if (initialFinished_) return;
+    initialFinished_ = true;
+    emit initialLoadFinished(success);
 }
 
 bool FilesBackend::configureSession(const QStringList &history, int historyIndex,
@@ -1219,6 +1266,7 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
     if (recursiveSearchBusy_ || recursiveResults_.rowCount() > 0)
         cancelRecursiveSearch();
     cancelOccupation();
+    ++treeExpansionRevision_;
     if (viewMode_ == QStringLiteral("tree") || viewMode_ == QStringLiteral("miller")) {
         ++millerRevision_;
         pendingMillerSnapshot_ = {};
@@ -1240,10 +1288,7 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         if (!success) {
             setStatus(reason.isEmpty() ? QStringLiteral("synapse.files.status.contract-error")
                                        : QStringLiteral("synapse.files.status.backend-error"));
-            if (!initialFinished_) {
-                initialFinished_ = true;
-                emit initialLoadFinished(false);
-            }
+            finishInitialLoad(false);
             return;
         }
 
@@ -1274,6 +1319,16 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
         }
 
         currentPath_ = canonicalPath;
+        if (viewMode_ == QStringLiteral("tree") && mode != HistoryMode::Refresh) {
+            QString ancestor = currentPath_;
+            while (!ancestor.isEmpty()) {
+                collapsedTreePaths_.remove(ancestor);
+                if (ancestor == QStringLiteral("/")) break;
+                const QString parent = pathParent(ancestor);
+                if (parent == ancestor) break;
+                ancestor = parent;
+            }
+        }
         refreshDirectoryWatches();
         const QString nextSearch = mode == HistoryMode::Initial ? restoreSearch_ : QString();
         if (searchQuery_ != nextSearch) {
@@ -1303,10 +1358,8 @@ void FilesBackend::loadDirectory(const QString &path, HistoryMode mode, int hist
             rebuildMillerColumns();
         if (viewMode_ == QStringLiteral("details") && occupationDetailsEnabled_)
             runOccupation();
-        if (!initialFinished_) {
-            initialFinished_ = true;
-            emit initialLoadFinished(true);
-        }
+        if (viewMode_ != QStringLiteral("tree") && viewMode_ != QStringLiteral("miller"))
+            finishInitialLoad(true);
     });
 }
 
@@ -1500,6 +1553,7 @@ void FilesBackend::rebuildMillerColumns() {
     if (currentPath_.isEmpty()) {
         millerColumns_.reset({});
         treeRows_.replace({});
+        treeReady_ = true;
         emit treeProjectionChanged();
         return;
     }
@@ -1514,7 +1568,30 @@ void FilesBackend::rebuildMillerColumns() {
         if (parent == cursor) break;
         cursor = parent;
     }
-    while (paths.size() > 4) paths.removeFirst();
+    if (viewMode_ == QStringLiteral("tree")) {
+        int anchoredAt = -1;
+        for (int index = 0; index < paths.size(); ++index) {
+            if (normalizedAbsolute(paths.at(index)) == normalizedAbsolute(treeRootPath_)) {
+                anchoredAt = index;
+                break;
+            }
+        }
+        if (anchoredAt >= 0) {
+            paths.erase(paths.begin(), paths.begin() + anchoredAt);
+        } else {
+            while (paths.size() > 4) paths.removeFirst();
+        }
+        while (paths.size() > kMaximumTreeDepth) paths.removeFirst();
+        const QString nextRoot = paths.isEmpty() ? QString() : paths.first();
+        if (treeRootPath_ != nextRoot) {
+            treeRootPath_ = nextRoot;
+            collapsedTreePaths_.clear();
+            expandedTreePaths_.clear();
+            treeExpansionRecords_.clear();
+        }
+    } else {
+        while (paths.size() > 4) paths.removeFirst();
+    }
 
     QVector<MillerColumnModel::Definition> definitions;
     definitions.reserve(paths.size());
@@ -1553,6 +1630,7 @@ void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 rev
             pendingMillerSnapshot_.received.at(column)) {
             pendingMillerSnapshot_.valid = false;
             setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            finishInitialLoad(false);
             return;
         }
         QVector<ItemModel::Record> records;
@@ -1563,6 +1641,7 @@ void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 rev
         if (!parsed || canonicalPath != QDir::cleanPath(path)) {
             pendingMillerSnapshot_.valid = false;
             setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            finishInitialLoad(false);
             return;
         }
         pendingMillerSnapshot_.records[column] = std::move(records);
@@ -1573,12 +1652,76 @@ void FilesBackend::loadMillerColumn(int column, const QString &path, quint64 rev
 
         PendingMillerSnapshot complete = std::move(pendingMillerSnapshot_);
         pendingMillerSnapshot_ = {};
+        if (viewMode_ == QStringLiteral("tree")) {
+            QHash<QString, QVector<ItemModel::Record>> nextTreeRecords;
+            nextTreeRecords.reserve(expandedTreePaths_.size());
+            for (const QString &expandedPath : std::as_const(expandedTreePaths_)) {
+                const auto cached = treeExpansionRecords_.constFind(expandedPath);
+                if (cached != treeExpansionRecords_.cend())
+                    nextTreeRecords.insert(expandedPath, cached.value());
+            }
+            treeExpansionRecords_ = std::move(nextTreeRecords);
+        }
         if (!millerColumns_.replaceComplete(complete.definitions,
                                             std::move(complete.records),
                                             complete.truncated)) {
             setStatus(QStringLiteral("synapse.files.status.contract-error"));
+            finishInitialLoad(false);
             return;
         }
+        rebuildTreeProjection();
+        finishInitialLoad(true);
+    });
+}
+
+void FilesBackend::loadTreeExpansion(const QString &path) {
+    if (expandedTreePaths_.size() >= kMaximumTreeExpandedDirectories
+        && !expandedTreePaths_.contains(path)) {
+        setStatus(QStringLiteral("synapse.files.status.truncated"));
+        return;
+    }
+    const quint64 revision = ++treeExpansionRevision_;
+    QStringList arguments = {QStringLiteral("list"), path, QStringLiteral("--format"),
+                             QStringLiteral("json"), QStringLiteral("--limit"),
+                             QString::number(kMaximumItems)};
+    if (showHidden_) arguments.append(QStringLiteral("--hidden"));
+    runJson(arguments, 8 * 1024 * 1024, 8000,
+            [this, path, revision](int exitCode, const QJsonObject &object,
+                                   const QString &reason) {
+        if (revision != treeExpansionRevision_ || viewMode_ != QStringLiteral("tree")) return;
+        QVector<ItemModel::Record> records;
+        QString canonicalPath;
+        bool truncated = false;
+        const bool parsed = reason.isEmpty() && exitCode == 0
+            && parseListing(object, &records, &canonicalPath, &truncated);
+        if (!parsed || canonicalPath != QDir::cleanPath(path)) {
+            setStatus(reason.isEmpty() ? QStringLiteral("synapse.files.status.contract-error")
+                                       : QStringLiteral("synapse.files.status.backend-error"));
+            return;
+        }
+        const QString rootPrefix = treeRootPath_ == QStringLiteral("/")
+            ? QStringLiteral("/") : treeRootPath_ + QLatin1Char('/');
+        if (path != treeRootPath_ && !path.startsWith(rootPrefix)) return;
+        int cachedItems = 0;
+        for (auto cached = treeExpansionRecords_.cbegin();
+             cached != treeExpansionRecords_.cend(); ++cached) {
+            if (cached.key() != path) cachedItems += cached.value().size();
+        }
+        const int available = std::max(0, kMaximumTreeCachedItems - cachedItems);
+        if (available == 0) {
+            setStatus(QStringLiteral("synapse.files.status.truncated"));
+            return;
+        }
+        if (records.size() > available) {
+            records.resize(available);
+            truncated = true;
+        }
+        treeExpansionRecords_.insert(path, std::move(records));
+        collapsedTreePaths_.remove(path);
+        expandedTreePaths_.insert(path);
+        setStatus(truncated ? QStringLiteral("synapse.files.status.truncated")
+                            : QStringLiteral("synapse.files.status.items"),
+                  QString::number(treeExpansionRecords_.value(path).size()));
         rebuildTreeProjection();
     });
 }
@@ -1588,6 +1731,7 @@ void FilesBackend::rebuildTreeProjection() {
     const int columnCount = millerColumns_.rowCount();
     if (columnCount <= 0) {
         treeRows_.replace({});
+        treeReady_ = true;
         emit treeProjectionChanged();
         return;
     }
@@ -1607,19 +1751,21 @@ void FilesBackend::rebuildTreeProjection() {
     root.lastSibling = true;
     rows.append(root);
 
-    std::function<void(int, int, quint32)> appendChildren;
+    std::function<void(QVector<ItemModel::Record>, int, int, quint32)> appendChildren;
     appendChildren = [this, &rows, columnCount, &samePath, &appendChildren](
-                         int column, int depth, quint32 guideMask) {
-        if (column < 0 || column >= columnCount || depth > kMaximumTreeDepth
-            || rows.size() >= kMaximumItems)
-            return;
-        QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);
-        const QString selectedPath = millerColumns_.selectedPathAt(column);
-        const bool needsSelected = column + 1 < columnCount && !selectedPath.isEmpty();
+                         QVector<ItemModel::Record> children, int column,
+                         int depth, quint32 guideMask) {
+        if (depth > kMaximumTreeDepth || rows.size() >= kMaximumItems) return;
+        const bool onSelectedSpine = column >= 0 && column < columnCount;
+        const QString selectedPath = onSelectedSpine
+            ? millerColumns_.selectedPathAt(column) : QString();
+        const bool needsSelected = onSelectedSpine && column + 1 < columnCount
+            && !selectedPath.isEmpty();
         int selectedIndex = -1;
         if (needsSelected) {
             for (int index = 0; index < children.size(); ++index) {
-                if (children.at(index).navigable && samePath(children.at(index).path, selectedPath)) {
+                if (children.at(index).navigable
+                    && samePath(children.at(index).path, selectedPath)) {
                     selectedIndex = index;
                     break;
                 }
@@ -1658,7 +1804,11 @@ void FilesBackend::rebuildTreeProjection() {
             const bool last = index + 1 == children.size();
             const bool selectedBranch = needsSelected && source.navigable
                 && samePath(source.path, selectedPath);
-            const bool expanded = selectedBranch && !collapsedTreePaths_.contains(source.path);
+            const bool explicitlyExpanded = source.navigable
+                && expandedTreePaths_.contains(source.path);
+            const bool expanded = source.navigable
+                && !collapsedTreePaths_.contains(source.path)
+                && (selectedBranch || explicitlyExpanded);
             TreeRowModel::Record record;
             record.name = source.name;
             record.path = source.path;
@@ -1672,40 +1822,61 @@ void FilesBackend::rebuildTreeProjection() {
             record.current = samePath(source.path, currentPath_);
             record.lastSibling = last;
             rows.append(std::move(record));
-            if (expanded) {
-                quint32 childMask = guideMask;
-                if (!last && depth > 0 && depth <= 32)
-                    childMask |= quint32(1) << (depth - 1);
-                appendChildren(column + 1, depth + 1, childMask);
+            if (!expanded) continue;
+            quint32 childMask = guideMask;
+            if (!last && depth > 0 && depth <= 32)
+                childMask |= quint32(1) << (depth - 1);
+            if (selectedBranch) {
+                appendChildren(millerColumns_.recordsAt(column + 1), column + 1,
+                               depth + 1, childMask);
+            } else {
+                const auto cached = treeExpansionRecords_.constFind(source.path);
+                if (cached != treeExpansionRecords_.cend())
+                    appendChildren(cached.value(), -1, depth + 1, childMask);
             }
         }
     };
-    if (root.expanded) appendChildren(firstColumn, 1, 0);
+    if (root.expanded)
+        appendChildren(millerColumns_.recordsAt(firstColumn), firstColumn, 1, 0);
     for (int index = 0; index < rows.size(); ++index) {
         rows[index].branchContinues = index + 1 < rows.size()
             && rows.at(index + 1).depth > rows.at(index).depth;
     }
+    const bool revealCurrent = !samePath(treeProjectedCurrentPath_, currentPath_);
     treeRows_.replace(std::move(rows));
+    treeProjectedCurrentPath_ = currentPath_;
+    treeReady_ = true;
+    const int currentRow = treeRows_.currentRow();
     emit treeProjectionChanged();
+    if (revealCurrent && currentRow >= 0) emit treeRevealRequested(currentRow);
 }
 
 void FilesBackend::toggleTreeItem(int row) {
-    if (mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
+    if (busy() || mutationBusy_ || pendingPlan_.valid || pendingBatchRename_.valid) return;
     const TreeRowModel::Record *record = treeRows_.recordAt(row);
     if (!record || !record->expandable) return;
     const QString path = record->path;
     if (record->expanded) {
         if (collapsedTreePaths_.size() >= 64) collapsedTreePaths_.clear();
         collapsedTreePaths_.insert(path);
+        expandedTreePaths_.remove(path);
         rebuildTreeProjection();
         return;
     }
     collapsedTreePaths_.remove(path);
-    if (normalizedAbsolute(path) == normalizedAbsolute(currentPath_)) {
+    for (int column = 0; column < millerColumns_.rowCount(); ++column) {
+        if (normalizedAbsolute(millerColumns_.pathAt(column)) == normalizedAbsolute(path)) {
+            rebuildTreeProjection();
+            return;
+        }
+    }
+    const auto cached = treeExpansionRecords_.constFind(path);
+    if (cached != treeExpansionRecords_.cend()) {
+        expandedTreePaths_.insert(path);
         rebuildTreeProjection();
         return;
     }
-    loadDirectory(path, HistoryMode::Push);
+    loadTreeExpansion(path);
 }
 
 void FilesBackend::activateTreeItem(int row) {
@@ -1996,6 +2167,8 @@ void FilesBackend::activateRecursiveResult(int row) {
 
 void FilesBackend::toggleHidden() {
     showHidden_ = !showHidden_;
+    expandedTreePaths_.clear();
+    treeExpansionRecords_.clear();
     emit showHiddenChanged();
     refresh();
 }

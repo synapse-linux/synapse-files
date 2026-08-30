@@ -69,6 +69,7 @@ class FilesWorkspace final : public QObject {
     Q_PROPERTY(bool layoutLoaded READ layoutLoaded CONSTANT)
     Q_PROPERTY(QStringList detailColumns READ detailColumns NOTIFY detailColumnsChanged)
     Q_PROPERTY(QString layoutStatusMessageId READ layoutStatusMessageId NOTIFY layoutStatusChanged)
+    Q_PROPERTY(bool startupFinished READ startupFinished NOTIFY startupFinishedChanged)
 
   public:
     explicit FilesWorkspace(QString backendPath, QString initialPath, bool showHidden,
@@ -94,6 +95,7 @@ class FilesWorkspace final : public QObject {
     bool layoutLoaded() const;
     QStringList detailColumns() const;
     QString layoutStatusMessageId() const;
+    bool startupFinished() const;
 
     void start();
 
@@ -126,6 +128,7 @@ class FilesWorkspace final : public QObject {
     void stateChanged();
     void detailColumnsChanged();
     void layoutStatusChanged();
+    void startupFinishedChanged();
     void initialLoadFinished(bool success);
 
   private:
@@ -208,6 +211,7 @@ class FilesWorkspace final : public QObject {
     bool layoutLoaded_ = false;
     bool started_ = false;
     bool initialSignalSent_ = false;
+    bool startupFinished_ = false;
     QString layoutStatusMessageId_;
     WorkspaceTabModel tabModel_;
 

@@ -231,13 +231,28 @@ spine never disconnects. The delegate row itself stays transparent: current-node
 and hover presentation is clipped to a width-bounded capsule around the expansion
 control, semantic icon and visible label, leaving branch rails and unused row
 space neutral. QML receives name/icon/depth/guide/branch roles and row indexes,
-never a node path. Miller Columns owns
-at most four host-side ancestor/current columns, each loaded through the same
-4,096-item/8 MiB exact-major list boundary. A revision-owned pending generation
-collects every column away from the exposed models; only after all columns validate
-does one model reset publish the complete snapshot and rebuild Tree once. Failed
-or stale generations retain the previous complete snapshot. Field-equivalent
-refreshes emit no model reset, preserving scroll and delegate state. Column
+never a node path. The workspace remains unmapped until the active pane's initial
+structural generation includes its connected Tree and current row, preventing a
+late ancestry materialization in the first visible frame. Tree retains a stable
+host-owned root while navigation stays within a 12-level bounded scope. Disclosure
+loads and expands only the requested directory in place; it never navigates or
+rebases the current location. Explicitly collapsed nodes remain collapsed across
+manual and watched refreshes. Expansion state is capped at 32 directories and
+8,192 cached records.
+
+Tree projection changes use path-keyed row insert/remove and typed data-change
+notifications instead of a model reset. QML initializes its keyboard row once and
+relies on those structural notifications to preserve row identity and viewport.
+The host emits a row-only reveal request after explicit canonical navigation, but
+never for a refresh, watcher completion or expansion. Canonical paths remain
+private.
+
+Miller Columns owns at most four visible host-side ancestor/current columns, each
+loaded through the same 4,096-item/8 MiB exact-major list boundary. A
+revision-owned pending generation collects every column away from the exposed
+models; only after all columns validate does one model reset publish the complete
+snapshot and rebuild Tree once. Failed or stale generations retain the previous
+complete snapshot. Field-equivalent refreshes emit no Miller reset. Column
 canonical paths and selected paths are private C++ fields; roles expose only a
 bounded title, an `ItemModel` and loading state. QML returns column/row indexes to
 fixed invokables. Folder
