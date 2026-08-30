@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0-alpha.20 (global typography alignment)
+
+- Request the global Fontconfig `monospace` family for the complete Qt Quick application before QML loads, so plain text, controls, dialogs and popups follow one desktop typography preference.
+- Preserve application-specific sizes, weights and explicit technical monospace fields while keeping color-theme v3 palette-only.
+- Keep Semantic Icons and Symbols Nerd Font Mono glyph fallback independent from the primary text family.
+
 ## 0.2.0-alpha.19 (complete workspace controls in progress)
 
 - Close the remaining view-presentation gap with per-pane kind grouping, compact/comfortable/spacious density, and bounded 48/64/80 px thumbnail sizing. All three settings use typed allowlists, preserve host-private identity, and persist in the owner-only workspace layout.

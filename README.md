@@ -245,6 +245,12 @@ reviewed standard, alternate or disabled bindings for 21 semantic actions,
 rejects conflicts and unknown values, and persists owner-only choices without
 creating commands or argv in QML.
 
+The 0.2.0-alpha.20 GUI requests the desktop-wide Fontconfig `monospace` family
+before loading QML. This aligns controls, plain text and popups with the shell
+and terminal while retaining Files-specific sizes and weights. The palette-only
+theme v3 contract still cannot select a concrete family; Semantic Icons and the
+Symbols Nerd Font Mono fallback remain independent from the primary text font.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

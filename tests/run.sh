@@ -16,7 +16,7 @@ if grep -Eir 'file[[:space:]-]*pilot' \
   exit 1
 fi
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.19' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.20' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -622,7 +622,7 @@ PY
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.19' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.20' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"

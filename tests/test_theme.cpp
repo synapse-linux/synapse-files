@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "theme.h"
+#include "typography.h"
 
 #include <QElapsedTimer>
 #include <QFile>
@@ -34,6 +35,18 @@ class ThemeTest final : public QObject {
     }
 
   private slots:
+    void globalTypographyUsesGenericMonospaceAndPreservesScale() {
+        QFont base(QStringLiteral("Sans Serif"), 13, QFont::DemiBold);
+        base.setItalic(true);
+        const QFont font = SynapseTypography::interfaceFont(base);
+        QCOMPARE(font.family(), QStringLiteral("monospace"));
+        QCOMPARE(font.styleHint(), QFont::Monospace);
+        QVERIFY(font.fixedPitch());
+        QCOMPARE(font.pointSize(), 13);
+        QCOMPARE(font.weight(), QFont::DemiBold);
+        QVERIFY(font.italic());
+    }
+
     void acceptsTypedV3AndDerivesContrast() {
         QTemporaryDir temporary;
         QVERIFY(temporary.isValid());

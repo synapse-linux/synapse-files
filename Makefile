@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.19
+VERSION := 0.2.0-alpha.20
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -76,8 +76,9 @@ HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h \
 	src/synapse_files_occupation.h src/synapse_files_mounts.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
-GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp
-GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h
+GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp \
+	gui/typography.cpp
+GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h gui/typography.h
 GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 	$(BUILD_DIR)/moc_localization.cpp $(BUILD_DIR)/moc_theme.cpp
 GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
@@ -205,11 +206,11 @@ $(VIEWPORT_TEST_BINARY): tests/test_tree_viewport.cpp gui/backend.cpp gui/backen
 		tests/test_tree_viewport.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(VIEWPORT_TEST_PACKAGES) )
 
-$(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
-		$(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
+$(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h gui/typography.cpp \
+		gui/typography.h $(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
 		-Igui -I$(BUILD_DIR) $$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
-		tests/test_theme.cpp gui/theme.cpp $(BUILD_DIR)/moc_theme.cpp \
+		tests/test_theme.cpp gui/theme.cpp gui/typography.cpp $(BUILD_DIR)/moc_theme.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
 test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \

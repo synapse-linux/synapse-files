@@ -2,6 +2,7 @@
 #include "backend.h"
 #include "localization.h"
 #include "theme.h"
+#include "typography.h"
 #include "workspace.h"
 
 #include <QCommandLineOption>
@@ -10,6 +11,7 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QFontInfo>
 #include <QHash>
 #include <QImage>
 #include <QQmlApplicationEngine>
@@ -26,7 +28,7 @@
 #include <memory>
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.19"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.20"
 #endif
 
 class SemanticIconProvider final : public QQuickImageProvider {
@@ -212,6 +214,11 @@ int main(int argc, char **argv) {
         }
     }
     QGuiApplication application(argc, argv);
+    application.setFont(SynapseTypography::interfaceFont(application.font()));
+    const QFontInfo resolvedInterfaceFont(application.font());
+    const QByteArray resolvedFamily = resolvedInterfaceFont.family().toUtf8();
+    std::fprintf(stderr, "synapse-files-gui: typography=monospace resolved=%s\n",
+                 resolvedFamily.constData());
     QCoreApplication::setApplicationName(QStringLiteral("synapse-files-gui"));
     QCoreApplication::setApplicationVersion(QStringLiteral(SYNAPSE_FILES_VERSION));
     QGuiApplication::setOrganizationName(QStringLiteral("Synapse"));

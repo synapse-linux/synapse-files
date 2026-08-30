@@ -65,6 +65,14 @@ valid palette and exposes only a reviewed bounded reason ID; startup failure use
 a deterministic internal fallback. Unknown majors never fall back to parsing
 prose or untyped fields.
 
+Typography is intentionally outside this color-theme contract. Before the QML
+engine is created, the native host replaces only the application font family
+with generic Fontconfig `monospace`, retaining the platform point size, weight
+and other scale attributes. Qt therefore resolves the owner/system font choice
+for every default Text, Control, Dialog and Popup. Themes cannot inject a font
+name, file or path; Semantic Icons remain image resources and technical symbol
+glyphs retain their separately packaged fallback.
+
 ## Mutation flow
 
 1. QML passes an opaque selected row or a candidate leaf name.
