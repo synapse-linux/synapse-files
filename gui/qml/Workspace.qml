@@ -908,6 +908,7 @@ ApplicationWindow {
                             required property bool currentNode
                             required property bool lastSibling
                             required property int guideMask
+                            required property bool branchContinues
                             width: ListView.view.width
                             height: 40
                             radius: 8
@@ -944,11 +945,28 @@ ApplicationWindow {
                                 color: window.border
                             }
                             Rectangle {
+                                x: 17 + treeNode.depth * 18
+                                y: treeNode.height / 2
+                                width: 1
+                                height: treeNode.height / 2
+                                visible: treeNode.branchContinues
+                                color: window.border
+                            }
+                            Rectangle {
+                                x: 17 + treeNode.depth * 18
+                                y: treeNode.height / 2
+                                width: 17
+                                height: 1
+                                visible: !treeNode.expandable
+                                color: window.border
+                            }
+                            Rectangle {
                                 id: treeToggle
                                 x: 8 + treeNode.depth * 18
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 18
                                 height: 18
+                                visible: treeNode.expandable
                                 radius: 5
                                 color: treeToggleMouse.containsMouse ? window.panelHover : window.panel
                                 border.color: treeNode.currentNode ? window.accent : window.border

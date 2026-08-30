@@ -8,7 +8,7 @@ source_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.14' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.15' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -547,9 +547,10 @@ if "$binary" search "$search_root" needle --limit 257 --format json >/dev/null 2
   exit 1
 fi
 
-python - "$source_root/gui/qml/Workspace.qml" <<'PY'
+python - "$source_root/gui/qml/Workspace.qml" "$source_root/gui/backend.cpp" <<'PY'
 import sys
 value=open(sys.argv[1],encoding='utf-8').read()
+backend=open(sys.argv[2],encoding='utf-8').read()
 assert 'id: viewHost' in value and 'id: flatEmptyState' in value
 start=value.index('id: flatEmptyState')
 end=value.index('spacing: 8',start)
@@ -561,12 +562,22 @@ host=value[value.rfind('Item {',0,value.index('id: viewHost')):value.index('Stac
 assert 'clip: true' in host
 assert 'anchors.left: treeIcon.left' in value
 assert 'anchors.left: treeIcon\n' not in value
+assert 'required property bool branchContinues' in value
+assert 'visible: treeNode.branchContinues' in value
+assert 'visible: !treeNode.expandable' in value
+assert 'visible: treeNode.expandable' in value
+assert 'QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);' in backend
+assert 'childMask |= quint32(1) << (depth - 1);' in backend
+assert 'record.expandable = source.navigable;' in backend
+assert 'rows[index].branchContinues' in backend
+assert 'const int firstColumn = std::max(0, columnCount - kMaximumTreeDepth);' in backend
+assert 'appendChildren(firstColumn, 1, 0);' in backend
 PY
 
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.14' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.15' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
@@ -577,6 +588,9 @@ if [[ -n $gui ]]; then
   fi
   hostile="$work/gui;touch pwn"
   mkdir -p "$hostile/subfolder" "$hostile/empty"
+  mkdir -p "$work/tree-branch/alpha/child/deep" "$work/tree-branch/omega"
+  printf 'branch leaf\n' >"$work/tree-branch/alpha/child/leaf.txt"
+  printf 'later sibling\n' >"$work/tree-branch/zeta.txt"
   cp "$work/value.zip" "$hostile/archive.zip"
   mkdir -p "$work/archive-preview-root"
   cp "$work/value.zip" "$work/archive-preview-root/archive.zip"
@@ -757,6 +771,20 @@ PY
     fi
     [[ -s "$work/empty-view-$view_mode.png" ]]
   done
+  mkdir -p "$work/config-tree-branch"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-tree-branch" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$work/tree-branch/alpha" --locale en_US \
+    --workspace-preview --layout "$work/config-tree-branch/layout-v1.json" \
+    --test-view-mode tree --test-window-size 560x420 \
+    --test-ready-timeout 12000 --test-screenshot "$work/tree-branch-files.png" \
+    >"$work/tree-branch-files.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/tree-branch-files.log"; then
+    cat "$work/tree-branch-files.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/tree-branch-files.png" ]]
   mkdir -p "$work/config-details-custom"
   cat >"$work/config-details-custom/workspace-state-v1.json" <<'JSON'
 {"schema":"synapse.files.workspace-state/v1","quickAccess":[{"name":"favorites","paths":[]}],"recents":[],"closedTabs":[],"detailColumns":["name","type","logical-size","modified","occupation","contents"]}

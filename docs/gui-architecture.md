@@ -217,10 +217,15 @@ type, logical size, allocated size, modified time, permissions, numeric owner,
 hard-link count, inode, Folder Occupation and recursive Contents. The host keeps a
 stable semantic order and accepts no arbitrary field ID. The chosen set persists
 owner-only and is shared across panes; canonical paths remain private. Vertical
-Columns reuses the same typed item model. Tree is a connected,
-flattened directory hierarchy with bounded depth, explicit host-owned expanded
-state, guide masks and plus/minus affordances. QML receives name/icon/depth/guide
-roles and row indexes, never a node path. Miller Columns owns
+Columns reuses the same typed item model. Tree is a connected, flattened
+filesystem hierarchy with bounded depth, explicit host-owned directory expansion,
+parent-level guide masks and a typed `branchContinues` role. Directories expose
+plus/minus controls; file leaves expose their semantic icon without an expansion
+control and activate only through the host's fixed-argv open contract. A selected
+current-path directory omitted by a hidden, truncated or still-loading parent
+listing is synthesized from the already validated private ancestry so the visible
+spine never disconnects. QML receives name/icon/depth/guide/branch roles and row
+indexes, never a node path. Miller Columns owns
 at most four host-side ancestor/current columns, each loaded through the same
 4,096-item/8 MiB exact-major list boundary. Column canonical paths and selected
 paths are private C++ fields; roles expose only a bounded title, an `ItemModel`

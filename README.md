@@ -201,6 +201,16 @@ The 0.2.0-alpha.14 candidate also corrects the Tree row hit area's typed anchor
 binding. Its left edge is bound to `treeIcon.left`, never to the Image object;
 live Tree startup must remain free of incompatible-anchor diagnostics.
 
+The 0.2.0-alpha.15 Tree projection shows both directories and file leaves. Only
+directories expose expansion controls or change the current location; a file leaf
+uses its typed semantic icon and opens through the host's existing fixed-argv
+contract. Parent-level continuation rails remain visible through an expanded
+branch whenever later siblings follow, and every expanded node draws an outgoing
+stem only when the next projected row is a real child. If a hidden, truncated or
+still-loading listing omits a directory already present in the validated current
+path chain, the host synthesizes that directory node so the ancestry stays
+connected without exposing its path to QML.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus

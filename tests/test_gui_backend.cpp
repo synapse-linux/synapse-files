@@ -24,6 +24,14 @@ private:
         return -1;
     }
 
+    static int treeRowNamed(TreeRowModel *model, const QString &name) {
+        for (int row = 0; row < model->rowCount(); ++row) {
+            if (model->data(model->index(row, 0), TreeRowModel::NameRole).toString() == name)
+                return row;
+        }
+        return -1;
+    }
+
 private slots:
     void boundedGoToAndOpaqueCommands() {
         const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
@@ -710,6 +718,10 @@ private slots:
         QVERIFY(item.open(QIODevice::WriteOnly));
         QCOMPARE(item.write("value\n"), qint64(6));
         item.close();
+        QFile rootLeaf(root + QStringLiteral("/zeta.txt"));
+        QVERIFY(rootLeaf.open(QIODevice::WriteOnly));
+        QCOMPARE(rootLeaf.write("leaf\n"), qint64(5));
+        rootLeaf.close();
 
         FilesBackend backend(backendPath, root, false);
         QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
@@ -741,8 +753,16 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(tree->rowCount() >= 1, 8000);
         QTRY_VERIFY_WITH_TIMEOUT(backend.treeCurrentRow() >= 0, 8000);
         QCOMPARE(tree->roleNames().value(TreeRowModel::DepthRole), QByteArray("depth"));
+        QCOMPARE(tree->roleNames().value(TreeRowModel::BranchContinuesRole),
+                 QByteArray("branchContinues"));
         QVERIFY(!tree->roleNames().values().contains(QByteArray("path")));
         QCOMPARE(backend.metaObject()->indexOfProperty("treePath"), -1);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("zeta.txt")) >= 0, 8000);
+        const int rootLeafRow = treeRowNamed(tree, QStringLiteral("zeta.txt"));
+        QVERIFY(!tree->data(tree->index(rootLeafRow, 0),
+                            TreeRowModel::ExpandableRole).toBool());
+        QVERIFY(tree->data(tree->index(backend.treeCurrentRow(), 0),
+                           TreeRowModel::BranchContinuesRole).toBool());
 
         auto *columns = qobject_cast<MillerColumnModel *>(backend.millerColumns());
         QVERIFY(columns);
@@ -765,12 +785,104 @@ private slots:
                 .value<QObject *>());
         QVERIFY(nestedItems);
         QTRY_VERIFY_WITH_TIMEOUT(rowNamed(nestedItems, QStringLiteral("needle.txt")) >= 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("needle.txt")) >= 0, 8000);
+        const int nestedTreeRow = treeRowNamed(tree, QStringLiteral("nested"));
+        const int needleTreeRow = treeRowNamed(tree, QStringLiteral("needle.txt"));
+        QVERIFY(nestedTreeRow >= 0);
+        const QModelIndex nestedTreeIndex = tree->index(nestedTreeRow, 0);
+        const QModelIndex needleTreeIndex = tree->index(needleTreeRow, 0);
+        QVERIFY(tree->data(nestedTreeIndex, TreeRowModel::ExpandedRole).toBool());
+        QVERIFY(tree->data(nestedTreeIndex, TreeRowModel::BranchContinuesRole).toBool());
+        QVERIFY(!tree->data(nestedTreeIndex, TreeRowModel::LastSiblingRole).toBool());
+        QVERIFY(!tree->data(needleTreeIndex, TreeRowModel::ExpandableRole).toBool());
+        const int nestedDepth = tree->data(nestedTreeIndex, TreeRowModel::DepthRole).toInt();
+        const quint32 needleGuides = tree->data(
+            needleTreeIndex, TreeRowModel::GuideMaskRole).toUInt();
+        QVERIFY(nestedDepth > 0);
+        QVERIFY((needleGuides & (quint32(1) << (nestedDepth - 1))) != 0);
+        QVERIFY((needleGuides & (quint32(1) << nestedDepth)) == 0);
         backend.selectMillerItem(nestedColumn,
                                  rowNamed(nestedItems, QStringLiteral("needle.txt")));
         QCOMPARE(backend.selectedCount(), 1);
         QCOMPARE(backend.previewName(), QStringLiteral("needle.txt"));
         QCOMPARE(backend.metaObject()->indexOfProperty("millerPath"), -1);
         QCOMPARE(columns->roleNames().value(MillerColumnModel::ItemsRole), QByteArray("columnItems"));
+    }
+
+    void treeKeepsHiddenCurrentBranchConnectedAndShowsLeaves() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString hidden = root + QStringLiteral("/.hidden");
+        const QString current = hidden + QStringLiteral("/deep");
+        QVERIFY(QDir().mkpath(current));
+        QFile leaf(current + QStringLiteral("/visible-leaf.txt"));
+        QVERIFY(leaf.open(QIODevice::WriteOnly));
+        QCOMPARE(leaf.write("leaf\n"), qint64(5));
+        leaf.close();
+
+        FilesBackend backend(backendPath, current, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        QVERIFY(initial.first().first().toBool());
+        backend.setViewMode(QStringLiteral("tree"));
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.treeCurrentRow() >= 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral(".hidden")) >= 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("deep")) >= 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("visible-leaf.txt")) >= 0,
+                                 8000);
+        const int hiddenRow = treeRowNamed(tree, QStringLiteral(".hidden"));
+        const int currentRow = treeRowNamed(tree, QStringLiteral("deep"));
+        const int leafRow = treeRowNamed(tree, QStringLiteral("visible-leaf.txt"));
+        QVERIFY(hiddenRow < currentRow && currentRow < leafRow);
+        QVERIFY(tree->data(tree->index(hiddenRow, 0),
+                           TreeRowModel::BranchContinuesRole).toBool());
+        QVERIFY(tree->data(tree->index(currentRow, 0),
+                           TreeRowModel::CurrentRole).toBool());
+        QVERIFY(tree->data(tree->index(currentRow, 0),
+                           TreeRowModel::BranchContinuesRole).toBool());
+        QVERIFY(!tree->data(tree->index(leafRow, 0),
+                            TreeRowModel::ExpandableRole).toBool());
+    }
+
+    void treeRebasesDeepAncestryWithinItsVisibleDepthBound() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        QString current = temporary.path() + QStringLiteral("/files");
+        for (int level = 0; level < 16; ++level)
+            current += QStringLiteral("/level-%1").arg(level, 2, 10, QLatin1Char('0'));
+        QVERIFY(QDir().mkpath(current));
+        QFile leaf(current + QStringLiteral("/deep-leaf.txt"));
+        QVERIFY(leaf.open(QIODevice::WriteOnly));
+        QCOMPARE(leaf.write("deep\n"), qint64(5));
+        leaf.close();
+
+        FilesBackend backend(backendPath, current, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+        backend.setViewMode(QStringLiteral("tree"));
+        auto *tree = qobject_cast<TreeRowModel *>(backend.treeRows());
+        QVERIFY(tree);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.treeCurrentRow() >= 0, 8000);
+        QTRY_VERIFY_WITH_TIMEOUT(treeRowNamed(tree, QStringLiteral("deep-leaf.txt")) >= 0,
+                                 8000);
+        const QModelIndex currentIndex = tree->index(backend.treeCurrentRow(), 0);
+        const QModelIndex leafIndex = tree->index(
+            treeRowNamed(tree, QStringLiteral("deep-leaf.txt")), 0);
+        QCOMPARE(tree->data(currentIndex, TreeRowModel::DepthRole).toInt(), 3);
+        QCOMPARE(tree->data(leafIndex, TreeRowModel::DepthRole).toInt(), 4);
+        QVERIFY(tree->data(currentIndex, TreeRowModel::BranchContinuesRole).toBool());
+        QVERIFY(!tree->data(leafIndex, TreeRowModel::ExpandableRole).toBool());
+        for (int row = 0; row < tree->rowCount(); ++row)
+            QVERIFY(tree->data(tree->index(row, 0), TreeRowModel::DepthRole).toInt() <= 12);
     }
 
     void folderOccupationIsTypedBoundedAndCancellable() {

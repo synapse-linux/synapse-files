@@ -1,6 +1,14 @@
 # Changelog
 
-## 0.2.0-alpha.14 (corrected empty-view review in progress)
+## 0.2.0-alpha.15 (complete Tree projection in progress)
+
+- Record physical Alpha 14 feedback that Tree branch rails disappear in some sibling/descendant arrangements and that the main Tree view shows only folders.
+- Correct descendant guide masks to retain the parent-level rail when an expanded branch has later siblings; add an explicit typed outgoing stem only when a visible child row follows.
+- Keep the current ancestry connected when a hidden, truncated or still-loading parent listing omits the selected directory by synthesizing only the already validated host-private path-chain node.
+- Include bounded typed file leaves in Tree with their semantic icons, no expansion control, a complete connector to the icon and direct host-owned fixed-argv opening on activation.
+- Preserve directory-only expansion/navigation, private paths, depth/item caps and the view-specific empty-state correction.
+
+## 0.2.0-alpha.14 (physically superseded)
 
 - Correct the Tree row hit area's invalid `anchors.left` binding from the Image object to its typed left anchor line.
 - Reject the incompatible source form in tests and require live Tree startup without `Unable to assign` QML diagnostics before physical review.

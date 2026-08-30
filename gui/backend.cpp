@@ -27,6 +27,7 @@ constexpr int kMaximumNameBytes = 255;
 constexpr int kMaximumPreviewBytes = 64 * 1024;
 constexpr int kMaximumOperands = 256;
 constexpr int kMaximumHistoryEntries = 32;
+constexpr int kMaximumTreeDepth = 12;
 
 bool boundedString(const QJsonObject &object, const QString &key, int maximumBytes,
                    QString *value) {
@@ -520,6 +521,7 @@ QVariant TreeRowModel::data(const QModelIndex &index, int role) const {
     case CurrentRole: return record->current;
     case LastSiblingRole: return record->lastSibling;
     case GuideMaskRole: return static_cast<quint32>(record->guideMask);
+    case BranchContinuesRole: return record->branchContinues;
     default: return {};
     }
 }
@@ -528,7 +530,7 @@ QHash<int, QByteArray> TreeRowModel::roleNames() const {
     return {{NameRole, "name"}, {IconNameRole, "iconName"}, {DepthRole, "depth"},
             {ExpandableRole, "expandable"}, {ExpandedRole, "expanded"},
             {CurrentRole, "currentNode"}, {LastSiblingRole, "lastSibling"},
-            {GuideMaskRole, "guideMask"}};
+            {GuideMaskRole, "guideMask"}, {BranchContinuesRole, "branchContinues"}};
 }
 
 void TreeRowModel::replace(QVector<Record> records) {
@@ -1350,7 +1352,15 @@ void FilesBackend::activateItem(int row) {
 void FilesBackend::openSelected() {
     const QVector<ItemModel::Record> selected = selectedRecords();
     if (selected.size() != 1 || selected.first().navigable) return;
-    runJson({QStringLiteral("open"), selected.first().path, QStringLiteral("--format"),
+    openPath(selected.first().path);
+}
+
+void FilesBackend::openPath(const QString &path) {
+    if (!QDir::isAbsolutePath(path) || QDir::cleanPath(path) != path) {
+        setStatus(QStringLiteral("synapse.files.status.contract-error"));
+        return;
+    }
+    runJson({QStringLiteral("open"), path, QStringLiteral("--format"),
              QStringLiteral("json")}, 64 * 1024, 5000,
             [this](int exitCode, const QJsonObject &object, const QString &reason) {
         QString schema;
@@ -1471,65 +1481,98 @@ void FilesBackend::rebuildTreeProjection() {
         return;
     }
 
+    const auto samePath = [](const QString &left, const QString &right) {
+        return normalizedAbsolute(left) == normalizedAbsolute(right);
+    };
+    const int firstColumn = std::max(0, columnCount - kMaximumTreeDepth);
     TreeRowModel::Record root;
-    root.name = millerColumns_.titleAt(0);
-    root.path = millerColumns_.pathAt(0);
+    root.name = millerColumns_.titleAt(firstColumn);
+    root.path = millerColumns_.pathAt(firstColumn);
     root.iconName = QStringLiteral("file-folder-open");
     root.depth = 0;
     root.expandable = true;
     root.expanded = !collapsedTreePaths_.contains(root.path);
-    root.current = normalizedAbsolute(root.path) == normalizedAbsolute(currentPath_);
+    root.current = samePath(root.path, currentPath_);
     root.lastSibling = true;
     rows.append(root);
 
     std::function<void(int, int, quint32)> appendChildren;
-    appendChildren = [this, &rows, columnCount, &appendChildren](int column, int depth,
-                                                                 quint32 guideMask) {
-        if (column < 0 || column >= columnCount || depth > 12 || rows.size() >= kMaximumItems)
+    appendChildren = [this, &rows, columnCount, &samePath, &appendChildren](
+                         int column, int depth, quint32 guideMask) {
+        if (column < 0 || column >= columnCount || depth > kMaximumTreeDepth
+            || rows.size() >= kMaximumItems)
             return;
-        QVector<ItemModel::Record> directories;
-        for (const ItemModel::Record &record : millerColumns_.recordsAt(column)) {
-            if (record.navigable) directories.append(record);
-        }
+        QVector<ItemModel::Record> children = millerColumns_.recordsAt(column);
         const QString selectedPath = millerColumns_.selectedPathAt(column);
-        for (int index = 0; index < directories.size() && rows.size() < kMaximumItems; ++index) {
-            const ItemModel::Record &source = directories.at(index);
-            const bool last = index + 1 == directories.size();
-            const bool selectedBranch = source.path == selectedPath && column + 1 < columnCount;
+        const bool needsSelected = column + 1 < columnCount && !selectedPath.isEmpty();
+        int selectedIndex = -1;
+        if (needsSelected) {
+            for (int index = 0; index < children.size(); ++index) {
+                if (children.at(index).navigable && samePath(children.at(index).path, selectedPath)) {
+                    selectedIndex = index;
+                    break;
+                }
+            }
+            if (selectedIndex < 0) {
+                ItemModel::Record selected;
+                selected.name = millerColumns_.titleAt(column + 1);
+                selected.path = selectedPath;
+                selected.kind = QStringLiteral("directory");
+                selected.iconName = QStringLiteral("file-folder");
+                selected.navigable = true;
+                int insertion = 0;
+                while (insertion < children.size() && children.at(insertion).navigable)
+                    ++insertion;
+                children.insert(insertion, std::move(selected));
+                selectedIndex = insertion;
+            }
+        }
+
+        const int available = kMaximumItems - rows.size();
+        const int reservedDescendants = needsSelected
+            ? std::max(0, columnCount - column - 2) : 0;
+        const int maximumHere = std::max(0, available - reservedDescendants);
+        if (children.size() > maximumHere) {
+            if (needsSelected && maximumHere > 0 && selectedIndex >= maximumHere) {
+                ItemModel::Record selected = children.at(selectedIndex);
+                children.resize(maximumHere - 1);
+                children.append(std::move(selected));
+            } else {
+                children.resize(maximumHere);
+            }
+        }
+
+        for (int index = 0; index < children.size() && rows.size() < kMaximumItems; ++index) {
+            const ItemModel::Record &source = children.at(index);
+            const bool last = index + 1 == children.size();
+            const bool selectedBranch = needsSelected && source.navigable
+                && samePath(source.path, selectedPath);
             const bool expanded = selectedBranch && !collapsedTreePaths_.contains(source.path);
             TreeRowModel::Record record;
             record.name = source.name;
             record.path = source.path;
-            record.iconName = expanded ? QStringLiteral("file-folder-open")
-                                       : QStringLiteral("file-folder");
+            record.iconName = source.navigable
+                ? (expanded ? QStringLiteral("file-folder-open") : source.iconName)
+                : source.iconName;
             record.depth = depth;
             record.guideMask = guideMask;
-            record.expandable = true;
+            record.expandable = source.navigable;
             record.expanded = expanded;
-            record.current = normalizedAbsolute(source.path) == normalizedAbsolute(currentPath_);
+            record.current = samePath(source.path, currentPath_);
             record.lastSibling = last;
             rows.append(std::move(record));
             if (expanded) {
                 quint32 childMask = guideMask;
-                if (!last && depth < 31) childMask |= quint32(1) << depth;
+                if (!last && depth > 0 && depth <= 32)
+                    childMask |= quint32(1) << (depth - 1);
                 appendChildren(column + 1, depth + 1, childMask);
             }
         }
     };
-    if (root.expanded) appendChildren(0, 1, 0);
-    const bool hasCurrent = std::any_of(rows.cbegin(), rows.cend(),
-        [](const TreeRowModel::Record &record) { return record.current; });
-    if (!hasCurrent && rows.size() < kMaximumItems) {
-        TreeRowModel::Record current;
-        current.name = millerColumns_.titleAt(columnCount - 1);
-        current.path = millerColumns_.pathAt(columnCount - 1);
-        current.iconName = QStringLiteral("file-folder-open");
-        current.depth = std::min(columnCount - 1, 12);
-        current.expandable = true;
-        current.expanded = !collapsedTreePaths_.contains(current.path);
-        current.current = true;
-        current.lastSibling = true;
-        rows.append(std::move(current));
+    if (root.expanded) appendChildren(firstColumn, 1, 0);
+    for (int index = 0; index < rows.size(); ++index) {
+        rows[index].branchContinues = index + 1 < rows.size()
+            && rows.at(index + 1).depth > rows.at(index).depth;
     }
     treeRows_.replace(std::move(rows));
     emit treeProjectionChanged();
@@ -1559,6 +1602,10 @@ void FilesBackend::activateTreeItem(int row) {
     const TreeRowModel::Record *record = treeRows_.recordAt(row);
     if (!record) return;
     const QString path = record->path;
+    if (!record->expandable) {
+        openPath(path);
+        return;
+    }
     collapsedTreePaths_.remove(path);
     if (normalizedAbsolute(path) != normalizedAbsolute(currentPath_))
         loadDirectory(path, HistoryMode::Push);

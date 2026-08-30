@@ -290,7 +290,8 @@ public:
         ExpandedRole,
         CurrentRole,
         LastSiblingRole,
-        GuideMaskRole
+        GuideMaskRole,
+        BranchContinuesRole
     };
 
     struct Record {
@@ -303,6 +304,7 @@ public:
         bool expanded = false;
         bool current = false;
         bool lastSibling = false;
+        bool branchContinues = false;
     };
 
     explicit TreeRowModel(QObject *parent = nullptr);
@@ -704,6 +706,7 @@ private:
     void loadPlaces();
     void refreshDirectoryWatches();
     void loadDirectory(const QString &path, HistoryMode mode, int historyIndex = -1);
+    void openPath(const QString &path);
     void loadPreview(const ItemModel::Record &record);
     void clearPreview();
     void runRecursiveSearch(quint64 revision, const QString &query, const QString &type,
