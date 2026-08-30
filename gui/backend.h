@@ -40,7 +40,9 @@ public:
         OccupationReadyRole,
         OccupationCompleteRole,
         NavigableRole,
-        SelectedRole
+        SelectedRole,
+        GroupIdRole,
+        GroupStartRole
     };
 
     struct Record {
@@ -86,6 +88,7 @@ public:
     void replaceOccupation(const QVector<OccupationProjection> &records);
     void clearOccupation();
     void setFilter(const QString &filter);
+    void setGroupMode(const QString &mode);
     const Record *recordAt(int visibleRow) const;
     QVector<Record> selectedRecords() const;
     void select(int visibleRow, bool additive);
@@ -101,11 +104,14 @@ signals:
 private:
     void rebuildVisible();
     void emitAllChanged();
+    QString groupIdFor(const Record &record) const;
+    int groupRank(const Record &record) const;
 
     QVector<Record> records_;
     QVector<int> visible_;
     QSet<QString> selectedPaths_;
     QString filter_;
+    QString groupMode_ = QStringLiteral("none");
     bool truncated_ = false;
 };
 
@@ -115,6 +121,7 @@ class PlaceModel final : public QAbstractListModel {
 public:
     enum Role {
         LabelIdRole = Qt::UserRole + 1,
+        NameRole,
         IconNameRole,
         AvailableRole,
         ActiveRole
@@ -123,6 +130,8 @@ public:
     struct Record {
         QString id;
         QString path;
+        QString labelId;
+        QString name;
         QString iconName;
         bool available = false;
     };
@@ -225,6 +234,7 @@ public:
     void setFilter(const QString &query);
     void retranslate();
     void refreshEnabled();
+    void setShortcut(const QString &actionId, const QString &sequence);
     void togglePinned(int row);
     const Record *recordAt(int row) const;
 
@@ -466,6 +476,9 @@ class FilesBackend final : public QObject {
     Q_PROPERTY(bool showHidden READ showHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(bool readOnly READ readOnly CONSTANT)
     Q_PROPERTY(QString viewMode READ viewMode NOTIFY viewModeChanged)
+    Q_PROPERTY(QString groupMode READ groupMode NOTIFY groupModeChanged)
+    Q_PROPERTY(QString densityMode READ densityMode NOTIFY densityModeChanged)
+    Q_PROPERTY(int thumbnailSize READ thumbnailSize NOTIFY thumbnailSizeChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     Q_PROPERTY(bool mutationBusy READ mutationBusy NOTIFY mutationBusyChanged)
     Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY navigationChanged)
@@ -539,6 +552,9 @@ public:
     bool showHidden() const;
     bool readOnly() const;
     QString viewMode() const;
+    QString groupMode() const;
+    QString densityMode() const;
+    int thumbnailSize() const;
     bool busy() const;
     bool mutationBusy() const;
     bool canGoBack() const;
@@ -578,13 +594,17 @@ public:
 
     void start();
     bool configureSession(const QStringList &history, int historyIndex,
-                          const QString &filter, const QString &viewMode);
+                          const QString &filter, const QString &viewMode,
+                          const QString &groupMode = QStringLiteral("none"),
+                          const QString &densityMode = QStringLiteral("comfortable"),
+                          int thumbnailSize = 64);
     QStringList historyForLayout() const;
     int historyIndexForLayout() const;
     QStringList selectedPathsForWorkspace() const;
     void setSharedClipboard(const QStringList &paths, bool move);
     void setClipboardPublisher(ClipboardPublisher publisher);
     void setOccupationDetailsEnabled(bool enabled);
+    void setCommandShortcuts(const QHash<QString, QString> &shortcuts);
 
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void goBack();
@@ -596,6 +616,9 @@ public:
     Q_INVOKABLE void openSelected();
     Q_INVOKABLE void setSearchQuery(const QString &query);
     Q_INVOKABLE void setViewMode(const QString &mode);
+    Q_INVOKABLE void setGroupMode(const QString &mode);
+    Q_INVOKABLE void setDensityMode(const QString &mode);
+    Q_INVOKABLE void setThumbnailSize(int size);
     Q_INVOKABLE void activateMillerColumn(int column);
     Q_INVOKABLE void selectMillerItem(int column, int row);
     Q_INVOKABLE void openMillerItem(int column, int row);
@@ -643,6 +666,9 @@ signals:
     void searchQueryChanged();
     void showHiddenChanged();
     void viewModeChanged();
+    void groupModeChanged();
+    void densityModeChanged();
+    void thumbnailSizeChanged();
     void busyChanged();
     void mutationBusyChanged();
     void selectionChanged();
@@ -803,6 +829,9 @@ private:
     bool showHidden_ = false;
     bool readOnly_ = false;
     QString viewMode_ = QStringLiteral("grid");
+    QString groupMode_ = QStringLiteral("none");
+    QString densityMode_ = QStringLiteral("comfortable");
+    int thumbnailSize_ = 64;
     int busyCount_ = 0;
     bool mutationBusy_ = false;
     QStringList history_;

@@ -61,8 +61,24 @@ ApplicationWindow {
         return kind && kind.length > 0 ? qsTrId("synapse.files.kind." + kind) : ""
     }
 
+    function groupText(groupId) {
+        return groupId && groupId.length > 0
+            ? qsTrId("synapse.files.group." + groupId) : ""
+    }
+
+    function densityValue(pane, compactValue, comfortableValue, spaciousValue) {
+        if (!pane || pane.densityMode === "comfortable") return comfortableValue
+        return pane.densityMode === "compact" ? compactValue : spaciousValue
+    }
+
     function iconSource(name, size) {
         return "image://synapseicons/" + (name || "file-document") + "/" + size
+    }
+
+    function managedShortcut(shortcutId) {
+        if (filesWorkspace.shortcutRevision < 0)
+            return ""
+        return filesWorkspace.shortcutFor(shortcutId)
     }
 
     Connections {
@@ -107,6 +123,10 @@ ApplicationWindow {
             secondaryPaneView.openDetailFields()
         else
             primaryPaneView.openDetailFields()
+    }
+
+    function openReviewShortcuts() {
+        shortcutsDialog.open()
     }
 
     function openReviewArchive() {
@@ -364,6 +384,47 @@ ApplicationWindow {
                                 onTriggered: if (pane) pane.setViewMode(modelData)
                             }
                         }
+                        MenuSeparator {}
+                        Menu {
+                            title: qsTrId("synapse.files.presentation.group")
+                            Repeater {
+                                model: ["none", "kind"]
+                                MenuItem {
+                                    required property string modelData
+                                    text: qsTrId("synapse.files.group-mode." + modelData)
+                                    checkable: true
+                                    checked: pane && pane.groupMode === modelData
+                                    onTriggered: if (pane) pane.setGroupMode(modelData)
+                                }
+                            }
+                        }
+                        Menu {
+                            title: qsTrId("synapse.files.presentation.density")
+                            Repeater {
+                                model: ["compact", "comfortable", "spacious"]
+                                MenuItem {
+                                    required property string modelData
+                                    text: qsTrId("synapse.files.density." + modelData)
+                                    checkable: true
+                                    checked: pane && pane.densityMode === modelData
+                                    onTriggered: if (pane) pane.setDensityMode(modelData)
+                                }
+                            }
+                        }
+                        Menu {
+                            title: qsTrId("synapse.files.presentation.thumbnail-size")
+                            enabled: pane && pane.viewMode === "grid"
+                            Repeater {
+                                model: [48, 64, 80]
+                                MenuItem {
+                                    required property int modelData
+                                    text: qsTrId("synapse.files.thumbnail.size").arg(modelData)
+                                    checkable: true
+                                    checked: pane && pane.thumbnailSize === modelData
+                                    onTriggered: if (pane) pane.setThumbnailSize(modelData)
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -390,9 +451,11 @@ ApplicationWindow {
                     keyNavigationEnabled: true
                     keyNavigationWraps: false
                     model: pane ? pane.items : null
-                    cellWidth: window.compactLayout ? 112 : 132
-                    cellHeight: window.compactLayout && window.verticalSplit ? 66
-                        : (window.compactLayout ? 108 : 122)
+                    cellWidth: Math.max(104, (pane ? pane.thumbnailSize : 64)
+                        + window.densityValue(pane, 48, 68, 88))
+                    cellHeight: Math.max(86, (pane ? pane.thumbnailSize : 64)
+                        + window.densityValue(pane, 42, 62, 82)
+                        + (pane && pane.groupMode !== "none" ? 18 : 0))
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
                     Keys.onReturnPressed: if (currentIndex >= 0) pane.activateItem(currentIndex)
@@ -409,6 +472,8 @@ ApplicationWindow {
                         required property string size
                         required property bool navigable
                         required property bool selected
+                        required property string groupId
+                        required property bool groupStart
                         property string internalDragToken: ""
                         width: gridView.cellWidth - 8
                         height: gridView.cellHeight - 8
@@ -447,15 +512,23 @@ ApplicationWindow {
                         ColumnLayout {
                             anchors.fill: parent
                             anchors.margins: window.compactLayout && window.verticalSplit ? 4 : 9
-                            spacing: window.compactLayout && window.verticalSplit ? 2 : 5
+                            spacing: window.densityValue(pane, 2, 5, 8)
+                            Text {
+                                Layout.fillWidth: true
+                                visible: pane && pane.groupMode !== "none"
+                                text: tile.groupStart ? window.groupText(tile.groupId) : ""
+                                color: window.textSecondary
+                                elide: Text.ElideRight
+                                font.pixelSize: 9
+                                font.weight: Font.DemiBold
+                            }
                             Image {
                                 Layout.alignment: Qt.AlignHCenter
-                                Layout.preferredWidth: window.compactLayout && window.verticalSplit ? 34 : 52
-                                Layout.preferredHeight: window.compactLayout && window.verticalSplit ? 34 : 52
-                                source: window.iconSource(tile.iconName,
-                                    window.compactLayout && window.verticalSplit ? 64 : 88)
-                                sourceSize: Qt.size(window.compactLayout && window.verticalSplit ? 64 : 88,
-                                                    window.compactLayout && window.verticalSplit ? 64 : 88)
+                                Layout.preferredWidth: pane ? pane.thumbnailSize : 64
+                                Layout.preferredHeight: pane ? pane.thumbnailSize : 64
+                                source: window.iconSource(tile.iconName, pane ? pane.thumbnailSize : 64)
+                                sourceSize: Qt.size(pane ? pane.thumbnailSize : 64,
+                                                    pane ? pane.thumbnailSize : 64)
                                 fillMode: Image.PreserveAspectFit
                                 asynchronous: true
                             }
@@ -506,7 +579,7 @@ ApplicationWindow {
                     activeFocusOnTab: true
                     keyNavigationEnabled: true
                     keyNavigationWraps: false
-                    spacing: 3
+                    spacing: window.densityValue(pane, 1, 3, 5)
                     model: pane ? pane.items : null
                     boundsBehavior: Flickable.StopAtBounds
                     ScrollBar.vertical: ScrollBar {}
@@ -525,9 +598,12 @@ ApplicationWindow {
                         required property double modifiedEpoch
                         required property bool navigable
                         required property bool selected
+                        required property string groupId
+                        required property bool groupStart
                         property string internalDragToken: ""
                         width: ListView.view.width
-                        height: 50
+                        readonly property int contentHeight: window.densityValue(pane, 38, 50, 62)
+                        height: contentHeight + (groupStart ? 22 : 0)
                         radius: 9
                         color: selected ? window.accentSoft
                             : (rowMouse.containsMouse ? window.panelRaised : "transparent")
@@ -558,11 +634,27 @@ ApplicationWindow {
                                 }
                             }
                         }
+                        Text {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 10
+                            height: rowDelegate.groupStart ? 22 : 0
+                            visible: rowDelegate.groupStart
+                            text: window.groupText(rowDelegate.groupId)
+                            color: window.textSecondary
+                            verticalAlignment: Text.AlignVCenter
+                            font.pixelSize: 10
+                            font.weight: Font.DemiBold
+                        }
                         RowLayout {
-                            anchors.fill: parent
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.bottom: parent.bottom
+                            height: rowDelegate.contentHeight
                             anchors.leftMargin: 10
                             anchors.rightMargin: 10
-                            spacing: 10
+                            spacing: window.densityValue(pane, 7, 10, 13)
                             Image {
                                 Layout.preferredWidth: 29
                                 Layout.preferredHeight: 29
@@ -684,14 +776,33 @@ ApplicationWindow {
                             required property bool occupationComplete
                             required property bool navigable
                             required property bool selected
+                            required property string groupId
+                            required property bool groupStart
                             width: detailsView.contentWidth
-                            height: 42
+                            readonly property int contentHeight: window.densityValue(pane, 34, 42, 52)
+                            height: contentHeight + (groupStart ? 22 : 0)
                             radius: 7
                             color: selected ? window.accentSoft
                                 : (detailMouse.containsMouse ? window.panelRaised : "transparent")
                             border.color: selected ? window.accent : "transparent"
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.leftMargin: 10
+                                height: detailRow.groupStart ? 22 : 0
+                                visible: detailRow.groupStart
+                                text: window.groupText(detailRow.groupId)
+                                color: window.textSecondary
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: 10
+                                font.weight: Font.DemiBold
+                            }
                             RowLayout {
-                                anchors.fill: parent
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: detailRow.contentHeight
                                 anchors.leftMargin: 10
                                 anchors.rightMargin: 10
                                 spacing: 8
@@ -804,7 +915,8 @@ ApplicationWindow {
                         flickableDirection: Flickable.HorizontalFlick
                         model: pane ? pane.items : null
                         cellWidth: window.compactLayout ? 190 : 230
-                        cellHeight: 42
+                        cellHeight: window.densityValue(pane, 34, 42, 52)
+                            + (pane && pane.groupMode !== "none" ? 18 : 0)
                         boundsBehavior: Flickable.StopAtBounds
                         ScrollBar.horizontal: ScrollBar {}
                         Keys.onReturnPressed: if (currentIndex >= 0)
@@ -826,14 +938,32 @@ ApplicationWindow {
                             required property string size
                             required property bool navigable
                             required property bool selected
+                            required property string groupId
+                            required property bool groupStart
                             width: columnsView.cellWidth - 6
                             height: columnsView.cellHeight - 4
                             radius: 8
                             color: selected ? window.accentSoft
                                 : (columnMouse.containsMouse ? window.panelRaised : "transparent")
                             border.color: selected ? window.accent : "transparent"
+                            Text {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.leftMargin: 8
+                                height: pane && pane.groupMode !== "none" ? 18 : 0
+                                visible: pane && pane.groupMode !== "none"
+                                text: columnItem.groupStart ? window.groupText(columnItem.groupId) : ""
+                                color: window.textSecondary
+                                verticalAlignment: Text.AlignVCenter
+                                font.pixelSize: 9
+                                font.weight: Font.DemiBold
+                            }
                             RowLayout {
-                                anchors.fill: parent
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                height: window.densityValue(pane, 34, 42, 52)
                                 anchors.leftMargin: 8
                                 anchors.rightMargin: 8
                                 spacing: 8
@@ -1212,27 +1342,27 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequences: [StandardKey.Refresh]; enabled: activePane && !filesWorkspace.operationLocked; onActivated: activePane.refresh() }
-    Shortcut { sequences: [StandardKey.Find]; enabled: activePane && !filesWorkspace.operationLocked; onActivated: paneFilterShortcut() }
-    Shortcut { sequences: [StandardKey.Copy]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.copySelected() }
-    Shortcut { sequences: [StandardKey.Cut]; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.cutSelected() }
-    Shortcut { sequences: [StandardKey.Paste]; enabled: activePane && !filesWorkspace.operationLocked && activePane.canPaste; onActivated: activePane.pasteClipboard() }
-    Shortcut { sequences: [StandardKey.Open]; enabled: activePane && !filesWorkspace.operationLocked && activePane.canOpenSelected; onActivated: activePane.openSelected() }
-    Shortcut { sequence: "Ctrl+L"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: goToPopup.show() }
-    Shortcut { sequence: "Ctrl+Shift+P"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: commandPalette.show() }
-    Shortcut { sequence: "Ctrl+Shift+F"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openRecursiveSearch() }
-    Shortcut { sequence: "Ctrl+T"; enabled: filesWorkspace.canAddTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.addTab() }
-    Shortcut { sequence: "Ctrl+W"; enabled: filesWorkspace.canCloseTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.closeActiveTab() }
-    Shortcut { sequence: "Alt+Left"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoBack; onActivated: activePane.goBack() }
-    Shortcut { sequence: "Alt+Right"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoForward; onActivated: activePane.goForward() }
-    Shortcut { sequence: "Alt+Up"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canGoUp; onActivated: activePane.goUp() }
-    Shortcut { sequence: "F2"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: window.openNameDialog("rename") }
-    Shortcut { sequence: "Ctrl+Shift+N"; enabled: activePane && !filesWorkspace.operationLocked; onActivated: window.openNameDialog("folder") }
-    Shortcut { sequence: "Delete"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestTrash() }
-    Shortcut { sequence: "Ctrl+Shift+R"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: window.openBatchRenameDialog() }
-    Shortcut { sequence: "Shift+Delete"; enabled: activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestPermanentDelete() }
-    Shortcut { sequence: "Ctrl+Z"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canUndo; onActivated: activePane.requestUndo() }
-    Shortcut { sequence: "Ctrl+Shift+Z"; enabled: activePane && !filesWorkspace.operationLocked && activePane.canRedo; onActivated: activePane.requestRedo() }
+    Shortcut { sequence: window.managedShortcut("refresh"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: activePane.refresh() }
+    Shortcut { sequence: window.managedShortcut("find"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: paneFilterShortcut() }
+    Shortcut { sequence: window.managedShortcut("copy"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.copySelected() }
+    Shortcut { sequence: window.managedShortcut("cut"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.cutSelected() }
+    Shortcut { sequence: window.managedShortcut("paste"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canPaste; onActivated: activePane.pasteClipboard() }
+    Shortcut { sequence: window.managedShortcut("open"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canOpenSelected; onActivated: activePane.openSelected() }
+    Shortcut { sequence: window.managedShortcut("goto"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: goToPopup.show() }
+    Shortcut { sequence: window.managedShortcut("command-palette"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: commandPalette.show() }
+    Shortcut { sequence: window.managedShortcut("recursive-search"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: window.openRecursiveSearch() }
+    Shortcut { sequence: window.managedShortcut("new-tab"); enabled: sequence.length > 0 && filesWorkspace.canAddTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.addTab() }
+    Shortcut { sequence: window.managedShortcut("close-tab"); enabled: sequence.length > 0 && filesWorkspace.canCloseTab && !filesWorkspace.operationLocked; onActivated: filesWorkspace.closeActiveTab() }
+    Shortcut { sequence: window.managedShortcut("back"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canGoBack; onActivated: activePane.goBack() }
+    Shortcut { sequence: window.managedShortcut("forward"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canGoForward; onActivated: activePane.goForward() }
+    Shortcut { sequence: window.managedShortcut("up"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canGoUp; onActivated: activePane.goUp() }
+    Shortcut { sequence: window.managedShortcut("rename"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount === 1; onActivated: window.openNameDialog("rename") }
+    Shortcut { sequence: window.managedShortcut("new-folder"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked; onActivated: window.openNameDialog("folder") }
+    Shortcut { sequence: window.managedShortcut("trash"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestTrash() }
+    Shortcut { sequence: window.managedShortcut("batch-rename"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: window.openBatchRenameDialog() }
+    Shortcut { sequence: window.managedShortcut("permanent-delete"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.selectedCount > 0; onActivated: activePane.requestPermanentDelete() }
+    Shortcut { sequence: window.managedShortcut("undo"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canUndo; onActivated: activePane.requestUndo() }
+    Shortcut { sequence: window.managedShortcut("redo"); enabled: sequence.length > 0 && activePane && !filesWorkspace.operationLocked && activePane.canRedo; onActivated: activePane.requestRedo() }
 
     function paneFilterShortcut() {
         if (filesWorkspace.activePane === filesWorkspace.secondaryPane && filesWorkspace.split)
@@ -1361,6 +1491,11 @@ ApplicationWindow {
                         onTriggered: filesWorkspace.saveLayout()
                     }
                     MenuItem {
+                        text: qsTrId("synapse.files.shortcuts.title")
+                        enabled: !filesWorkspace.operationLocked
+                        onTriggered: shortcutsDialog.open()
+                    }
+                    MenuItem {
                         text: qsTrId("synapse.files.quick-access.add")
                         enabled: window.activePane && !filesWorkspace.operationLocked
                         onTriggered: window.openQuickAccessDialog()
@@ -1483,6 +1618,105 @@ ApplicationWindow {
         }
     }
 
+    Dialog {
+        id: shortcutsDialog
+        parent: window.contentItem
+        anchors.centerIn: parent
+        width: Math.min(620, parent ? parent.width - 24 : 620)
+        height: Math.min(680, parent ? parent.height - 24 : 680)
+        modal: true
+        title: qsTrId("synapse.files.shortcuts.title")
+        standardButtons: Dialog.NoButton
+        contentItem: ColumnLayout {
+            spacing: 8
+            Text {
+                Layout.fillWidth: true
+                text: qsTrId("synapse.files.shortcuts.description")
+                color: window.textSecondary
+                wrapMode: Text.WordWrap
+                font.pixelSize: 11
+            }
+            ListView {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                clip: true
+                spacing: 4
+                model: filesWorkspace.shortcutActionIds
+                ScrollBar.vertical: ScrollBar {}
+                delegate: Rectangle {
+                    id: shortcutRow
+                    required property string modelData
+                    width: ListView.view.width
+                    height: 48
+                    radius: 8
+                    color: window.panel
+                    border.color: window.border
+                    RowLayout {
+                        anchors.fill: parent
+                        anchors.leftMargin: 10
+                        anchors.rightMargin: 10
+                        spacing: 10
+                        Text {
+                            Layout.fillWidth: true
+                            text: qsTrId(filesWorkspace.shortcutLabelId(shortcutRow.modelData))
+                            color: window.textPrimary
+                            elide: Text.ElideRight
+                            font.pixelSize: 12
+                        }
+                        ComboBox {
+                            id: shortcutChoiceBox
+                            Layout.preferredWidth: 210
+                            model: ["default", "alternate", "disabled"]
+                            function syncChoice() {
+                                const choice = filesWorkspace.shortcutChoice(shortcutRow.modelData)
+                                currentIndex = Math.max(0, model.indexOf(choice))
+                            }
+                            Component.onCompleted: syncChoice()
+                            Connections {
+                                target: filesWorkspace
+                                function onShortcutsChanged() { shortcutChoiceBox.syncChoice() }
+                            }
+                            displayText: {
+                                const choice = model[currentIndex] || "default"
+                                const sequence = filesWorkspace.shortcutSequenceFor(
+                                    shortcutRow.modelData, choice)
+                                return qsTrId("synapse.files.shortcuts.choice." + choice)
+                                    + (sequence.length > 0 ? " - " + sequence : "")
+                            }
+                            delegate: ItemDelegate {
+                                required property string modelData
+                                width: ListView.view ? ListView.view.width : 210
+                                text: {
+                                    const sequence = filesWorkspace.shortcutSequenceFor(
+                                        shortcutRow.modelData, modelData)
+                                    return qsTrId("synapse.files.shortcuts.choice." + modelData)
+                                        + (sequence.length > 0 ? " - " + sequence : "")
+                                }
+                            }
+                            onActivated: function(index) {
+                                const choice = model[index]
+                                if (!filesWorkspace.setShortcutChoice(shortcutRow.modelData, choice))
+                                    syncChoice()
+                            }
+                        }
+                    }
+                }
+            }
+            RowLayout {
+                Layout.fillWidth: true
+                Item { Layout.fillWidth: true }
+                Button {
+                    text: qsTrId("synapse.files.shortcuts.reset")
+                    onClicked: filesWorkspace.resetShortcuts()
+                }
+                Button {
+                    text: qsTrId("synapse.files.action.close")
+                    onClicked: shortcutsDialog.close()
+                }
+            }
+        }
+    }
+
     Popup {
         id: placesPopup
         parent: window.contentItem
@@ -1579,6 +1813,7 @@ ApplicationWindow {
                     id: popupPlace
                     required property int index
                     required property string labelId
+                    required property string name
                     required property string iconName
                     required property bool available
                     required property bool active
@@ -1600,7 +1835,8 @@ ApplicationWindow {
                         }
                         Text {
                             Layout.fillWidth: true
-                            text: qsTrId(popupPlace.labelId)
+                            text: popupPlace.name.length > 0
+                                ? popupPlace.name : qsTrId(popupPlace.labelId)
                             color: popupPlace.active ? window.textPrimary : window.textSecondary
                             elide: Text.ElideRight
                         }
@@ -2767,6 +3003,7 @@ ApplicationWindow {
                             id: placeDelegate
                             required property int index
                             required property string labelId
+                            required property string name
                             required property string iconName
                             required property bool available
                             required property bool active
@@ -2786,7 +3023,8 @@ ApplicationWindow {
                                 }
                                 Text {
                                     Layout.fillWidth: true
-                                    text: qsTrId(placeDelegate.labelId)
+                                    text: placeDelegate.name.length > 0
+                                        ? placeDelegate.name : qsTrId(placeDelegate.labelId)
                                     color: placeDelegate.active ? window.textPrimary : window.textSecondary
                                     font.pixelSize: 13
                                     font.weight: placeDelegate.active ? Font.DemiBold : Font.Normal

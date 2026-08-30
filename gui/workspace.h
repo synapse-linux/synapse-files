@@ -5,6 +5,7 @@
 #include "backend.h"
 
 #include <QAbstractListModel>
+#include <QHash>
 #include <QObject>
 #include <QString>
 #include <QTimer>
@@ -68,6 +69,8 @@ class FilesWorkspace final : public QObject {
     Q_PROPERTY(bool canCloseTab READ canCloseTab NOTIFY workspaceChanged)
     Q_PROPERTY(bool layoutLoaded READ layoutLoaded CONSTANT)
     Q_PROPERTY(QStringList detailColumns READ detailColumns NOTIFY detailColumnsChanged)
+    Q_PROPERTY(QStringList shortcutActionIds READ shortcutActionIds CONSTANT)
+    Q_PROPERTY(int shortcutRevision READ shortcutRevision NOTIFY shortcutsChanged)
     Q_PROPERTY(QString layoutStatusMessageId READ layoutStatusMessageId NOTIFY layoutStatusChanged)
     Q_PROPERTY(bool startupFinished READ startupFinished NOTIFY startupFinishedChanged)
 
@@ -94,6 +97,8 @@ class FilesWorkspace final : public QObject {
     bool canCloseTab() const;
     bool layoutLoaded() const;
     QStringList detailColumns() const;
+    QStringList shortcutActionIds() const;
+    int shortcutRevision() const;
     QString layoutStatusMessageId() const;
     bool startupFinished() const;
 
@@ -119,6 +124,13 @@ class FilesWorkspace final : public QObject {
     Q_INVOKABLE bool detailColumnVisible(const QString &id) const;
     Q_INVOKABLE bool setDetailColumnVisible(const QString &id, bool visible);
     Q_INVOKABLE void resetDetailColumns();
+    Q_INVOKABLE QString shortcutFor(const QString &actionId) const;
+    Q_INVOKABLE QString shortcutChoice(const QString &actionId) const;
+    Q_INVOKABLE QString shortcutLabelId(const QString &actionId) const;
+    Q_INVOKABLE QString shortcutSequenceFor(const QString &actionId,
+                                             const QString &choice) const;
+    Q_INVOKABLE bool setShortcutChoice(const QString &actionId, const QString &choice);
+    Q_INVOKABLE void resetShortcuts();
     Q_INVOKABLE bool saveLayout();
 
   signals:
@@ -127,6 +139,7 @@ class FilesWorkspace final : public QObject {
     void actionPaneChanged();
     void stateChanged();
     void detailColumnsChanged();
+    void shortcutsChanged();
     void layoutStatusChanged();
     void startupFinishedChanged();
     void initialLoadFinished(bool success);
@@ -138,6 +151,9 @@ class FilesWorkspace final : public QObject {
         int historyIndex = -1;
         QString filter;
         QString viewMode = QStringLiteral("grid");
+        QString groupMode = QStringLiteral("none");
+        QString densityMode = QStringLiteral("comfortable");
+        int thumbnailSize = 64;
         bool showHidden = false;
     };
 
@@ -169,6 +185,7 @@ class FilesWorkspace final : public QObject {
     void connectPane(FilesBackend *pane);
     void propagateClipboard(const QStringList &paths, bool move);
     void propagateDetailColumns();
+    void propagateShortcuts();
     void refreshOperationOwner();
     void updateWorkspaceSignals();
     Tab *currentTab();
@@ -206,6 +223,8 @@ class FilesWorkspace final : public QObject {
     QStringList clipboardPaths_;
     bool clipboardMove_ = false;
     QStringList detailColumns_;
+    QHash<QString, QString> shortcutChoices_;
+    int shortcutRevision_ = 0;
     QString dragToken_;
     QStringList dragPaths_;
     bool layoutLoaded_ = false;

@@ -123,6 +123,17 @@ bool validViewMode(const QString &mode) {
     return modes.contains(mode);
 }
 
+bool validGroupMode(const QString &mode) {
+    return mode == QStringLiteral("none") || mode == QStringLiteral("kind");
+}
+
+bool validDensityMode(const QString &mode) {
+    return mode == QStringLiteral("compact") || mode == QStringLiteral("comfortable")
+        || mode == QStringLiteral("spacious");
+}
+
+bool validThumbnailSize(int size) { return size == 48 || size == 64 || size == 80; }
+
 QString normalizedAbsolute(const QString &path) {
     return QDir::cleanPath(path);
 }
@@ -321,6 +332,13 @@ QVariant ItemModel::data(const QModelIndex &index, int role) const {
     case OccupationCompleteRole: return record->occupationComplete;
     case NavigableRole: return record->navigable;
     case SelectedRole: return selectedPaths_.contains(record->path);
+    case GroupIdRole: return groupIdFor(*record);
+    case GroupStartRole: {
+        if (groupMode_ == QStringLiteral("none")) return false;
+        const int row = index.row();
+        const Record *previous = row > 0 ? recordAt(row - 1) : nullptr;
+        return !previous || groupIdFor(*previous) != groupIdFor(*record);
+    }
     default: return {};
     }
 }
@@ -339,7 +357,8 @@ QHash<int, QByteArray> ItemModel::roleNames() const {
         {OccupationDirectoryCountRole, "occupationDirectoryCount"},
         {OccupationReadyRole, "occupationReady"},
         {OccupationCompleteRole, "occupationComplete"},
-        {NavigableRole, "navigable"}, {SelectedRole, "selected"}
+        {NavigableRole, "navigable"}, {SelectedRole, "selected"},
+        {GroupIdRole, "groupId"}, {GroupStartRole, "groupStart"}
     };
 }
 
@@ -352,6 +371,16 @@ void ItemModel::replace(QVector<Record> records, bool truncated) {
     for (int index = 0; index < records_.size(); ++index) {
         if (filter_.isEmpty() || records_[index].name.contains(filter_, Qt::CaseInsensitive))
             visible_.append(index);
+    }
+    if (groupMode_ == QStringLiteral("kind")) {
+        std::stable_sort(visible_.begin(), visible_.end(), [this](int left, int right) {
+            const Record &a = records_.at(left);
+            const Record &b = records_.at(right);
+            const int aRank = groupRank(a);
+            const int bRank = groupRank(b);
+            if (aRank != bRank) return aRank < bRank;
+            return a.name.toUtf8() < b.name.toUtf8();
+        });
     }
     endResetModel();
     emit selectionChanged();
@@ -399,6 +428,12 @@ void ItemModel::setFilter(const QString &filter) {
     const QString bounded = filter.left(255);
     if (filter_ == bounded) return;
     filter_ = bounded;
+    rebuildVisible();
+}
+
+void ItemModel::setGroupMode(const QString &mode) {
+    if (!validGroupMode(mode) || groupMode_ == mode) return;
+    groupMode_ = mode;
     rebuildVisible();
 }
 
@@ -463,7 +498,54 @@ void ItemModel::rebuildVisible() {
         if (filter_.isEmpty() || records_[index].name.contains(filter_, Qt::CaseInsensitive))
             visible_.append(index);
     }
+    if (groupMode_ == QStringLiteral("kind")) {
+        std::stable_sort(visible_.begin(), visible_.end(), [this](int left, int right) {
+            const Record &a = records_.at(left);
+            const Record &b = records_.at(right);
+            const int aRank = groupRank(a);
+            const int bRank = groupRank(b);
+            if (aRank != bRank) return aRank < bRank;
+            return a.name.toUtf8() < b.name.toUtf8();
+        });
+    }
     endResetModel();
+}
+
+QString ItemModel::groupIdFor(const Record &record) const {
+    if (groupMode_ == QStringLiteral("none")) return {};
+    if (record.navigable || record.kind == QStringLiteral("directory"))
+        return QStringLiteral("folders");
+    if (record.iconName == QStringLiteral("file-image")
+        || record.iconName == QStringLiteral("image-x-generic")) return QStringLiteral("images");
+    if (record.iconName == QStringLiteral("file-video")
+        || record.iconName == QStringLiteral("video-x-generic")) return QStringLiteral("videos");
+    if (record.iconName == QStringLiteral("file-audio")
+        || record.iconName == QStringLiteral("audio-x-generic")) return QStringLiteral("audio");
+    if (record.iconName == QStringLiteral("file-archive")
+        || record.iconName == QStringLiteral("package-x-generic")
+        || record.iconName == QStringLiteral("application-x-archive"))
+        return QStringLiteral("archives");
+    static const QRegularExpression codeSuffix(
+        QStringLiteral("\\.(c|cc|cpp|cxx|h|hh|hpp|py|js|ts|java|kt|rs|go|sh|qml|json|toml|yaml|yml)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (record.iconName == QStringLiteral("file-code")
+        || record.iconName == QStringLiteral("file-config")
+        || record.iconName == QStringLiteral("file-executable")
+        || codeSuffix.match(record.name).hasMatch()) return QStringLiteral("code");
+    if (record.kind == QStringLiteral("file")) return QStringLiteral("documents");
+    return QStringLiteral("other");
+}
+
+int ItemModel::groupRank(const Record &record) const {
+    const QString id = groupIdFor(record);
+    if (id == QStringLiteral("folders")) return 0;
+    if (id == QStringLiteral("images")) return 1;
+    if (id == QStringLiteral("videos")) return 2;
+    if (id == QStringLiteral("audio")) return 3;
+    if (id == QStringLiteral("archives")) return 4;
+    if (id == QStringLiteral("code")) return 5;
+    if (id == QStringLiteral("documents")) return 6;
+    return 7;
 }
 
 void ItemModel::emitAllChanged() {
@@ -923,6 +1005,18 @@ void CommandModel::refreshEnabled() {
         emit dataChanged(index(0, 0), index(visible_.size() - 1, 0), {EnabledRole});
 }
 
+void CommandModel::setShortcut(const QString &actionId, const QString &sequence) {
+    for (int source = 0; source < records_.size(); ++source) {
+        if (records_[source].actionId != actionId || records_[source].shortcut == sequence) continue;
+        records_[source].shortcut = sequence;
+        for (int row = 0; row < visible_.size(); ++row) {
+            if (visible_.at(row) == source)
+                emit dataChanged(index(row, 0), index(row, 0), {ShortcutRole});
+        }
+        return;
+    }
+}
+
 void CommandModel::togglePinned(int row) {
     if (row < 0 || row >= visible_.size()) return;
     const int source = visible_.at(row);
@@ -1000,7 +1094,8 @@ QVariant PlaceModel::data(const QModelIndex &index, int role) const {
     const Record *record = recordAt(index.row());
     if (!record || index.column() != 0) return {};
     switch (role) {
-    case LabelIdRole: return QStringLiteral("synapse.files.place.") + record->id;
+    case LabelIdRole: return record->labelId;
+    case NameRole: return record->name;
     case IconNameRole: return record->iconName;
     case AvailableRole: return record->available;
     case ActiveRole: return normalizedAbsolute(record->path) == normalizedAbsolute(activePath_);
@@ -1009,8 +1104,9 @@ QVariant PlaceModel::data(const QModelIndex &index, int role) const {
 }
 
 QHash<int, QByteArray> PlaceModel::roleNames() const {
-    return {{LabelIdRole, "labelId"}, {IconNameRole, "iconName"},
-            {AvailableRole, "available"}, {ActiveRole, "active"}};
+    return {{LabelIdRole, "labelId"}, {NameRole, "name"},
+            {IconNameRole, "iconName"}, {AvailableRole, "available"},
+            {ActiveRole, "active"}};
 }
 
 void PlaceModel::replace(QVector<Record> records) {
@@ -1106,6 +1202,9 @@ QString FilesBackend::searchQuery() const { return searchQuery_; }
 bool FilesBackend::showHidden() const { return showHidden_; }
 bool FilesBackend::readOnly() const { return readOnly_; }
 QString FilesBackend::viewMode() const { return viewMode_; }
+QString FilesBackend::groupMode() const { return groupMode_; }
+QString FilesBackend::densityMode() const { return densityMode_; }
+int FilesBackend::thumbnailSize() const { return thumbnailSize_; }
 bool FilesBackend::busy() const { return busyCount_ > 0; }
 bool FilesBackend::mutationBusy() const { return mutationBusy_; }
 bool FilesBackend::canGoBack() const { return historyIndex_ > 0; }
@@ -1164,9 +1263,13 @@ void FilesBackend::finishInitialLoad(bool success) {
 }
 
 bool FilesBackend::configureSession(const QStringList &history, int historyIndex,
-                                    const QString &filter, const QString &viewMode) {
+                                    const QString &filter, const QString &viewMode,
+                                    const QString &groupMode, const QString &densityMode,
+                                    int thumbnailSize) {
     if (started_ || filter.contains(QChar::Null) || filter.toUtf8().size() > 255
-        || !validViewMode(viewMode) || history.size() > kMaximumHistoryEntries) return false;
+        || !validViewMode(viewMode) || !validGroupMode(groupMode)
+        || !validDensityMode(densityMode) || !validThumbnailSize(thumbnailSize)
+        || history.size() > kMaximumHistoryEntries) return false;
     if (history.isEmpty()) {
         if (historyIndex != -1) return false;
     } else if (historyIndex < 0 || historyIndex >= history.size()) {
@@ -1181,6 +1284,10 @@ bool FilesBackend::configureSession(const QStringList &history, int historyIndex
     restoreHistoryIndex_ = historyIndex;
     restoreSearch_ = filter;
     viewMode_ = viewMode;
+    groupMode_ = groupMode;
+    densityMode_ = densityMode;
+    thumbnailSize_ = thumbnailSize;
+    items_.setGroupMode(groupMode_);
     return true;
 }
 
@@ -1206,6 +1313,11 @@ void FilesBackend::setSharedClipboard(const QStringList &paths, bool move) {
 
 void FilesBackend::setClipboardPublisher(ClipboardPublisher publisher) {
     clipboardPublisher_ = std::move(publisher);
+}
+
+void FilesBackend::setCommandShortcuts(const QHash<QString, QString> &shortcuts) {
+    for (auto it = shortcuts.cbegin(); it != shortcuts.cend(); ++it)
+        commands_.setShortcut(it.key(), it.value());
 }
 
 void FilesBackend::setOccupationDetailsEnabled(bool enabled) {
@@ -1545,6 +1657,25 @@ void FilesBackend::setViewMode(const QString &mode) {
         rebuildMillerColumns();
     if (mode == QStringLiteral("details") && occupationDetailsEnabled_)
         runOccupation();
+}
+
+void FilesBackend::setGroupMode(const QString &mode) {
+    if (!validGroupMode(mode) || groupMode_ == mode) return;
+    groupMode_ = mode;
+    items_.setGroupMode(mode);
+    emit groupModeChanged();
+}
+
+void FilesBackend::setDensityMode(const QString &mode) {
+    if (!validDensityMode(mode) || densityMode_ == mode) return;
+    densityMode_ = mode;
+    emit densityModeChanged();
+}
+
+void FilesBackend::setThumbnailSize(int size) {
+    if (!validThumbnailSize(size) || thumbnailSize_ == size) return;
+    thumbnailSize_ = size;
+    emit thumbnailSizeChanged();
 }
 
 void FilesBackend::rebuildMillerColumns() {
@@ -3441,26 +3572,48 @@ bool FilesBackend::parseListing(const QJsonObject &object, QVector<ItemModel::Re
 bool FilesBackend::parsePlaces(const QJsonObject &object, QVector<PlaceModel::Record> *records) const {
     QString schema;
     if (!boundedString(object, QStringLiteral("schema"), 96, &schema)
-        || schema != QStringLiteral("synapse.files.places/v1")
+        || (schema != QStringLiteral("synapse.files.places/v1")
+            && schema != QStringLiteral("synapse.files.places/v2"))
         || !object.value(QStringLiteral("items")).isArray()) return false;
+    const bool versionTwo = schema == QStringLiteral("synapse.files.places/v2");
+    if (versionTwo && !object.value(QStringLiteral("networkTruncated")).isBool()) return false;
     const QJsonArray items = object.value(QStringLiteral("items")).toArray();
-    if (items.size() > 16) return false;
+    if (items.size() > 40) return false;
     static const QSet<QString> allowedIds = {QStringLiteral("home"), QStringLiteral("desktop"),
         QStringLiteral("documents"), QStringLiteral("downloads"), QStringLiteral("pictures"),
         QStringLiteral("root"), QStringLiteral("trash"), QStringLiteral("temporary")};
+    static const QRegularExpression networkId(QStringLiteral("^network-([1-9]|[12][0-9]|3[0-2])$"));
     QVector<PlaceModel::Record> parsed;
     QSet<QString> ids;
+    int expectedNetwork = 1;
     for (const QJsonValue &value : items) {
         if (!value.isObject()) return false;
         const QJsonObject item = value.toObject();
         PlaceModel::Record record;
         if (!boundedString(item, QStringLiteral("id"), 32, &record.id)
-            || !allowedIds.contains(record.id) || ids.contains(record.id)
+            || ids.contains(record.id)
             || !boundedString(item, QStringLiteral("path"), kMaximumPathBytes - 1, &record.path)
-            || !validAbsolutePath(record.path)
+            || !validNormalizedAbsolutePath(record.path)
             || !boundedString(item, QStringLiteral("icon"), 96, &record.iconName)
             || !validIconName(record.iconName)
             || !item.value(QStringLiteral("available")).isBool()) return false;
+        const bool network = networkId.match(record.id).hasMatch();
+        if ((!allowedIds.contains(record.id) && !network) || (network && !versionTwo)) return false;
+        if (versionTwo) {
+            if (!boundedString(item, QStringLiteral("labelId"), 96, &record.labelId)
+                || !boundedString(item, QStringLiteral("name"), 95, &record.name)) return false;
+            const QString expectedLabel = network ? QStringLiteral("synapse.files.place.network")
+                : QStringLiteral("synapse.files.place.") + record.id;
+            if (record.labelId != expectedLabel || (network && record.name.isEmpty())
+                || (!network && !record.name.isEmpty())) return false;
+            if (network) {
+                if (record.id != QStringLiteral("network-") + QString::number(expectedNetwork++)
+                    || !validLeafContract(record.name) || record.iconName != QStringLiteral("file-drive"))
+                    return false;
+            }
+        } else {
+            record.labelId = QStringLiteral("synapse.files.place.") + record.id;
+        }
         record.available = item.value(QStringLiteral("available")).toBool();
         ids.insert(record.id);
         parsed.append(std::move(record));

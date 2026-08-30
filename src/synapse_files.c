@@ -8,6 +8,7 @@
 #include "synapse_files_batch_rename.h"
 #include "synapse_files_search.h"
 #include "synapse_files_occupation.h"
+#include "synapse_files_mounts.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -39,7 +40,7 @@
 #define COMPLETION_SCAN_LIMIT 4096U
 
 #ifndef SYNAPSE_FILES_VERSION
-#define SYNAPSE_FILES_VERSION "0.2.0-alpha.18"
+#define SYNAPSE_FILES_VERSION "0.2.0-alpha.19"
 #endif
 
 typedef struct {
@@ -88,7 +89,7 @@ typedef enum {
 } tui_palette;
 
 typedef struct {
-    const char *label;
+    char label[SYNAPSE_NETWORK_SHARE_LABEL_MAX];
     const char *unicode_icon;
     const char *nerd_icon;
     char path[SYNAPSE_PATH_MAX];
@@ -110,7 +111,7 @@ typedef struct {
     int filtering;
     int show_hidden;
     char message[256];
-    place places[8];
+    place places[8U + SYNAPSE_NETWORK_SHARE_LIMIT];
     size_t place_count;
     size_t place_selected;
     size_t place_scroll;
@@ -632,15 +633,20 @@ static int directory_available(const char *path) {
 }
 
 static void print_place_contract(const char *id, const char *path, const char *icon,
-                                 int json, int *first) {
-    int available = directory_available(path);
+                                 const char *label_id, const char *name,
+                                 int availability_override, int json, int *first) {
+    int available = availability_override >= 0
+        ? availability_override : directory_available(path);
     if (json) {
         if (!*first) fputc(',', stdout);
         *first = 0;
         fputs("{\"id\":", stdout); synapse_json_string(stdout, id);
         fputs(",\"path\":", stdout); synapse_json_string(stdout, path);
         fputs(",\"icon\":", stdout); synapse_json_string(stdout, icon);
-        fprintf(stdout, ",\"available\":%s}", available ? "true" : "false");
+        fprintf(stdout, ",\"available\":%s", available ? "true" : "false");
+        fputs(",\"labelId\":", stdout); synapse_json_string(stdout, label_id);
+        fputs(",\"name\":", stdout); synapse_json_string(stdout, name ? name : "");
+        fputc('}', stdout);
     } else {
         printf("%s\t%s\t%s\n", id, available ? "available" : "unavailable", path);
     }
@@ -676,33 +682,64 @@ static int command_places(int json) {
         }
     }
 
-    int first = 1;
-    if (json) fputs("{\"schema\":\"synapse.files.places/v1\",\"items\":[", stdout);
-    if (home) {
-        print_place_contract("home", home, "user-home", json, &first);
-        print_place_contract("desktop", desktop, "user-desktop", json, &first);
-        print_place_contract("documents", documents, "folder-documents", json, &first);
-        print_place_contract("downloads", downloads, "folder-download", json, &first);
-        print_place_contract("pictures", pictures, "folder-pictures", json, &first);
+    synapse_network_share shares[SYNAPSE_NETWORK_SHARE_LIMIT];
+    size_t share_count = 0;
+    int network_truncated = 0;
+    if (synapse_files_read_network_mounts("/proc/self/mountinfo", shares,
+                                         SYNAPSE_NETWORK_SHARE_LIMIT,
+                                         &share_count, &network_truncated) != 0) {
+        share_count = 0;
+        network_truncated = 0;
     }
-    print_place_contract("root", "/", "drive-harddisk", json, &first);
-    if (home) print_place_contract("trash", trash, "user-trash", json, &first);
-    print_place_contract("temporary", "/tmp", "folder", json, &first);
-    if (json) fputs("]}\n", stdout);
+
+    int first = 1;
+    if (json) fputs("{\"schema\":\"synapse.files.places/v2\",\"items\":[", stdout);
+    if (home) {
+        print_place_contract("home", home, "file-home", "synapse.files.place.home", "", -1, json, &first);
+        print_place_contract("desktop", desktop, "file-folder", "synapse.files.place.desktop", "", -1, json, &first);
+        print_place_contract("documents", documents, "file-folder", "synapse.files.place.documents", "", -1, json, &first);
+        print_place_contract("downloads", downloads, "file-folder", "synapse.files.place.downloads", "", -1, json, &first);
+        print_place_contract("pictures", pictures, "file-folder", "synapse.files.place.pictures", "", -1, json, &first);
+    }
+    print_place_contract("root", "/", "file-drive", "synapse.files.place.root", "", -1, json, &first);
+    if (home) print_place_contract("trash", trash, "file-trash", "synapse.files.place.trash", "", -1, json, &first);
+    print_place_contract("temporary", "/tmp", "file-folder", "synapse.files.place.temporary", "", -1, json, &first);
+    size_t published = 0;
+    for (size_t index = 0; index < share_count; ++index) {
+        char id[32];
+        int written = snprintf(id, sizeof(id), "network-%zu", published + 1);
+        if (written < 0 || (size_t)written >= sizeof(id)) continue;
+        print_place_contract(id, shares[index].path, "file-drive",
+                             "synapse.files.place.network", shares[index].label,
+                             1, json, &first);
+        published++;
+    }
+    if (json) fprintf(stdout, "],\"networkTruncated\":%s}\n",
+                      network_truncated ? "true" : "false");
     return 0;
 }
 
-static void add_place(browser *state, const char *label, const char *unicode_icon,
-                      const char *nerd_icon, tui_color_pair color_pair, const char *path) {
+static void add_mounted_place(browser *state, const char *label, const char *unicode_icon,
+                              const char *nerd_icon, tui_color_pair color_pair,
+                              const char *path) {
     if (!path || state->place_count >= sizeof(state->places) / sizeof(state->places[0])) return;
-    struct stat info;
-    if (stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return;
     place *item = &state->places[state->place_count++];
-    item->label = label;
+    int written = snprintf(item->label, sizeof(item->label), "%s", label);
+    if (written < 0 || (size_t)written >= sizeof(item->label)) {
+        state->place_count--;
+        return;
+    }
     item->unicode_icon = unicode_icon;
     item->nerd_icon = nerd_icon;
     item->color_pair = color_pair;
     snprintf(item->path, sizeof(item->path), "%s", path);
+}
+
+static void add_place(browser *state, const char *label, const char *unicode_icon,
+                      const char *nerd_icon, tui_color_pair color_pair, const char *path) {
+    struct stat info;
+    if (!path || stat(path, &info) != 0 || !S_ISDIR(info.st_mode)) return;
+    add_mounted_place(state, label, unicode_icon, nerd_icon, color_pair, path);
 }
 
 static void initialize_places(browser *state) {
@@ -723,6 +760,17 @@ static void initialize_places(browser *state) {
     if (path[0]) (void)synapse_mkdir_p(path, 0700);
     add_place(state, "Trash", "♲", "󰩺", TUI_COLOR_TRASH, path);
     add_place(state, "Temporary", "◇", "󰪺", TUI_COLOR_CONFIG, "/tmp");
+    synapse_network_share shares[SYNAPSE_NETWORK_SHARE_LIMIT];
+    size_t count = 0;
+    int truncated = 0;
+    if (synapse_files_read_network_mounts("/proc/self/mountinfo", shares,
+                                         SYNAPSE_NETWORK_SHARE_LIMIT,
+                                         &count, &truncated) == 0) {
+        for (size_t index = 0; index < count; ++index)
+            add_mounted_place(state, shares[index].label, "◇", "󰡰", TUI_COLOR_ACCENT,
+                              shares[index].path);
+    }
+    (void)truncated;
 }
 
 static void sync_place_selection(browser *state) {

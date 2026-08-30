@@ -1,6 +1,15 @@
 # Changelog
 
-## 0.2.0-alpha.18 (spatially stable Tree refresh in progress)
+## 0.2.0-alpha.19 (complete workspace controls in progress)
+
+- Close the remaining view-presentation gap with per-pane kind grouping, compact/comfortable/spacious density, and bounded 48/64/80 px thumbnail sizing. All three settings use typed allowlists, preserve host-private identity, and persist in the owner-only workspace layout.
+- Add bounded `synapse.files.places/v2` network-share discovery for already-mounted NFS, CIFS/SMB, SSHFS and WebDAV filesystems. The C11 mountinfo parser caps lines and results, decodes only defined escapes, deduplicates and sorts paths, and exposes no credentials or mount/eject API.
+- Keep MTP, camera, cloud, GVfs aggregation and removable-device entries excluded and deferred; Places v2 touches no remote mount while enumerating mountinfo.
+- Add managed application-local shortcut customization over 21 reviewed semantic actions. Users select only standard, alternate or disabled choices; conflicts, unknown actions and arbitrary sequences fail closed, and owner-only state persists the result.
+- Keep QML free of filesystem paths, commands and argv; shortcut choices invoke only fixed in-process actions and command-palette display labels follow the validated host mapping.
+- Add C parser tests plus Qt regressions for typed Places v2, hostile settings, grouping roles, persistence, shortcut conflicts and reset behavior.
+
+## 0.2.0-alpha.18 (Tree spatial correction accepted in scope)
 
 - Record physical rejection of Alpha 17's remaining delayed Tree shift: the complete ancestry appeared after the visible window, the current-row binding recentred the view, and disclosure of a non-current directory navigated/rebased instead of expanding in place.
 - Delay workspace mapping until the active pane's complete initial structural generation is ready, so the first visible Tree frame already contains its connected hierarchy and current node.

@@ -303,12 +303,16 @@ static int collect_root_entries(int root_fd, const char *root,
             set_error(error, error_capacity, "cannot allocate occupation row");
             return -1;
         }
-        if (strcmp(root, "/") == 0)
-            (void)snprintf(candidate.path, root_length + name_length + 2,
-                           "/%s", entry->d_name);
-        else
-            (void)snprintf(candidate.path, root_length + name_length + 2,
-                           "%s/%s", root, entry->d_name);
+        size_t path_offset = 0;
+        if (strcmp(root, "/") == 0) {
+            candidate.path[path_offset++] = '/';
+        } else {
+            memcpy(candidate.path, root, root_length);
+            path_offset = root_length;
+            candidate.path[path_offset++] = '/';
+        }
+        memcpy(candidate.path + path_offset, entry->d_name, name_length);
+        candidate.path[path_offset + name_length] = '\0';
         candidate.information = information;
         if (count < config->result_limit) {
             entries[count++] = candidate;

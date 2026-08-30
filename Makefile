@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.2.0-alpha.18
+VERSION := 0.2.0-alpha.19
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -70,10 +70,10 @@ CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE
 
 SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c \
 	src/synapse_files_batch_rename.c src/synapse_files_search.c \
-	src/synapse_files_occupation.c
+	src/synapse_files_occupation.c src/synapse_files_mounts.c
 HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h \
 	src/synapse_files_batch_rename.h src/synapse_files_search.h \
-	src/synapse_files_occupation.h
+	src/synapse_files_occupation.h src/synapse_files_mounts.h
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp
@@ -92,6 +92,7 @@ VIEWPORT_TEST_BINARY := $(BUILD_DIR)/test-tree-viewport
 THEME_TEST_MOC := $(BUILD_DIR)/test_theme.moc
 THEME_TEST_BINARY := $(BUILD_DIR)/test-theme
 BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
+MOUNTS_TEST_BINARY := $(BUILD_DIR)/test-network-mounts
 SEARCH_PROBE := $(BUILD_DIR)/bounded-search-probe
 BENCHMARK_OUTPUT ?= .work/bounded-search-benchmark
 BENCHMARK_REPETITIONS ?= 7
@@ -178,6 +179,11 @@ $(BATCH_TEST_BINARY): tests/test_batch_rename.c src/synapse_files_batch_rename.c
 		-o "$@" tests/test_batch_rename.c src/synapse_files_batch_rename.c \
 		$(LDFLAGS) $(CORE_LIBS)
 
+$(MOUNTS_TEST_BINARY): tests/test_network_mounts.c src/synapse_files_mounts.c \
+		src/synapse_files_mounts.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
+		-o "$@" tests/test_network_mounts.c src/synapse_files_mounts.c $(LDFLAGS)
+
 $(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
 	"$(MOC6)" -o "$@" "$<"
 
@@ -206,13 +212,14 @@ $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h \
 		tests/test_theme.cpp gui/theme.cpp $(BUILD_DIR)/moc_theme.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
-test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) \
+test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
 		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
 ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
 endif
 	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
+	"$(abspath $(MOUNTS_TEST_BINARY))"
 	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \
 		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
 ifeq ($(GUI_ENABLED),1)

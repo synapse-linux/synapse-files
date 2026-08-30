@@ -234,6 +234,17 @@ and a collapsed branch remains closed across manual and watched refreshes.
 Expanded-branch records remain host-private and are capped independently by
 directory and aggregate-item limits.
 
+The 0.2.0-alpha.19 workspace closes its remaining declared controls. Flat views
+can group items by a stable typed kind, choose compact/comfortable/spacious row
+density, and select 48, 64 or 80 px grid thumbnails per pane; explicit layout
+save preserves only those allow-listed values. Places v2 adds already-mounted
+NFS, SMB/CIFS, SSHFS and WebDAV shares through a bounded C11 mountinfo parser.
+It does not accept credentials or expose mounting, unmounting, cloud, MTP or
+removable-device lifecycle. Application-local keyboard customization offers only
+reviewed standard, alternate or disabled bindings for 21 semantic actions,
+rejects conflicts and unknown values, and persists owner-only choices without
+creating commands or argv in QML.
+
 ## Architecture
 
 `synapse-files-gui` is a thin unprivileged C++/Qt host plus
@@ -249,8 +260,9 @@ opaque row selection. Every mutation is planned by the C core and applied with
 the exact retained backend token. Unknown schema majors fail closed. Workspace
 layout uses `synapse.files.layout/v1`, is limited to 256 KiB, and contains only
 bounded paths, histories, filters and presentation enums; it is never executable.
-Owner-only `synapse.files.workspace-state/v1` additionally stores a bounded
-allow-listed Details field set alongside Quick Access, recents and closed tabs.
+Owner-only `synapse.files.workspace-state/v1` additionally stores bounded
+allow-listed Details fields and shortcut choices alongside Quick Access, recents
+and closed tabs.
 
 User-visible QML text uses stable translation IDs. Machine JSON keys, enums,
 action IDs and error IDs are locale-neutral. `it_IT` is complete and `en_US` is

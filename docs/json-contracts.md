@@ -81,19 +81,33 @@ precision is lost. A client must disclose `truncated=true` rather than treating
 the view as complete. Every item path is the normalized direct child of the echoed
 canonical directory; root children are `/name`, never `//name`.
 
-### `synapse.files.places/v1`
+### `synapse.files.places/v2`
 
-Produced by `synapse-files places --format json`. Place IDs are stable and are
-translated only by presentation.
+Produced by `synapse-files places --format json`. Static Place IDs and label IDs
+are stable. Already-mounted network shares receive deterministic `network-1` …
+`network-32` IDs after byte-sorted canonical paths; only their bounded display
+name reaches QML.
 
 ```json
 {
-  "schema": "synapse.files.places/v1",
+  "schema": "synapse.files.places/v2",
   "items": [
-    {"id":"home","path":"/home/user","icon":"user-home","available":true}
-  ]
+    {"id":"home","path":"/home/user","icon":"file-home","available":true,
+     "labelId":"synapse.files.place.home","name":""},
+    {"id":"network-1","path":"/mnt/team","icon":"file-drive","available":true,
+     "labelId":"synapse.files.place.network","name":"team"}
+  ],
+  "networkTruncated": false
 }
 ```
+
+The C11 provider reads at most 4,096 mountinfo lines of 8 KiB, retains at most 32
+unique normalized shares, decodes only the kernel-defined mount escapes, and
+accepts directly mounted NFS, CIFS/SMB, SSHFS and WebDAV types without touching
+the remote filesystem during enumeration. The contract never accepts credentials
+or exposes mount/eject actions; GVfs aggregation, MTP, camera, cloud and removable
+entries are excluded. The GUI also accepts v1 for backward-compatible static
+Places, but the Alpha 19 CLI emits v2.
 
 ### `synapse.files.completion/v1`
 
@@ -281,7 +295,10 @@ rather than represented as exact.
 recent paths and up to eight closed tabs with one or two bounded pane snapshots.
 An optional `detailColumns` array stores a unique subset, always including
 `name`, of `name|type|logical-size|allocated|modified|permissions|owner|links|inode|occupation|contents`.
-The host restores fields in that canonical semantic order. Quick Access models
+An optional `shortcutChoices` object maps only 21 reviewed application-local
+action IDs to `alternate` or `disabled`; missing/default entries use the fixed
+standard sequence. Unknown IDs, unknown choices or duplicate effective sequences
+reject the state. The host restores fields in canonical semantic order. Quick Access models
 expose name/group/icon only; stored paths remain host-private. The whole state is
 capped at 256 KiB and written via owner-only `QSaveFile` without direct-write
 fallback. Unknown major, duplicate/invalid fields, excess counts, missing `name`,
@@ -307,7 +324,10 @@ carry action IDs, commands, confirmation tokens or arbitrary argv.
           "historyIndex": 1,
           "filter": "report",
           "hidden": false,
-          "view": "grid"
+          "view": "grid",
+          "group": "kind",
+          "density": "comfortable",
+          "thumbnail": 64
         }
       ]
     }
@@ -318,7 +338,9 @@ carry action IDs, commands, confirmation tokens or arbitrary argv.
 A layout contains 1–4 tabs and 1–2 panes per tab. Each history contains 1–32
 normalized absolute paths and `history[historyIndex]` must equal `path`. Filters
 are limited to 255 UTF-8 bytes and `view` is exactly `grid`, `list`, `details`,
-`columns`, `tree` or `miller`. The whole
-file is capped at 256 KiB. Unknown schema majors and malformed or excessive
+`columns`, `tree` or `miller`. `group` is `none|kind`, `density` is
+`compact|comfortable|spacious`, and `thumbnail` is exactly `48|64|80`; older
+layout files default these fields safely. The whole file is capped at 256 KiB.
+Unknown schema majors and malformed or excessive
 values discard the entire layout and open one safe default pane. Saving uses an
 atomic no-fallback replacement and owner-only file permissions.

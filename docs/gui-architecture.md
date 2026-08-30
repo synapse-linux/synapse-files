@@ -203,6 +203,10 @@ swapping panes changes only host-owned references. The tab strip uses one shared
 48-pixel baseline: every fixed-height tab body is bottom-aligned, its lower corners
 join the strip instead of forming a detached pill, and an active underline plus
 neutral separators distinguish tab identity without changing tab semantics.
+Flat-view presentation additionally retains a per-pane `none|kind` grouping,
+`compact|comfortable|spacious` density and exact `48|64|80` thumbnail size.
+The item model publishes only group ID/start roles, sorts groups deterministically,
+and keeps path/selection authority private. Tree and Miller ignore flat grouping.
 
 Workspace panes use the same guarded mutation authority as the legacy GUI. A
 host-only clipboard publisher distributes at most 256 already validated absolute
@@ -261,6 +265,18 @@ reconciled into the authoritative active-pane model before preview or fixed
 viewer routing. Compact layouts keep horizontal scrolling rather than removing
 hierarchy context.
 
+## Mounted network Places
+
+The CLI derives `synapse.files.places/v2` from `/proc/self/mountinfo` through a
+bounded C11 parser: at most 4,096 lines, 8 KiB per line and 32 retained shares.
+Only mounted NFS, CIFS/SMB, SSHFS and WebDAV filesystem types are admitted.
+Kernel mount escapes are decoded from a fixed allowlist, normalized paths are
+byte-sorted and deduplicated without touching the remote filesystem. GVfs
+aggregation, MTP, camera and cloud entries remain excluded. QML gets
+label/name/icon/availability/active roles
+and a row index; canonical paths stay in `PlaceModel`. No credentials, provider
+labels, mount argv, mount/eject API or device lifecycle enters presentation.
+
 ## Recursive search, context actions and internal drag
 
 The C11 `search` command and independent C17 index provider both emit exact
@@ -280,7 +296,7 @@ publishes a typed display model. Closing or replacing a query destroys the owned
 process and invalidates its revision.
 
 The local context surface consumes the same `CommandModel` as the command
-palette. QML sees localized label IDs, fixed shortcut text, enabled state and an
+palette. QML sees localized label IDs, host-validated shortcut text, enabled state and an
 in-memory pin bit, never the opaque action ID. Copy, cut, paste and Trash resolve
 to fixed host methods and retain the normal plan/apply boundary. Windows/system
 handlers and third-party actions are absent.
@@ -317,9 +333,12 @@ are explicitly shown as partial.
 ## Persistent workspace and inspector lifecycle
 
 A separate `synapse.files.workspace-state/v1` persists bounded Quick Access
-groups, recent canonical locations, closed-tab pane snapshots and the allow-listed
-Details field set. Name must be present; unknown, duplicate or excessive field
-IDs reject the whole state. Paths are private `QuickAccessModel::Record` fields;
+groups, recent canonical locations, closed-tab pane snapshots, the allow-listed
+Details field set and application-local shortcut choices. The 21 reviewed actions
+accept only `default|alternate|disabled`; unknown actions/choices and duplicate
+effective sequences reject the whole state. QML cannot submit an arbitrary key
+sequence, command or argv. Name must be present; unknown, duplicate or excessive
+field IDs reject the whole state. Paths are private `QuickAccessModel::Record` fields;
 roles expose only name, group and semantic icon. State parsing is all-or-nothing,
 and owner-only atomic save rejects symlink/file-type substitution.
 
@@ -359,5 +378,6 @@ direct-write fallback, then restricts the file to owner read/write permissions.
 Input and output are limited to 256 KiB. Unknown majors, more than four tabs,
 more than two panes, histories longer than 32 entries, non-normalized paths,
 invalid indexes, NULs and filters beyond 255 UTF-8 bytes fail closed to a single
-safe default pane. Layout paths are direct data operands and are never evaluated
-as commands.
+safe default pane. Each pane additionally accepts only the fixed grouping,
+density and thumbnail values described above; older layouts receive safe defaults.
+Layout paths are direct data operands and are never evaluated as commands.

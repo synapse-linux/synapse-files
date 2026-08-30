@@ -16,7 +16,7 @@ if grep -Eir 'file[[:space:]-]*pilot' \
   exit 1
 fi
 
-[[ $($binary --version) == 'synapse-files 0.2.0-alpha.18' ]]
+[[ $($binary --version) == 'synapse-files 0.2.0-alpha.19' ]]
 LC_ALL=C.UTF-8 "$binary" --help >"$work/help-c.txt"
 LC_ALL=it_IT.UTF-8 "$binary" --help >"$work/help-it.txt"
 cmp "$work/help-c.txt" "$work/help-it.txt"
@@ -54,9 +54,13 @@ assert limited['schema']=='synapse.files.list/v1' and limited['returnedCount']==
 assert root_listing['schema']=='synapse.files.list/v1' and root_listing['path']=='/'
 assert all(item['path']=='/'+item['name'] and not item['path'].startswith('//')
            for item in root_listing['items'])
-assert places['schema']=='synapse.files.places/v1'
+assert places['schema']=='synapse.files.places/v2'
+assert isinstance(places['networkTruncated'],bool)
 assert {'home','root','trash','temporary'} <= {item['id'] for item in places['items']}
-assert all(set(item)=={'id','path','icon','available'} for item in places['items'])
+assert all(set(item)=={'id','path','icon','available','labelId','name'} for item in places['items'])
+assert all(item['labelId'].startswith('synapse.files.place.') for item in places['items'])
+assert all((item['id'].startswith('network-') and item['name']) or not item['name']
+           for item in places['items'])
 assert preview['schema']=='synapse.files.preview/v1'
 assert preview['binary'] is False and preview['preview']=='hello\nworld\n'
 assert all(item['icon'] for item in listing['items'])
@@ -618,7 +622,7 @@ PY
 if [[ -n $gui ]]; then
   mkdir -p "$work/gui-cache"
   export XDG_CACHE_HOME="$work/gui-cache"
-  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.18' ]]
+  [[ $(QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software "$gui" --version) == 'synapse-files-gui 0.2.0-alpha.19' ]]
   LC_ALL=C.UTF-8 "$gui" --help >"$work/gui-help-c.txt"
   LC_ALL=it_IT.UTF-8 "$gui" --help >"$work/gui-help-it.txt"
   cmp "$work/gui-help-c.txt" "$work/gui-help-it.txt"
@@ -857,6 +861,42 @@ JSON
     exit 1
   fi
   [[ -s "$work/details-field-chooser.png" ]]
+  mkdir -p "$work/config-presentation"
+  python - "$hostile" "$work/config-presentation/layout-v1.json" <<'PY'
+import json,sys
+root,output=sys.argv[1:]
+pane={'path':root,'history':[root],'historyIndex':0,'filter':'','hidden':False,
+      'view':'grid','group':'kind','density':'compact','thumbnail':80}
+value={'schema':'synapse.files.layout/v1','activeTab':0,'tabs':[{'panes':[pane]}]}
+open(output,'w',encoding='utf-8').write(json.dumps(value,separators=(',',':'))+'\n')
+PY
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-presentation" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-presentation/layout-v1.json" \
+    --test-window-size 900x600 --test-ready-timeout 10000 \
+    --test-screenshot "$work/grouped-density-thumbnails.png" \
+    >"$work/grouped-density-thumbnails.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/grouped-density-thumbnails.log"; then
+    cat "$work/grouped-density-thumbnails.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/grouped-density-thumbnails.png" ]]
+  mkdir -p "$work/config-shortcuts"
+  (cd "$work" && XDG_CONFIG_HOME="$work/config-shortcuts" \
+    QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --start "$hostile" --locale en_US \
+    --workspace-preview --layout "$work/config-shortcuts/layout-v1.json" \
+    --test-shortcuts-preview --test-window-size 900x600 \
+    --test-ready-timeout 10000 --test-screenshot "$work/managed-shortcuts.png" \
+    >"$work/managed-shortcuts.log" 2>&1)
+  if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|QML Shortcut|Binding loop|is not a type|module .* is not installed|required propert|Unable to assign' \
+      "$work/managed-shortcuts.log"; then
+    cat "$work/managed-shortcuts.log" >&2
+    exit 1
+  fi
+  [[ -s "$work/managed-shortcuts.png" ]]
   mkdir -p "$work/config-context-actions"
   (cd "$work" && XDG_CONFIG_HOME="$work/config-context-actions" \
     QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
@@ -1063,6 +1103,7 @@ assert 'function openReviewContextActions()' in workspace
 assert 'function openReviewRecursiveSearch()' in workspace
 assert 'function openReviewInspector()' in workspace
 assert 'function openReviewDetailsFields()' in workspace
+assert 'function openReviewShortcuts()' in workspace
 assert 'function openReviewArchive()' in workspace
 for source in (legacy,workspace):
     for binding in ('palette.window:', 'palette.windowText:', 'palette.base:',
@@ -1082,6 +1123,12 @@ assert 'readonly property bool verticalSplit:' in workspace
 assert 'columns: filesWorkspace.split && !window.verticalSplit ? 2 : 1' in workspace
 assert 'model: ["grid", "list", "details", "columns", "tree", "miller"]' in workspace
 assert 'model: ["grid", "list", "details", "columns", "tree", "miller", "occupation"]' not in workspace
+assert 'model: ["none", "kind"]' in workspace
+assert 'model: ["compact", "comfortable", "spacious"]' in workspace
+assert 'model: [48, 64, 80]' in workspace
+assert 'pane.setGroupMode(' in workspace
+assert 'pane.setDensityMode(' in workspace
+assert 'pane.setThumbnailSize(' in workspace
 assert 'synapse.files.view.occupation' not in qml
 assert 'pane.millerColumns' in workspace
 assert 'pane.selectMillerItem(' in workspace
@@ -1102,6 +1149,11 @@ assert 'enabled: pane && (pane.viewMode === "grid" || pane.viewMode === "list")'
 assert 'parent.width - 24' in goto and 'parent.height - 24' in goto
 assert 'parent.width - 24' in palette and 'parent.height - 24' in palette
 assert not re.search(r'\bsequence\s*:\s*StandardKey\.',qml), 'ambiguous standard-key binding'
+assert not re.search(r'\bsequences\s*:', workspace), 'unmanaged shortcut sequence list'
+assert 'filesWorkspace.shortcutActionIds' in workspace
+assert 'filesWorkspace.setShortcutChoice(' in workspace
+assert 'filesWorkspace.resetShortcuts()' in workspace
+assert 'function managedShortcut(shortcutId)' in workspace
 assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
 assert 'synapse.files.workspace.read-only' not in workspace
 assert 'filesWorkspace.operationLocked' in workspace

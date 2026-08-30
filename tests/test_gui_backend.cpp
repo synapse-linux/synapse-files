@@ -1370,6 +1370,28 @@ private slots:
                  QStringList({QStringLiteral("name"), QStringLiteral("type"),
                               QStringLiteral("logical-size"), QStringLiteral("allocated"),
                               QStringLiteral("modified")}));
+
+        const QString invalidShortcutsConfig = temporary.path()
+            + QStringLiteral("/invalid-shortcuts");
+        QVERIFY(QDir().mkpath(invalidShortcutsConfig));
+        QFile invalidShortcutsState(invalidShortcutsConfig
+            + QStringLiteral("/workspace-state-v1.json"));
+        QVERIFY(invalidShortcutsState.open(QIODevice::WriteOnly));
+        const QByteArray invalidShortcutsBody =
+            "{\"schema\":\"synapse.files.workspace-state/v1\","
+            "\"quickAccess\":[{\"name\":\"favorites\",\"paths\":[]}],"
+            "\"recents\":[],\"closedTabs\":[],\"detailColumns\":[\"name\"],"
+            "\"shortcutChoices\":{\"refresh\":\"alternate\","
+            "\"rename\":\"alternate\"}}";
+        QCOMPARE(invalidShortcutsState.write(invalidShortcutsBody),
+                 qint64(invalidShortcutsBody.size()));
+        invalidShortcutsState.close();
+        FilesWorkspace invalidShortcuts(backendPath, root, false,
+            invalidShortcutsConfig + QStringLiteral("/layout-v1.json"));
+        QCOMPARE(invalidShortcuts.shortcutFor(QStringLiteral("refresh")),
+                 QStringLiteral("F5"));
+        QCOMPARE(invalidShortcuts.shortcutFor(QStringLiteral("rename")),
+                 QStringLiteral("F2"));
     }
 
     void readOnlyPaneRejectsMutations() {
@@ -1682,11 +1704,176 @@ private slots:
                                       layout);
         QVERIFY(!filterRejected.layoutLoaded());
 
+        QJsonObject invalidPresentationPane = onePane(QStringLiteral("/"))
+            .value(QStringLiteral("panes")).toArray().first().toObject();
+        invalidPresentationPane.insert(QStringLiteral("group"), QStringLiteral("arbitrary"));
+        invalidPresentationPane.insert(QStringLiteral("density"), QStringLiteral("tiny"));
+        invalidPresentationPane.insert(QStringLiteral("thumbnail"), 79);
+        QJsonObject invalidPresentationTab;
+        invalidPresentationTab.insert(QStringLiteral("panes"),
+                                      QJsonArray{invalidPresentationPane});
+        QVERIFY(writeLayout(documentFor(QJsonArray{invalidPresentationTab})));
+        FilesWorkspace presentationRejected(QStringLiteral("/bin/true"),
+            QStringLiteral("/"), false, layout);
+        QVERIFY(!presentationRejected.layoutLoaded());
+
         QVERIFY(writeLayout(QByteArray(256 * 1024 + 1, 'x')));
         FilesWorkspace sizeRejected(QStringLiteral("/bin/true"), QStringLiteral("/"), false,
                                     layout);
         QVERIFY(!sizeRejected.layoutLoaded());
         QCOMPARE(sizeRejected.tabCount(), 1);
+    }
+
+    void viewPresentationOptionsAreBoundedGroupedAndPersistent() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root + QStringLiteral("/folder")));
+        QFile image(root + QStringLiteral("/photo.png"));
+        QVERIFY(image.open(QIODevice::WriteOnly));
+        QCOMPARE(image.write("image\n"), qint64(6));
+        image.close();
+        QFile text(root + QStringLiteral("/note.txt"));
+        QVERIFY(text.open(QIODevice::WriteOnly));
+        QCOMPARE(text.write("text\n"), qint64(5));
+        text.close();
+        const QString layout = temporary.path() + QStringLiteral("/config/layout-v1.json");
+
+        {
+            FilesWorkspace workspace(backendPath, root, false, layout);
+            QSignalSpy initial(&workspace, &FilesWorkspace::initialLoadFinished);
+            workspace.start();
+            QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 8000);
+            auto *pane = qobject_cast<FilesBackend *>(workspace.primaryPane());
+            QVERIFY(pane);
+            QCOMPARE(pane->groupMode(), QStringLiteral("none"));
+            QCOMPARE(pane->densityMode(), QStringLiteral("comfortable"));
+            QCOMPARE(pane->thumbnailSize(), 64);
+            pane->setGroupMode(QStringLiteral("kind"));
+            pane->setDensityMode(QStringLiteral("compact"));
+            pane->setThumbnailSize(80);
+            QCOMPARE(pane->groupMode(), QStringLiteral("kind"));
+            QCOMPARE(pane->densityMode(), QStringLiteral("compact"));
+            QCOMPARE(pane->thumbnailSize(), 80);
+            pane->setGroupMode(QStringLiteral("hostile"));
+            pane->setDensityMode(QStringLiteral("tiny"));
+            pane->setThumbnailSize(79);
+            QCOMPARE(pane->groupMode(), QStringLiteral("kind"));
+            QCOMPARE(pane->densityMode(), QStringLiteral("compact"));
+            QCOMPARE(pane->thumbnailSize(), 80);
+            auto *items = qobject_cast<ItemModel *>(pane->items());
+            QVERIFY(items);
+            QCOMPARE(items->roleNames().value(ItemModel::GroupIdRole), QByteArray("groupId"));
+            QCOMPARE(items->roleNames().value(ItemModel::GroupStartRole), QByteArray("groupStart"));
+            QVERIFY(items->rowCount() >= 3);
+            QVERIFY(items->data(items->index(0, 0), ItemModel::GroupStartRole).toBool());
+            QVERIFY(!items->data(items->index(0, 0), ItemModel::GroupIdRole).toString().isEmpty());
+            QVERIFY(workspace.saveLayout());
+        }
+
+        FilesWorkspace restored(backendPath, root, false, layout);
+        QSignalSpy restoredInitial(&restored, &FilesWorkspace::initialLoadFinished);
+        restored.start();
+        QTRY_COMPARE_WITH_TIMEOUT(restoredInitial.size(), 1, 8000);
+        auto *restoredPane = qobject_cast<FilesBackend *>(restored.primaryPane());
+        QVERIFY(restoredPane);
+        QCOMPARE(restoredPane->groupMode(), QStringLiteral("kind"));
+        QCOMPARE(restoredPane->densityMode(), QStringLiteral("compact"));
+        QCOMPARE(restoredPane->thumbnailSize(), 80);
+    }
+
+    void placesV2AcceptsOnlyBoundedMountedNetworkShares() {
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        const QString share = root + QStringLiteral("/team");
+        QVERIFY(QDir().mkpath(share));
+        const QString scriptPath = temporary.path() + QStringLiteral("/backend");
+        QFile script(scriptPath);
+        QVERIFY(script.open(QIODevice::WriteOnly));
+        const QJsonObject places{{QStringLiteral("schema"), QStringLiteral("synapse.files.places/v2")},
+            {QStringLiteral("items"), QJsonArray{QJsonObject{
+                {QStringLiteral("id"), QStringLiteral("network-1")},
+                {QStringLiteral("path"), share},
+                {QStringLiteral("icon"), QStringLiteral("file-drive")},
+                {QStringLiteral("available"), true},
+                {QStringLiteral("labelId"), QStringLiteral("synapse.files.place.network")},
+                {QStringLiteral("name"), QStringLiteral("team")}}}},
+            {QStringLiteral("networkTruncated"), false}};
+        const QJsonObject listing{{QStringLiteral("schema"), QStringLiteral("synapse.files.list/v1")},
+            {QStringLiteral("path"), root}, {QStringLiteral("returnedCount"), 1},
+            {QStringLiteral("truncated"), false},
+            {QStringLiteral("items"), QJsonArray{QJsonObject{
+                {QStringLiteral("name"), QStringLiteral("team")},
+                {QStringLiteral("path"), share}, {QStringLiteral("kind"), QStringLiteral("directory")},
+                {QStringLiteral("icon"), QStringLiteral("file-folder")},
+                {QStringLiteral("size"), QStringLiteral("0 B")}, {QStringLiteral("sizeBytes"), 0},
+                {QStringLiteral("allocatedSize"), QStringLiteral("0 B")}, {QStringLiteral("allocatedBytes"), 0},
+                {QStringLiteral("modifiedEpoch"), 1}, {QStringLiteral("permissions"), QStringLiteral("drwx------")},
+                {QStringLiteral("uid"), 1001}, {QStringLiteral("gid"), 1001},
+                {QStringLiteral("linkCount"), 2}, {QStringLiteral("inode"), QStringLiteral("1")},
+                {QStringLiteral("navigable"), true}}}}};
+        const QByteArray body = QByteArray("#!/bin/sh\ncase \"$1\" in\nplaces) printf '%s\\n' '")
+            + QJsonDocument(places).toJson(QJsonDocument::Compact)
+            + QByteArray("';;\nlist) if [ \"$2\" = '") + share.toUtf8()
+            + QByteArray("' ]; then printf '%s\\n' '{\"schema\":\"synapse.files.list/v1\",\"path\":\"")
+            + share.toUtf8() + QByteArray("\",\"returnedCount\":0,\"truncated\":false,\"items\":[]}'; else printf '%s\\n' '")
+            + QJsonDocument(listing).toJson(QJsonDocument::Compact) + QByteArray("'; fi;;\nesac\n");
+        QCOMPARE(script.write(body), qint64(body.size()));
+        script.close();
+        QVERIFY(QFile::setPermissions(scriptPath, QFileDevice::ReadOwner | QFileDevice::WriteOwner
+            | QFileDevice::ExeOwner));
+
+        FilesBackend backend(scriptPath, root, false);
+        QSignalSpy initial(&backend, &FilesBackend::initialLoadFinished);
+        backend.start();
+        QTRY_COMPARE_WITH_TIMEOUT(initial.size(), 1, 5000);
+        QVERIFY(initial.first().first().toBool());
+        auto *placesModel = qobject_cast<PlaceModel *>(backend.places());
+        QVERIFY(placesModel);
+        QTRY_COMPARE_WITH_TIMEOUT(placesModel->rowCount(), 1, 5000);
+        QCOMPARE(placesModel->data(placesModel->index(0, 0), PlaceModel::NameRole).toString(),
+                 QStringLiteral("team"));
+        QVERIFY(!placesModel->roleNames().values().contains(QByteArray("path")));
+        backend.navigatePlace(0);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.currentPath(), share, 5000);
+    }
+
+    void managedShortcutsAreAllowlistedConflictSafeAndPersistent() {
+        const QString backendPath = qEnvironmentVariable("SYNAPSE_FILES_TEST_BACKEND");
+        QVERIFY2(QFileInfo(backendPath).isExecutable(), "test backend is unavailable");
+        QTemporaryDir temporary;
+        QVERIFY(temporary.isValid());
+        const QString root = temporary.path() + QStringLiteral("/files");
+        QVERIFY(QDir().mkpath(root));
+        const QString layout = temporary.path() + QStringLiteral("/config/layout-v1.json");
+        {
+            FilesWorkspace workspace(backendPath, root, false, layout);
+            QVERIFY(workspace.shortcutActionIds().contains(QStringLiteral("refresh")));
+            QCOMPARE(workspace.shortcutFor(QStringLiteral("refresh")), QStringLiteral("F5"));
+            QVERIFY(workspace.setShortcutChoice(QStringLiteral("refresh"),
+                                                QStringLiteral("alternate")));
+            QCOMPARE(workspace.shortcutFor(QStringLiteral("refresh")), QStringLiteral("Ctrl+R"));
+            QVERIFY(!workspace.setShortcutChoice(QStringLiteral("rename"),
+                                                 QStringLiteral("alternate")));
+            QCOMPARE(workspace.shortcutChoice(QStringLiteral("rename")), QStringLiteral("default"));
+            QVERIFY(workspace.setShortcutChoice(QStringLiteral("batch-rename"),
+                                                QStringLiteral("disabled")));
+            QCOMPARE(workspace.shortcutFor(QStringLiteral("batch-rename")), QString());
+            QVERIFY(!workspace.setShortcutChoice(QStringLiteral("unknown"),
+                                                 QStringLiteral("default")));
+        }
+        FilesWorkspace restored(backendPath, root, false, layout);
+        QCOMPARE(restored.shortcutChoice(QStringLiteral("refresh")), QStringLiteral("alternate"));
+        QCOMPARE(restored.shortcutFor(QStringLiteral("refresh")), QStringLiteral("Ctrl+R"));
+        QCOMPARE(restored.shortcutChoice(QStringLiteral("batch-rename")),
+                 QStringLiteral("disabled"));
+        restored.resetShortcuts();
+        QCOMPARE(restored.shortcutFor(QStringLiteral("refresh")), QStringLiteral("F5"));
+        QCOMPARE(restored.shortcutFor(QStringLiteral("batch-rename")),
+                 QStringLiteral("Ctrl+Shift+R"));
     }
 
     void unknownSchemaMajorFailsClosed() {

@@ -20,6 +20,67 @@ namespace {
 constexpr int kMaximumPathBytes = 4096;
 constexpr int kMaximumFilterBytes = 255;
 
+struct ShortcutSpec {
+    const char *id;
+    const char *labelId;
+    const char *defaultSequence;
+    const char *alternateSequence;
+};
+
+const QVector<ShortcutSpec> &shortcutSpecs() {
+    static const QVector<ShortcutSpec> specs = {
+        {"refresh", "synapse.files.action.refresh", "F5", "Ctrl+R"},
+        {"find", "synapse.files.action.search", "Ctrl+F", "Ctrl+Alt+F"},
+        {"copy", "synapse.files.action.copy", "Ctrl+C", "Ctrl+Insert"},
+        {"cut", "synapse.files.action.cut", "Ctrl+X", "Alt+X"},
+        {"paste", "synapse.files.action.paste", "Ctrl+V", "Shift+Insert"},
+        {"open", "synapse.files.action.open", "Ctrl+O", "Alt+O"},
+        {"goto", "synapse.files.action.goto", "Ctrl+L", "Alt+L"},
+        {"command-palette", "synapse.files.action.command-palette", "Ctrl+Shift+P", "Ctrl+Alt+P"},
+        {"recursive-search", "synapse.files.recursive-search.title", "Ctrl+Shift+F", "Alt+Shift+F"},
+        {"new-tab", "synapse.files.workspace.new-tab", "Ctrl+T", "Ctrl+N"},
+        {"close-tab", "synapse.files.workspace.close-tab", "Ctrl+W", "Ctrl+F4"},
+        {"back", "synapse.files.action.back", "Alt+Left", "Ctrl+Alt+Left"},
+        {"forward", "synapse.files.action.forward", "Alt+Right", "Ctrl+Alt+Right"},
+        {"up", "synapse.files.action.up", "Alt+Up", "Ctrl+Up"},
+        {"rename", "synapse.files.action.rename", "F2", "Ctrl+R"},
+        {"new-folder", "synapse.files.action.new-folder", "Ctrl+Shift+N", "F7"},
+        {"trash", "synapse.files.action.trash", "Delete", "Ctrl+Delete"},
+        {"batch-rename", "synapse.files.action.batch-rename", "Ctrl+Shift+R", "F4"},
+        {"permanent-delete", "synapse.files.action.permanent-delete", "Shift+Delete", "Ctrl+Shift+Delete"},
+        {"undo", "synapse.files.action.undo", "Ctrl+Z", "Alt+Backspace"},
+        {"redo", "synapse.files.action.redo", "Ctrl+Shift+Z", "Ctrl+Y"}};
+    return specs;
+}
+
+const ShortcutSpec *shortcutSpec(const QString &id) {
+    for (const ShortcutSpec &spec : shortcutSpecs())
+        if (id == QLatin1String(spec.id)) return &spec;
+    return nullptr;
+}
+
+QString shortcutSequence(const ShortcutSpec &spec, const QString &choice) {
+    if (choice == QStringLiteral("disabled")) return {};
+    if (choice == QStringLiteral("alternate")) return QLatin1String(spec.alternateSequence);
+    return QLatin1String(spec.defaultSequence);
+}
+
+bool validShortcutChoices(const QHash<QString, QString> &choices) {
+    QSet<QString> sequences;
+    for (const ShortcutSpec &spec : shortcutSpecs()) {
+        const QString id = QLatin1String(spec.id);
+        const QString choice = choices.value(id, QStringLiteral("default"));
+        if (choice != QStringLiteral("default") && choice != QStringLiteral("alternate")
+            && choice != QStringLiteral("disabled")) return false;
+        const QString sequence = shortcutSequence(spec, choice);
+        if (!sequence.isEmpty() && sequences.contains(sequence)) return false;
+        if (!sequence.isEmpty()) sequences.insert(sequence);
+    }
+    for (auto it = choices.cbegin(); it != choices.cend(); ++it)
+        if (!shortcutSpec(it.key())) return false;
+    return true;
+}
+
 const QStringList &supportedDetailColumns() {
     static const QStringList columns = {
         QStringLiteral("name"), QStringLiteral("type"), QStringLiteral("logical-size"),
@@ -56,6 +117,13 @@ bool parseDetailColumns(const QJsonValue &value, QStringList *columns) {
 bool validLayoutPath(const QString &path) {
     return !path.isEmpty() && path.startsWith(QLatin1Char('/')) && !path.contains(QChar::Null) &&
            path.toUtf8().size() < kMaximumPathBytes && QDir::cleanPath(path) == path;
+}
+
+bool validPresentation(const QString &group, const QString &density, int thumbnail) {
+    const bool groupValid = group == QStringLiteral("none") || group == QStringLiteral("kind");
+    const bool densityValid = density == QStringLiteral("compact")
+        || density == QStringLiteral("comfortable") || density == QStringLiteral("spacious");
+    return groupValid && densityValid && (thumbnail == 48 || thumbnail == 64 || thumbnail == 80);
 }
 
 bool validGroupName(const QString &name) {
@@ -213,6 +281,13 @@ bool FilesWorkspace::canAddTab() const { return tabs_.size() < kMaximumTabs; }
 bool FilesWorkspace::canCloseTab() const { return tabs_.size() > 1; }
 bool FilesWorkspace::layoutLoaded() const { return layoutLoaded_; }
 QStringList FilesWorkspace::detailColumns() const { return detailColumns_; }
+QStringList FilesWorkspace::shortcutActionIds() const {
+    QStringList ids;
+    ids.reserve(shortcutSpecs().size());
+    for (const ShortcutSpec &spec : shortcutSpecs()) ids.append(QLatin1String(spec.id));
+    return ids;
+}
+int FilesWorkspace::shortcutRevision() const { return shortcutRevision_; }
 QString FilesWorkspace::layoutStatusMessageId() const { return layoutStatusMessageId_; }
 bool FilesWorkspace::startupFinished() const { return startupFinished_; }
 
@@ -236,6 +311,9 @@ void FilesWorkspace::addTab() {
     pane.historyIndex = 0;
     pane.showHidden = source ? source->showHidden() : initialShowHidden_;
     pane.viewMode = source ? source->viewMode() : QStringLiteral("grid");
+    pane.groupMode = source ? source->groupMode() : QStringLiteral("none");
+    pane.densityMode = source ? source->densityMode() : QStringLiteral("comfortable");
+    pane.thumbnailSize = source ? source->thumbnailSize() : 64;
     createTab(TabDefinition{{pane}});
     activeTab_ = tabs_.size() - 1;
     activePaneSlot_ = 0;
@@ -298,6 +376,9 @@ void FilesWorkspace::toggleSplit() {
         definition.historyIndex = 0;
         definition.showHidden = source ? source->showHidden() : initialShowHidden_;
         definition.viewMode = source ? source->viewMode() : QStringLiteral("grid");
+        definition.groupMode = source ? source->groupMode() : QStringLiteral("none");
+        definition.densityMode = source ? source->densityMode() : QStringLiteral("comfortable");
+        definition.thumbnailSize = source ? source->thumbnailSize() : 64;
         FilesBackend *pane = createPane(definition);
         tab->panes.append(pane);
         if (started_)
@@ -458,6 +539,64 @@ void FilesWorkspace::resetDetailColumns() {
     emit stateChanged();
 }
 
+QString FilesWorkspace::shortcutFor(const QString &actionId) const {
+    const ShortcutSpec *spec = shortcutSpec(actionId);
+    return spec ? shortcutSequence(*spec, shortcutChoices_.value(
+        actionId, QStringLiteral("default"))) : QString();
+}
+
+QString FilesWorkspace::shortcutChoice(const QString &actionId) const {
+    return shortcutSpec(actionId)
+        ? shortcutChoices_.value(actionId, QStringLiteral("default")) : QString();
+}
+
+QString FilesWorkspace::shortcutLabelId(const QString &actionId) const {
+    const ShortcutSpec *spec = shortcutSpec(actionId);
+    return spec ? QLatin1String(spec->labelId) : QString();
+}
+
+QString FilesWorkspace::shortcutSequenceFor(const QString &actionId,
+                                             const QString &choice) const {
+    const ShortcutSpec *spec = shortcutSpec(actionId);
+    if (!spec || (choice != QStringLiteral("default")
+                  && choice != QStringLiteral("alternate")
+                  && choice != QStringLiteral("disabled"))) return {};
+    return shortcutSequence(*spec, choice);
+}
+
+bool FilesWorkspace::setShortcutChoice(const QString &actionId, const QString &choice) {
+    if (!shortcutSpec(actionId) || (choice != QStringLiteral("default")
+                                    && choice != QStringLiteral("alternate")
+                                    && choice != QStringLiteral("disabled"))) return false;
+    QHash<QString, QString> candidate = shortcutChoices_;
+    if (choice == QStringLiteral("default")) candidate.remove(actionId);
+    else candidate.insert(actionId, choice);
+    if (!validShortcutChoices(candidate)) {
+        setLayoutStatus(QStringLiteral("synapse.files.shortcuts.conflict"));
+        return false;
+    }
+    if (candidate == shortcutChoices_) return true;
+    shortcutChoices_ = std::move(candidate);
+    ++shortcutRevision_;
+    propagateShortcuts();
+    setLayoutStatus(QStringLiteral("synapse.files.shortcuts.saved"));
+    scheduleStateSave();
+    emit shortcutsChanged();
+    emit stateChanged();
+    return true;
+}
+
+void FilesWorkspace::resetShortcuts() {
+    if (shortcutChoices_.isEmpty()) return;
+    shortcutChoices_.clear();
+    ++shortcutRevision_;
+    propagateShortcuts();
+    setLayoutStatus(QStringLiteral("synapse.files.shortcuts.reset-status"));
+    scheduleStateSave();
+    emit shortcutsChanged();
+    emit stateChanged();
+}
+
 bool FilesWorkspace::saveLayout() {
     if (operationLocked()) {
         setLayoutStatus(QStringLiteral("synapse.files.workspace.layout-unready"));
@@ -497,6 +636,9 @@ bool FilesWorkspace::saveLayout() {
             paneValue.insert(QStringLiteral("historyIndex"), historyIndex);
             paneValue.insert(QStringLiteral("path"), path);
             paneValue.insert(QStringLiteral("view"), pane->viewMode());
+            paneValue.insert(QStringLiteral("group"), pane->groupMode());
+            paneValue.insert(QStringLiteral("density"), pane->densityMode());
+            paneValue.insert(QStringLiteral("thumbnail"), pane->thumbnailSize());
             paneValues.append(paneValue);
         }
         QJsonObject tabValue;
@@ -596,7 +738,15 @@ bool FilesWorkspace::parseLayout(const QByteArray &content, QVector<TabDefinitio
             definition.path = pane.value(QStringLiteral("path")).toString();
             definition.filter = pane.value(QStringLiteral("filter")).toString();
             definition.viewMode = pane.value(QStringLiteral("view")).toString();
-            if (!validLayoutPath(definition.path) ||
+            definition.groupMode = pane.contains(QStringLiteral("group"))
+                ? pane.value(QStringLiteral("group")).toString() : QStringLiteral("none");
+            definition.densityMode = pane.contains(QStringLiteral("density"))
+                ? pane.value(QStringLiteral("density")).toString() : QStringLiteral("comfortable");
+            if (pane.contains(QStringLiteral("thumbnail"))
+                && !exactInteger(pane.value(QStringLiteral("thumbnail")), 48, 80,
+                                 &definition.thumbnailSize)) return false;
+            if (!validPresentation(definition.groupMode, definition.densityMode,
+                                   definition.thumbnailSize) || !validLayoutPath(definition.path) ||
                 !pane.value(QStringLiteral("filter")).isString() ||
                 definition.filter.contains(QChar::Null) ||
                 definition.filter.toUtf8().size() > kMaximumFilterBytes ||
@@ -642,6 +792,7 @@ bool FilesWorkspace::readState() {
         quickGroups_.clear();
         recents_.clear();
         closedTabs_.clear();
+        shortcutChoices_.clear();
         return false;
     }
     return true;
@@ -663,6 +814,18 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
     if (root.contains(QStringLiteral("detailColumns"))
         && !parseDetailColumns(root.value(QStringLiteral("detailColumns")), &details))
         return false;
+
+    QHash<QString, QString> shortcutChoices;
+    if (root.contains(QStringLiteral("shortcutChoices"))) {
+        if (!root.value(QStringLiteral("shortcutChoices")).isObject()) return false;
+        const QJsonObject choices = root.value(QStringLiteral("shortcutChoices")).toObject();
+        if (choices.size() > shortcutSpecs().size()) return false;
+        for (auto it = choices.begin(); it != choices.end(); ++it) {
+            if (!it.value().isString() || !shortcutSpec(it.key())) return false;
+            shortcutChoices.insert(it.key(), it.value().toString());
+        }
+        if (!validShortcutChoices(shortcutChoices)) return false;
+    }
 
     QVector<QuickGroup> groups;
     const QJsonArray groupValues = root.value(QStringLiteral("quickAccess")).toArray();
@@ -716,7 +879,15 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
             pane.path = object.value(QStringLiteral("path")).toString();
             pane.filter = object.value(QStringLiteral("filter")).toString();
             pane.viewMode = object.value(QStringLiteral("view")).toString();
-            if (!validLayoutPath(pane.path) || !object.value(QStringLiteral("hidden")).isBool() ||
+            pane.groupMode = object.contains(QStringLiteral("group"))
+                ? object.value(QStringLiteral("group")).toString() : QStringLiteral("none");
+            pane.densityMode = object.contains(QStringLiteral("density"))
+                ? object.value(QStringLiteral("density")).toString() : QStringLiteral("comfortable");
+            if (object.contains(QStringLiteral("thumbnail"))
+                && !exactInteger(object.value(QStringLiteral("thumbnail")), 48, 80,
+                                 &pane.thumbnailSize)) return false;
+            if (!validPresentation(pane.groupMode, pane.densityMode, pane.thumbnailSize)
+                || !validLayoutPath(pane.path) || !object.value(QStringLiteral("hidden")).isBool() ||
                 !object.value(QStringLiteral("filter")).isString() ||
                 pane.filter.contains(QChar::Null) || pane.filter.toUtf8().size() > 255 ||
                 (pane.viewMode != QStringLiteral("grid") &&
@@ -737,6 +908,7 @@ bool FilesWorkspace::parseState(const QByteArray &content) {
     recents_ = std::move(recents);
     closedTabs_ = std::move(closed);
     detailColumns_ = std::move(details);
+    shortcutChoices_ = std::move(shortcutChoices);
     return true;
 }
 
@@ -753,6 +925,9 @@ bool FilesWorkspace::writeState() {
     for (const QString &path : recents_) recentValues.append(path);
     QJsonArray detailValues;
     for (const QString &column : detailColumns_) detailValues.append(column);
+    QJsonObject shortcutValues;
+    for (auto it = shortcutChoices_.cbegin(); it != shortcutChoices_.cend(); ++it)
+        shortcutValues.insert(it.key(), it.value());
     QJsonArray closedValues;
     for (const TabDefinition &tab : std::as_const(closedTabs_)) {
         QJsonArray panes;
@@ -760,7 +935,10 @@ bool FilesWorkspace::writeState() {
             panes.append(QJsonObject{{QStringLiteral("path"), pane.path},
                                      {QStringLiteral("filter"), pane.filter},
                                      {QStringLiteral("hidden"), pane.showHidden},
-                                     {QStringLiteral("view"), pane.viewMode}});
+                                     {QStringLiteral("view"), pane.viewMode},
+                                     {QStringLiteral("group"), pane.groupMode},
+                                     {QStringLiteral("density"), pane.densityMode},
+                                     {QStringLiteral("thumbnail"), pane.thumbnailSize}});
         }
         closedValues.append(QJsonObject{{QStringLiteral("panes"), panes}});
     }
@@ -769,7 +947,8 @@ bool FilesWorkspace::writeState() {
                            {QStringLiteral("quickAccess"), groupValues},
                            {QStringLiteral("recents"), recentValues},
                            {QStringLiteral("closedTabs"), closedValues},
-                           {QStringLiteral("detailColumns"), detailValues}};
+                           {QStringLiteral("detailColumns"), detailValues},
+                           {QStringLiteral("shortcutChoices"), shortcutValues}};
     QByteArray content = QJsonDocument(root).toJson(QJsonDocument::Compact);
     content.append('\n');
     if (content.size() > kMaximumStateBytes) return false;
@@ -828,6 +1007,9 @@ FilesWorkspace::TabDefinition FilesWorkspace::snapshotTab(const Tab &tab) const 
         snapshot.historyIndex = 0;
         snapshot.filter = pane->searchQuery().left(255);
         snapshot.viewMode = pane->viewMode();
+        snapshot.groupMode = pane->groupMode();
+        snapshot.densityMode = pane->densityMode();
+        snapshot.thumbnailSize = pane->thumbnailSize();
         snapshot.showHidden = pane->showHidden();
         definition.panes.append(std::move(snapshot));
     }
@@ -838,7 +1020,8 @@ FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
     auto *pane = new FilesBackend(backendPath_, definition.path, definition.showHidden, this,
                                   false, indexProviderPath_);
     if (!pane->configureSession(definition.history, definition.historyIndex, definition.filter,
-                                definition.viewMode)) {
+                                definition.viewMode, definition.groupMode,
+                                definition.densityMode, definition.thumbnailSize)) {
         delete pane;
         pane = new FilesBackend(backendPath_, initialPath_, initialShowHidden_, this, false,
                                 indexProviderPath_);
@@ -847,6 +1030,20 @@ FilesBackend *FilesWorkspace::createPane(const PaneDefinition &definition) {
         Q_ASSERT(configured);
     }
     pane->setSharedClipboard(clipboardPaths_, clipboardMove_);
+    QHash<QString, QString> commandShortcuts;
+    commandShortcuts.insert(QStringLiteral("navigation.back"), shortcutFor(QStringLiteral("back")));
+    commandShortcuts.insert(QStringLiteral("navigation.forward"), shortcutFor(QStringLiteral("forward")));
+    commandShortcuts.insert(QStringLiteral("navigation.up"), shortcutFor(QStringLiteral("up")));
+    commandShortcuts.insert(QStringLiteral("navigation.refresh"), shortcutFor(QStringLiteral("refresh")));
+    commandShortcuts.insert(QStringLiteral("history.undo"), shortcutFor(QStringLiteral("undo")));
+    commandShortcuts.insert(QStringLiteral("history.redo"), shortcutFor(QStringLiteral("redo")));
+    commandShortcuts.insert(QStringLiteral("selection.open"), shortcutFor(QStringLiteral("open")));
+    commandShortcuts.insert(QStringLiteral("selection.copy"), shortcutFor(QStringLiteral("copy")));
+    commandShortcuts.insert(QStringLiteral("selection.cut"), shortcutFor(QStringLiteral("cut")));
+    commandShortcuts.insert(QStringLiteral("selection.paste"), shortcutFor(QStringLiteral("paste")));
+    commandShortcuts.insert(QStringLiteral("selection.trash"), shortcutFor(QStringLiteral("trash")));
+    commandShortcuts.insert(QStringLiteral("selection.delete"), shortcutFor(QStringLiteral("permanent-delete")));
+    pane->setCommandShortcuts(commandShortcuts);
     pane->setOccupationDetailsEnabled(detailColumns_.contains(QStringLiteral("occupation"))
                                       || detailColumns_.contains(QStringLiteral("contents")));
     pane->setClipboardPublisher([this](const QStringList &paths, bool move) {
@@ -907,6 +1104,24 @@ void FilesWorkspace::propagateDetailColumns() {
         for (FilesBackend *pane : tab.panes)
             pane->setOccupationDetailsEnabled(enabled);
     }
+}
+
+void FilesWorkspace::propagateShortcuts() {
+    QHash<QString, QString> shortcuts;
+    shortcuts.insert(QStringLiteral("navigation.back"), shortcutFor(QStringLiteral("back")));
+    shortcuts.insert(QStringLiteral("navigation.forward"), shortcutFor(QStringLiteral("forward")));
+    shortcuts.insert(QStringLiteral("navigation.up"), shortcutFor(QStringLiteral("up")));
+    shortcuts.insert(QStringLiteral("navigation.refresh"), shortcutFor(QStringLiteral("refresh")));
+    shortcuts.insert(QStringLiteral("history.undo"), shortcutFor(QStringLiteral("undo")));
+    shortcuts.insert(QStringLiteral("history.redo"), shortcutFor(QStringLiteral("redo")));
+    shortcuts.insert(QStringLiteral("selection.open"), shortcutFor(QStringLiteral("open")));
+    shortcuts.insert(QStringLiteral("selection.copy"), shortcutFor(QStringLiteral("copy")));
+    shortcuts.insert(QStringLiteral("selection.cut"), shortcutFor(QStringLiteral("cut")));
+    shortcuts.insert(QStringLiteral("selection.paste"), shortcutFor(QStringLiteral("paste")));
+    shortcuts.insert(QStringLiteral("selection.trash"), shortcutFor(QStringLiteral("trash")));
+    shortcuts.insert(QStringLiteral("selection.delete"), shortcutFor(QStringLiteral("permanent-delete")));
+    for (Tab &tab : tabs_)
+        for (FilesBackend *pane : tab.panes) pane->setCommandShortcuts(shortcuts);
 }
 
 void FilesWorkspace::refreshOperationOwner() {
