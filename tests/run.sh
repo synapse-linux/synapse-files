@@ -3,26 +3,119 @@
 set -euo pipefail
 
 binary=${1:?synapse-files binary required}
+gui=${2:-}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-[[ $($binary --version) == 'synapse-files 0.1.0-alpha.1' ]]
+[[ $($binary --version) == 'synapse-files 0.1.0-alpha.2' ]]
 mkdir -p "$work/files/subdir"
 printf 'hello\nworld\n' >"$work/files/readme.txt"
 printf '\0binary' >"$work/files/data.bin"
+ln -s missing-target "$work/files/broken-link"
 "$binary" list "$work/files" --format json >"$work/files.json"
+"$binary" list "$work/files" --limit 1 --format json >"$work/files-limited.json"
+"$binary" places --format json >"$work/places.json"
 "$binary" preview "$work/files/readme.txt" --format json >"$work/preview.json"
-python - "$work/files.json" "$work/preview.json" <<'PY'
+python - "$work/files.json" "$work/files-limited.json" "$work/places.json" "$work/preview.json" <<'PY'
 import json,sys
 listing=json.load(open(sys.argv[1]))
-preview=json.load(open(sys.argv[2]))
+limited=json.load(open(sys.argv[2]))
+places=json.load(open(sys.argv[3]))
+preview=json.load(open(sys.argv[4]))
 assert listing['schema']=='synapse.files.list/v1'
+assert listing['returnedCount']==4 and listing['truncated'] is False
 assert listing['items'][0]['kind']=='directory'
-assert {item['name'] for item in listing['items']}=={'subdir','readme.txt','data.bin'}
+assert {item['name'] for item in listing['items']}=={'subdir','readme.txt','data.bin','broken-link'}
+assert all(isinstance(item['modifiedEpoch'],int) and isinstance(item['navigable'],bool) for item in listing['items'])
+assert limited['schema']=='synapse.files.list/v1' and limited['returnedCount']==1 and limited['truncated'] is True
+assert places['schema']=='synapse.files.places/v1'
+assert {'home','root','trash','temporary'} <= {item['id'] for item in places['items']}
+assert all(set(item)=={'id','path','icon','available'} for item in places['items'])
 assert preview['schema']=='synapse.files.preview/v1'
 assert preview['binary'] is False and preview['preview']=='hello\nworld\n'
 assert all(item['icon'] for item in listing['items'])
 PY
+if "$binary" open "$work/files/broken-link" --format json >"$work/open-broken.json" 2>/dev/null; then
+  echo 'broken link was reported as opened' >&2
+  exit 1
+fi
+python - "$work/open-broken.json" <<'PY'
+import json,sys
+value=json.load(open(sys.argv[1]))
+assert value=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.broken-link'}
+PY
+
+# Owned document/chart types use fixed viewer families through direct argv.
+mkdir -p "$work/viewer-bin" "$work/viewers"
+cat >"$work/viewer-bin/foot" <<'SH'
+#!/usr/bin/env sh
+case ${1-} in
+  '--title=Synapse Chart') output=$SYNAPSE_TEST_CHART_LOG ;;
+  *) output=$SYNAPSE_TEST_DOC_LOG ;;
+esac
+printf '%s\n' "$@" >"$output"
+SH
+cat >"$work/viewer-bin/synapse-doc" <<'SH'
+#!/usr/bin/env sh
+exit 0
+SH
+cat >"$work/viewer-bin/synapse-chart" <<'SH'
+#!/usr/bin/env sh
+exit 0
+SH
+chmod 0755 "$work/viewer-bin/foot" "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart"
+printf '# Document\n' >"$work/viewers/guide.md"
+printf 'bundle\n' >"$work/viewers/architecture.synchart"
+PATH="$work/viewer-bin:/usr/bin" SYNAPSE_TEST_DOC_LOG="$work/doc-open.log" \
+  "$binary" open "$work/viewers/guide.md" --format json >"$work/doc-open.json"
+PATH="$work/viewer-bin:/usr/bin" SYNAPSE_TEST_CHART_LOG="$work/chart-open.log" \
+  "$binary" open "$work/viewers/architecture.synchart" --format json >"$work/chart-open.json"
+for _ in $(seq 1 100); do [[ -s $work/doc-open.log && -s $work/chart-open.log ]] && break; sleep .02; done
+python - "$work/doc-open.json" "$work/chart-open.json" "$work/doc-open.log" "$work/chart-open.log" \
+  "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart" \
+  "$work/viewers/guide.md" "$work/viewers/architecture.synchart" <<'PY'
+import json,os,sys
+doc,chart,doclog,chartlog,docprovider,chartprovider,docpath,chartpath=sys.argv[1:]
+assert json.load(open(doc))=={'schema':'synapse.files.open/v1','ok':True,'messageId':'synapse.files.open.document'}
+assert json.load(open(chart))=={'schema':'synapse.files.open/v1','ok':True,'messageId':'synapse.files.open.chart'}
+assert open(doclog).read().splitlines()==['--title=Synapse Doc',os.path.realpath(docprovider),'tui',os.path.realpath(docpath),'--input','markdown']
+assert open(chartlog).read().splitlines()==['--title=Synapse Chart',os.path.realpath(chartprovider),'tui',os.path.realpath(chartpath)]
+PY
+mkdir -p "$work/unavailable-bin"
+if PATH="$work/unavailable-bin" "$binary" open "$work/viewers/guide.md" --format json >"$work/doc-unavailable.json" 2>/dev/null; then
+  echo 'opened a document without Synapse Doc' >&2; exit 1
+fi
+python - "$work/doc-unavailable.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.document-unavailable'}
+PY
+if PATH="$work/unavailable-bin" "$binary" open "$work/viewers/architecture.synchart" \
+     --format json >"$work/chart-unavailable.json" 2>/dev/null; then
+  echo 'opened a chart without Synapse Chart and Foot' >&2; exit 1
+fi
+python - "$work/chart-unavailable.json" <<'PY'
+import json,sys
+assert json.load(open(sys.argv[1]))=={'schema':'synapse.files.open/v1','ok':False,'messageId':'synapse.files.open.chart-unavailable'}
+PY
+mkdir -p "$work/providers-without-terminal"
+cp "$work/viewer-bin/synapse-doc" "$work/viewer-bin/synapse-chart" \
+  "$work/providers-without-terminal/"
+if PATH="$work/providers-without-terminal" "$binary" open "$work/viewers/architecture.synchart" \
+     --format json >/dev/null 2>&1; then
+  echo 'opened a chart without the owned terminal launcher' >&2; exit 1
+fi
+
+if "$binary" list "$work/files" --limit 0 >/dev/null 2>&1; then
+  echo 'zero list limit was accepted' >&2
+  exit 1
+fi
+if "$binary" list "$work/files" --limit 4097 >/dev/null 2>&1; then
+  echo 'oversized list limit was accepted' >&2
+  exit 1
+fi
+LC_ALL=C "$binary" list "$work/files" --format json >"$work/list-locale-c.json"
+LC_ALL=it_IT.UTF-8 "$binary" list "$work/files" --format json >"$work/list-locale-it.json"
+cmp "$work/list-locale-c.json" "$work/list-locale-it.json"
 
 export HOME="$work/home" XDG_DATA_HOME="$work/data"
 mkdir -p "$HOME" "$work/operations/source/nested" "$work/operations/destination"
@@ -140,6 +233,68 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
   grep -aFq '.hidden-test' "$work/tui.log"
   grep -aFq '' "$work/tui.log"
 
+  mkdir -p "$work/tui-sidebar-start"
+  printf 'must remain\n' >"$work/tui-sidebar-start/selected.txt"
+  printf 'reached through Places\n' >"$work/tui-home/left-column.txt"
+  printf '\td\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
+    >"$work/tui-sidebar.log" 2>&1
+  [[ -f $work/tui-sidebar-start/selected.txt ]]
+  grep -aFq 'left-column.txt' "$work/tui-sidebar.log"
+  printf '\033OD\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
+    >"$work/tui-sidebar-left.log" 2>&1
+  grep -aFq 'left-column.txt' "$work/tui-sidebar-left.log"
+
+  mkdir -p "$work/tui-colors/folder"
+  printf code >"$work/tui-colors/code.c"
+  printf config >"$work/tui-colors/config.json"
+  printf document >"$work/tui-colors/notes.md"
+  printf pdf >"$work/tui-colors/report.pdf"
+  printf image >"$work/tui-colors/photo.png"
+  printf archive >"$work/tui-colors/bundle.zip"
+  printf audio >"$work/tui-colors/song.mp3"
+  printf video >"$work/tui-colors/movie.mp4"
+  printf database >"$work/tui-colors/data.sqlite"
+  printf font >"$work/tui-colors/font.ttf"
+  printf other >"$work/tui-colors/plain.unknown"
+  ln -s code.c "$work/tui-colors/link"
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii SYNAPSE_FILES_COLORS=256 \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-colors.log" 2>&1
+  python - "$work/tui-colors.log" <<'PY'
+import sys
+value=open(sys.argv[1],'rb').read()
+for color in (33,37,70,127,172,160,35,30,136,99,162,244):
+    assert any(form.encode() in value for form in (f'38;5;{color}m',f'38:5:{color}m')), color
+PY
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii SYNAPSE_FILES_COLORS=ansi \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-ansi-colors.log" 2>&1
+  python - "$work/tui-ansi-colors.log" <<'PY'
+import sys
+value=open(sys.argv[1],'rb').read()
+assert b'38;5;' not in value and b'38:5:' not in value
+assert any(code in value for code in (b'\x1b[31m',b'\x1b[32m',b'\x1b[33m',b'\x1b[35m',b'\x1b[36m'))
+PY
+  printf q | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 NO_COLOR=1 SYNAPSE_FILES_ICONS=ascii \
+    TERM=xterm-256color \
+    script -qfec "stty cols 140 rows 35; '$binary' tui '$work/tui-colors'" /dev/null \
+    >"$work/tui-no-color.log" 2>&1
+  python - "$work/tui-no-color.log" <<'PY'
+import re,sys
+value=open(sys.argv[1],'rb').read()
+assert b'38;5;' not in value and b'38:5:' not in value
+assert not re.search(rb'\x1b\[(?:3[0-7]|9[0-7])m',value)
+PY
+
   mkdir -p "$work/tui-create" "$work/tui-extract"
   printf 'payload\n' >"$work/tui-create/payload.txt"
   printf 'abundle.tar.zst\nARCHIVIA 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
@@ -172,6 +327,77 @@ SH
     TERM=xterm-256color script -qfec "'$binary' tui '$work/open-binary'" /dev/null >"$work/open-binary.log" 2>&1
   grep -aFq 'Nessuna applicazione associata' "$work/open-binary.log"
   ! grep -aFq 'stderr must stay out of ncurses' "$work/open-binary.log"
+fi
+
+if [[ -n $gui ]]; then
+  [[ $($gui --version) == 'synapse-files-gui 0.1.0-alpha.2' ]]
+  hostile="$work/gui;touch pwn"
+  mkdir -p "$hostile/subfolder"
+  printf 'graphical preview\n' >"$hostile/note.txt"
+  python - "$hostile/pixel.png" <<'PY'
+import base64,sys
+open(sys.argv[1],'wb').write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='))
+PY
+  for locale in it_IT en_US; do
+    (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
+      --test-ready-timeout 8000 --test-screenshot "$work/gui-$locale.png" \
+      >"$work/gui-$locale.log" 2>&1)
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|is not a type|module .* is not installed' "$work/gui-$locale.log"; then
+      cat "$work/gui-$locale.log" >&2
+      exit 1
+    fi
+  done
+  (cd "$work" && QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    "$gui" --backend "$binary" --locale en_US --test-ready-timeout 8000 "$hostile" \
+    >"$work/gui-positional.log" 2>&1)
+  [[ -s $work/gui-it_IT.png && -s $work/gui-en_US.png ]]
+  [[ $(sha256sum "$work/gui-it_IT.png" | cut -d' ' -f1) != $(sha256sum "$work/gui-en_US.png" | cut -d' ' -f1) ]]
+  [[ ! -e "$work/pwn" ]]
+
+  cat >"$work/invalid-backend" <<'SH'
+#!/bin/sh
+if [ "$1" = places ]; then
+  printf '%s\n' '{"schema":"synapse.files.places/v1","items":[]}'
+else
+  printf '%s\n' '{"schema":"synapse.files.list/v2","path":"/","returnedCount":0,"truncated":false,"items":[]}'
+fi
+SH
+  chmod 0700 "$work/invalid-backend"
+  if QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$work/invalid-backend" --start / --locale en_US \
+      --test-ready-timeout 5000 >/dev/null 2>&1; then
+    echo 'GUI accepted unknown list schema major' >&2
+    exit 1
+  fi
+
+  python - "$(dirname "$binary")/../gui/qml/Main.qml" \
+      "$(dirname "$binary")/../gui/i18n/synapse-files_en_US.ts" \
+      "$(dirname "$binary")/../gui/i18n/synapse-files_it_IT.ts" <<'PY'
+import re,sys,xml.etree.ElementTree as ET
+qml=open(sys.argv[1],encoding='utf-8').read()
+static=set(re.findall(r'qsTrId\("([^"]+)"\)',qml))
+dynamic={
+  *(f'synapse.files.action.{x}' for x in ('back','forward','up','refresh','list-view','grid-view','language','new-folder','new-file','rename','copy','cut','paste','trash','open')),
+  *(f'synapse.files.place.{x}' for x in ('home','desktop','documents','downloads','pictures','root','trash','temporary')),
+  *(f'synapse.files.plan.{x}' for x in ('mkdir','touch','rename','copy','move','trash')),
+  *(f'synapse.files.kind.{x}' for x in ('directory','file','symlink','character-device','block-device','fifo','socket','other')),
+  *(f'synapse.files.status.{x}' for x in ('applied','apply-failed','backend-error','confirmation-mismatch','contract-error','copied','cut','invalid-name','invalid-operation','items','plan-failed','plan-stale','truncated')),
+  *(f'synapse.files.open.{x}' for x in ('broken-link','editor','editor-unavailable','requested','timeout','unassociated','failed')),
+}
+required=static|dynamic
+catalogs=[]
+for path in sys.argv[2:]:
+    root=ET.parse(path).getroot()
+    messages=[m for m in root.findall('.//message') if 'id' in m.attrib]
+    ids={m.attrib['id'] for m in messages}
+    assert all(m.findtext('source')==m.attrib['id'] for m in messages), path
+    missing=required-ids
+    assert not missing, (path, sorted(missing))
+    catalogs.append(ids)
+assert catalogs[0]==catalogs[1]
+assert not re.search(r'\b(?:text|title|placeholderText)\s*:\s*"[A-Za-z]{2}',qml), 'hard-coded UI prose'
+PY
 fi
 
 puts='synapse-files tests: PASS'

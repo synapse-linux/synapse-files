@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.1.0-alpha.2 (unreleased)
+
+- Add a polished Qt 6/Qt Quick graphical file browser while retaining the C11
+  CLI/TUI as the filesystem authority.
+- Add guarded graphical create, rename, copy, move and Trash plan/apply flows.
+- Add grid/list navigation, Places, bounded search, text and image previews,
+  semantic theme icons and safe opening.
+- Route Markdown, AsciiDoc and reStructuredText to Synapse Doc and `.synchart`
+  bundles to the native Synapse Chart TUI through fixed direct-argv Foot viewer
+  families, without requiring a browser.
+- Add locale-neutral `places`, bounded `list` and structured `open` contracts.
+- Add complete Italian and English ID-based catalogs with live switching.
+- Add exact schema validation, bounded direct-argv subprocesses, hostile-schema
+  rejection, offscreen QML gates and GUI backend mutation tests.
+- Make the TUI Places pane keyboard-accessible with explicit focus, Tab/Shift+Tab
+  and Left transitions, safe focus-scoped shortcuts and a usable compact layout.
+- Add a theme-safe semantic icon palette with vivid 256-color and portable ANSI
+  modes for folders, code, documents, media, archives and other data classes.
+
 ## 0.1.0-alpha.1
 
 - Publish the standalone CLI-first `synapse-files` source repository.
