@@ -6,11 +6,13 @@
 #include "files_core.h"
 #include "synapse_files_ops.h"
 #include "synapse_files_archive.h"
+#include "synapse_files_mounts.h"
 
 #include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <inttypes.h>
 #include <limits.h>
 #include <locale.h>
 #include <pwd.h>
@@ -24,15 +26,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define PREVIEW_LIMIT (64U * 1024U)
-
 void directory_clear(directory_model *model) {
     for (size_t i = 0; i < model->count; i++) free(model->items[i].name);
     free(model->items);
     memset(model, 0, sizeof(*model));
 }
 
- int directory_push(directory_model *model, const char *name, const char *path, const struct stat *info) {
+int directory_push(directory_model *model, const char *name, const char *path, const struct stat *info) {
     if (model->count == model->capacity) {
         size_t next = model->capacity ? model->capacity * 2 : 128;
         if (next > SIZE_MAX / sizeof(*model->items)) {
@@ -59,7 +59,7 @@ void directory_clear(directory_model *model) {
     return 0;
 }
 
- int compare_entries(const void *left, const void *right) {
+int compare_entries(const void *left, const void *right) {
     const file_entry *a = left;
     const file_entry *b = right;
     int a_directory = S_ISDIR(a->info.st_mode);
@@ -68,7 +68,7 @@ void directory_clear(directory_model *model) {
     return synapse_ascii_casecmp(a->name, b->name);
 }
 
- int contains_case(const char *text, const char *needle) {
+int contains_case(const char *text, const char *needle) {
     return !needle[0] || synapse_fuzzy_score(needle, text) > 0;
 }
 
@@ -91,7 +91,8 @@ int load_directory(directory_model *model, const char *path, const char *filter,
         candidates++;
 
         char full_path[SYNAPSE_PATH_MAX];
-        int written = snprintf(full_path, sizeof(full_path), "%s/%s", path, dir_entry->d_name);
+        int written = snprintf(full_path, sizeof(full_path), "%s%s%s", path,
+                               strcmp(path, "/") == 0 ? "" : "/", dir_entry->d_name);
         if (written < 0 || (size_t)written >= sizeof(full_path)) continue;
         struct stat info;
         if (lstat(full_path, &info) != 0) continue;
@@ -132,6 +133,12 @@ void human_size(off_t size, char *buffer, size_t capacity) {
     else snprintf(buffer, capacity, "%.1f %s", value, units[unit]);
 }
 
+int compare_completion_names(const void *left, const void *right) {
+    const char *const *a = left;
+    const char *const *b = right;
+    return strcmp(*a, *b);
+}
+
 int looks_binary(const unsigned char *data, size_t size) {
     size_t suspicious = 0;
     size_t sample = size > 4096 ? 4096 : size;
@@ -142,7 +149,14 @@ int looks_binary(const unsigned char *data, size_t size) {
     return sample && suspicious > sample / 20;
 }
 
- int spawn_detached(char *const arguments[]) {
+void permission_text(mode_t mode, char output[10]) {
+    static const mode_t bits[] = {S_IRUSR, S_IWUSR, S_IXUSR, S_IRGRP, S_IWGRP, S_IXGRP, S_IROTH, S_IWOTH, S_IXOTH};
+    static const char letters[] = "rwxrwxrwx";
+    for (size_t i = 0; i < 9; i++) output[i] = mode & bits[i] ? letters[i] : '-';
+    output[9] = '\0';
+}
+
+int spawn_detached(char *const arguments[]) {
     int status_pipe[2];
     if (pipe(status_pipe) != 0) return -1;
     (void)fcntl(status_pipe[1], F_SETFD, FD_CLOEXEC);
@@ -178,7 +192,7 @@ int looks_binary(const unsigned char *data, size_t size) {
     return 0;
 }
 
- int spawn_wait_bounded(char *const arguments[], unsigned timeout_ms) {
+int spawn_wait_bounded(char *const arguments[], unsigned timeout_ms) {
     pid_t child = fork();
     if (child < 0) return -1;
     if (child == 0) {
@@ -213,7 +227,7 @@ int looks_binary(const unsigned char *data, size_t size) {
     return -1;
 }
 
- int regular_file_is_text(const char *path) {
+int regular_file_is_text(const char *path) {
     size_t size = 0;
     char *content = synapse_read_file(path, 4096, &size);
     if (!content) return 0;
@@ -222,7 +236,7 @@ int looks_binary(const unsigned char *data, size_t size) {
     return text;
 }
 
- const char *document_format_for_name(const char *name) {
+const char *document_format_for_name(const char *name) {
     const char *dot = strrchr(name, '.');
     if (!dot) return NULL;
     if (synapse_ascii_casecmp(dot, ".md") == 0
@@ -235,12 +249,12 @@ int looks_binary(const unsigned char *data, size_t size) {
     return NULL;
 }
 
- int name_is_synchart(const char *name) {
+int name_is_synchart(const char *name) {
     const char *dot = strrchr(name, '.');
     return dot && synapse_ascii_casecmp(dot, ".synchart") == 0;
 }
 
- int resolve_path_executable(const char *name, char *resolved, size_t resolved_size) {
+int resolve_path_executable(const char *name, char *resolved, size_t resolved_size) {
     const char *path = getenv("PATH");
     if (!path || strlen(path) > 16384) {
         errno = ENOENT;
@@ -280,7 +294,7 @@ int open_external(file_entry *entry, char *message, size_t message_size,
                          const char **message_id) {
     struct stat target = entry->info;
     if (S_ISLNK(target.st_mode) && stat(entry->path, &target) != 0) {
-        snprintf(message, message_size, "Collegamento non valido");
+        snprintf(message, message_size, "Invalid symbolic link");
         if (message_id) *message_id = "synapse.files.open.broken-link";
         return -1;
     }
@@ -290,18 +304,18 @@ int open_external(file_entry *entry, char *message, size_t message_size,
             char provider[SYNAPSE_PATH_MAX], terminal[SYNAPSE_PATH_MAX];
             if (resolve_path_executable("synapse-doc", provider, sizeof(provider)) != 0
                 || resolve_path_executable("foot", terminal, sizeof(terminal)) != 0) {
-                snprintf(message, message_size, "Lettore documenti non disponibile");
+                snprintf(message, message_size, "Document viewer unavailable");
                 if (message_id) *message_id = "synapse.files.open.document-unavailable";
                 return -1;
             }
             char *arguments[] = {terminal, "--title=Synapse Doc", provider, "tui",
                                  entry->path, "--input", (char *)document_format, NULL};
             if (spawn_detached(arguments) == 0) {
-                snprintf(message, message_size, "Aperto in Synapse Doc");
+                snprintf(message, message_size, "Opened in Synapse Doc");
                 if (message_id) *message_id = "synapse.files.open.document";
                 return 0;
             }
-            snprintf(message, message_size, "Lettore documenti non disponibile");
+            snprintf(message, message_size, "Document viewer unavailable");
             if (message_id) *message_id = "synapse.files.open.document-unavailable";
             return -1;
         }
@@ -309,18 +323,18 @@ int open_external(file_entry *entry, char *message, size_t message_size,
             char provider[SYNAPSE_PATH_MAX], terminal[SYNAPSE_PATH_MAX];
             if (resolve_path_executable("synapse-chart", provider, sizeof(provider)) != 0
                 || resolve_path_executable("foot", terminal, sizeof(terminal)) != 0) {
-                snprintf(message, message_size, "Visualizzatore grafici non disponibile");
+                snprintf(message, message_size, "Chart viewer unavailable");
                 if (message_id) *message_id = "synapse.files.open.chart-unavailable";
                 return -1;
             }
             char *arguments[] = {terminal, "--title=Synapse Chart", provider,
                                  "tui", entry->path, NULL};
             if (spawn_detached(arguments) == 0) {
-                snprintf(message, message_size, "Aperto in Synapse Chart");
+                snprintf(message, message_size, "Opened in Synapse Chart");
                 if (message_id) *message_id = "synapse.files.open.chart";
                 return 0;
             }
-            snprintf(message, message_size, "Visualizzatore grafici non disponibile");
+            snprintf(message, message_size, "Chart viewer unavailable");
             if (message_id) *message_id = "synapse.files.open.chart-unavailable";
             return -1;
         }
@@ -331,23 +345,23 @@ int open_external(file_entry *entry, char *message, size_t message_size,
     if (S_ISREG(target.st_mode) && !visual_media && regular_file_is_text(entry->path)) {
         char *arguments[] = {"foot", "--title=Synapse Editor", "nano", "--", entry->path, NULL};
         if (spawn_detached(arguments) == 0) {
-            snprintf(message, message_size, "Aperto in Nano");
+            snprintf(message, message_size, "Opened in Nano");
             if (message_id) *message_id = "synapse.files.open.editor";
             return 0;
         }
-        snprintf(message, message_size, "Editor non disponibile: %s", strerror(errno));
+        snprintf(message, message_size, "Editor unavailable: %s", strerror(errno));
         if (message_id) *message_id = "synapse.files.open.editor-unavailable";
         return -1;
     }
     char *arguments[] = {"xdg-open", entry->path, NULL};
     int result = spawn_wait_bounded(arguments, 3000);
     if (result == 0) {
-        snprintf(message, message_size, "Apertura richiesta");
+        snprintf(message, message_size, "Open requested");
         if (message_id) *message_id = "synapse.files.open.requested";
         return 0;
     }
     snprintf(message, message_size, result < 0 && errno == ETIMEDOUT
-             ? "Apertura scaduta" : "Nessuna applicazione associata");
+             ? "Open timed out" : "No associated application");
     if (message_id) *message_id = result < 0 && errno == ETIMEDOUT
         ? "synapse.files.open.timeout" : "synapse.files.open.unassociated";
     return -1;

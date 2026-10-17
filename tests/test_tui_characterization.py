@@ -192,7 +192,10 @@ class Tui:
 
 
 def preview_name(lines: list[str]) -> str:
-    """Nome dell'elemento selezionato, letto dentro il riquadro Anteprima.
+    """Nome dell'elemento selezionato, letto dentro il riquadro Preview.
+
+    Gli ancoraggi testuali seguono la presentazione en_US deterministica allineata
+    dal lavoro accettato (00ef419): Places / Preview / selected:.
 
     L'elenco a sinistra contiene sempre tutte le righe: non distingue la
     selezione. Il riquadro di destra riporta solo l'elemento corrente, ma va
@@ -201,13 +204,13 @@ def preview_name(lines: list[str]) -> str:
     """
     if not lines:
         return ""
-    header = lines[0].find("Anteprima")
+    header = lines[0].find("Preview")
     if header < 0:
         return ""
     left = max(0, header - 2)
     # il riquadro finisce alla riga di bordo inferiore (mqq...j)
     for row in lines[1:]:
-        if "mqq" in row or row.strip().startswith("[") or "selez:" in row:
+        if "mqq" in row or row.strip().startswith("[") or "selected:" in row:
             break
         cell = row[left:].strip(" xqk\tm")
         cell = re.sub(r"^[^\w.\-]+", "", cell).strip()
@@ -248,8 +251,8 @@ def main() -> int:
     try:
         t = Tui(binary, tree, root)
         s0 = t.screen.text()
-        ok("avvio: pannello Luoghi", "Luoghi" in s0, s0[:80])
-        ok("avvio: pannello Anteprima", "Anteprima" in s0, s0[:80])
+        ok("avvio: pannello Places", "Places" in s0, s0[:80])
+        ok("avvio: pannello Preview", "Preview" in s0, s0[:80])
         ok("avvio: titolo della cartella", "tree" in s0, s0[:80])
         for name in ("alpha.txt", "beta.md", "gamma.txt"):
             ok(f"avvio: elenco contiene {name}", name in s0)
@@ -264,7 +267,7 @@ def main() -> int:
         ok("Invio su una cartella entra nel contesto", "deep.txt" in t.screen.text(),
            t.screen.text()[:120])
         ok("il percorso corrente resta leggibile nella riga di stato",
-           "selez:" in t.screen.text(), "nessuna riga di stato")
+           "selected:" in t.screen.text(), "nessuna riga di stato")
         t.key("h")
         ok("'h' riporta un contesto con alpha.txt", "alpha.txt" in t.screen.text(),
            t.screen.text()[:120])

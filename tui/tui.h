@@ -4,11 +4,11 @@
 
 #include <synapse/core.h>
 #include "files_core.h"
+#include "synapse_files_mounts.h"
 #include "synapse_files_ops.h"
 
-#include "synapse_files_archive.h"
-#include <time.h>
 #include <sys/stat.h>
+#include <time.h>
 
 typedef enum {
     TUI_COLOR_FOLDER = 1,
@@ -37,7 +37,7 @@ typedef enum {
 } tui_palette;
 
 typedef struct {
-    const char *label;
+    char label[SYNAPSE_NETWORK_SHARE_LABEL_MAX];
     const char *unicode_icon;
     const char *nerd_icon;
     char path[SYNAPSE_PATH_MAX];
@@ -59,7 +59,7 @@ typedef struct {
     int filtering;
     int show_hidden;
     char message[256];
-    place places[8];
+    place places[8U + SYNAPSE_NETWORK_SHARE_LIMIT];
     size_t place_count;
     size_t place_selected;
     size_t place_scroll;
@@ -77,7 +77,6 @@ typedef struct {
     int directory_truncated;
 } browser;
 
-/* Frontend ncurses. Definizione in tui/tui.c. */
 int run_tui(const char *initial_path, int initial_hidden);
 
 #endif

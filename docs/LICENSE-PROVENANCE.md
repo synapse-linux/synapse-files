@@ -1,71 +1,58 @@
-# Licenza e provenienza — synapse-files
+# License and provenance — synapse-files
 
-Stato: **MIT** dal 2026-10-17, per decisione dell'owner.
-Prima: `GPL-3.0-or-later` (testo `LICENSE` + 9 marcatori SPDX), individuata come
-errore introdotto da un agente e non una scelta dell'owner.
+Status: **MIT**.
 
-## Autorizzazione
+The owner selected MIT for Synapse Files on **2026-08-29** (`00ef419
+chore(release): align MIT and deterministic en_US contracts`), and the GPL
+markers found on the `feature/gui` line were an agent error rather than an
+owner decision. The same decision was applied to that line on 2026-10-17, so
+both lines now converge on one text. `main` still carries the older license and
+is untouched.
 
-L'owner ha dichiarato che il proprio software è distribuito sotto licenza MIT e
-che i marcatori GPL sono stati un errore di un agente. La presente migrazione
-attua quella dichiarazione. Nessun'altra licenza è stata scelta o implicata.
+## Authority check performed before changing any file
 
-## Verifica di autorità e provenienza (eseguita prima di cambiare i file)
-
-| Controllo | Metodo | Esito |
+| Check | Method | Result |
 |---|---|---|
-| Autorità a riclassificare | `git log` autore+committer | 9 commit, tutti `Mario Giustiniani <mariogiustiniani@gmail.com>`. Nessun altro contributore. |
-| Codice di terzi vendored | ricerca directory `vendor`/`third_party`/`bundled`/`external` | assenti |
-| Dichiarazioni di copyright altrui | ricerca `Copyright`/`SPDX-FileCopyrightText` nei sorgenti | nessuna |
-| Marcatori con licenza diversa | scansione `SPDX-License-Identifier` su tutti i file tracciati | solo `GPL-3.0-or-later` (9 file), nessun altro valore |
-| Codice morto / eredità non dichiarata | build `-Wall -Werror` | nessun simbolo statico inutilizzato (il compilatore lo vieta) |
+| Authority to reclassify | `git log` author and committer | Accepted line: 25 reachable commits, all `Mario Giustiniani <mariogiustiniani@gmail.com>`. `feature/gui` line: 9 commits, sole author and committer. No other contributor. |
+| Commit signing | `%G?` per commit | `N` (unsigned) — authority rests on identity consistency, not on a key |
+| Vendored third-party code | search for `vendor`, `third_party`, `bundled`, `external` | absent |
+| Foreign copyright lines | search for `Copyright`, `SPDX-FileCopyrightText` in sources | none |
+| License text | SHA-256 of `LICENSE` | `f83d3e90e0ee9f98f04a46a0dd0cf4aae4846a61f145d1ffbc4501b8ab2a1dda`, the canonical MIT text required by the composition license gate |
+| Holder | `LICENSE` header | `Synapse Linux contributors` |
 
-Il materiale è quindi opera dell'owner e la riclassificazione non tocca codice
-derivato da terzi.
+Both MIT migrations produced **byte-identical** `LICENSE` files with the same
+holder, so the merge introduced no divergence.
 
-## Cosa è cambiato
+## Licenses that stay third-party and are not touched
 
-- `LICENSE`: sostituito con il testo MIT canonico del progetto, digest
-  `f83d3e90e0ee9f98f04a46a0dd0cf4aae4846a61f145d1ffbc4501b8ab2a1dda`,
-  identico al reference già accettato e richiesto dal gate di licenza del
-  compositore. Intestatario: `Synapse Linux contributors`.
-- 9 file: marcatore `GPL-3.0-or-later` → `MIT`.
-- 5 file in `src/` che **non avevano alcun marcatore**: aggiunto
-  `SPDX-License-Identifier: MIT`. Copertura ora 14/14 sui file che supportano
-  commenti.
+MIT applies only to first-party source in this repository. Dependencies keep
+their own licenses, which are neither replaced nor implied:
 
-## Effetto della riorganizzazione a livelli
+- `libsynapse-core` — MIT, first-party, separately released, dynamically linked
+- `libarchive` — BSD-2-Clause
+- `ncursesw` — MIT-style
+- Qt 6 — LGPLv3 / GPLv3, used dynamically
 
-Dopo questa migrazione il sorgente è stato suddiviso in `core/`, `cli/` e
-`tui/`. I file marcati qui sopra sono gli stessi, spostati: la suddivisione
-non ha modificato alcun corpo di funzione e non ha cambiato la licenza.
+## Release blockers recorded at alignment time
 
-I file nuovi creati da quella suddivisione (`core/files_core.c`,
-`core/files_core.h`, `cli/main.c`, `tui/tui.h`, `tui/tui.c`) recano il
-marcatore MIT, perché la decisione di progetto per questo repository è MIT.
-La copertura sui file che supportano commenti è ora 18/18.
+These are constraints, not descriptions of the current build:
 
-## Licenze che restano di terzi e non sono toccate
+- `libsynapse-core` is dynamically linked and remains a separately released
+  project. Its license must be confirmed distribution-compatible with the
+  owner-selected MIT policy **before a combined binary or package is
+  published**.
+- Generated Semantic Icons are an independent project and are **not relicensed
+  by this document**. Until that project carries an explicit compatible
+  license, **Files packages embedding those assets remain blocked**.
 
-La licenza MIT si applica al solo sorgente first-party di questo repository.
-Le dipendenze conservano la propria licenza, che non è sostituita né implicata:
+## Effect of the layered reorganisation
 
-- `libsynapse-corè — MIT (primo partito, repo separato)
-- `libarchivè — BSD-2-Clause (runtime)
-- `ncursesw` — MIT-like
-- Qt 6 (`qt6-basè, `qt6-declarativè) — LGPLv3 / GPLv3 doppia, usata via
-  linking dinamico per la GUI
-- `glibc`, `gcc`, strumenti di build — proprie licenze
-
-Nessun marchio, nome o materiale di terzi è stato incorporato.
-
-## Limiti di questa record
-
-- Le commit non sono firmate (`git log --format=%G?` → `N`): l'identità d'autore
-  risulta dai metadati Git, non da una firma verificata.
-- L'assenza di codice copiato è supportata dai controlli sopra, che sono
-  statici; non è una garanzia formale su tutto lo storico.
-- La migrazione **non** è stata applicata automaticamente agli altri repository:
-  i fork con licenza propria (Hyprland, Quickshell) e i repository che contengono
-  codice di terzi con licenze effettive non sono relicenziabili e restano
-  invariati.
+After this migration the source was divided into `core/`, `cli/` and `tui/`.
+The files listed above are the same files, moved: the split changed no function
+body and no license. The new translation units created by the split
+(`core/files_core.c`, `core/files_core.h`, `cli/main.c`, `tui/tui.c`,
+`tui/tui.h`) and the modules that arrived with the accepted typography line
+(`core/synapse_files_search.*`, `core/synapse_files_occupation.*`,
+`core/synapse_files_mounts.*`, `core/synapse_files_batch_rename.*`) carry the
+MIT marker. SPDX coverage is complete over the files that support comments and
+no active GPL marker remains in first-party source.

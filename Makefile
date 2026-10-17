@@ -6,7 +6,7 @@ BINDIR ?= $(PREFIX)/bin
 LIBDIR ?= $(PREFIX)/lib
 DATADIR ?= $(PREFIX)/share
 BUILD_DIR ?= build
-VERSION := 0.1.0-alpha.2
+VERSION := 0.2.0-alpha.20
 CPPFLAGS ?= -D_FORTIFY_SOURCE=3
 CFLAGS ?= -O2 -g -std=c11 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIE -march=x86-64 -mtune=generic
 CXXFLAGS ?= -O2 -g -std=c++17 -Wall -Wextra -Wpedantic -Werror -fstack-protector-strong -fPIC -march=x86-64 -mtune=generic
@@ -24,6 +24,7 @@ BUILD_GUI ?= auto
 PACKAGES := ncursesw libarchive
 GUI_PACKAGES := Qt6Core Qt6Gui Qt6Qml Qt6Quick Qt6QuickControls2
 GUI_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Test
+VIEWPORT_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Qml Qt6Quick
 GUI_CXX_COMPAT := $(if $(findstring clang,$(shell $(CXX) --version 2>/dev/null)),-Wno-c++26-extensions,)
 GUI_TEST_COMPAT := $(if $(findstring GCC,$(shell $(CXX) --version 2>/dev/null)),-Wno-sfinae-incomplete,)
 QMAKE6 ?= qmake6
@@ -31,6 +32,16 @@ QT6_LIBEXECS := $(shell $(QMAKE6) -query QT_HOST_LIBEXECS 2>/dev/null)
 MOC6 ?= $(QT6_LIBEXECS)/moc
 RCC6 ?= $(QT6_LIBEXECS)/rcc
 LRELEASE6 ?= lrelease6
+SEMANTIC_ICONS_ROOT ?=
+SEMANTIC_ICON_INDEX_SHA256 := 5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62
+SEMANTIC_ICON_IDS := action-back action-batch-rename action-close action-command-palette \
+	action-copy action-cut action-forward action-go-to action-grid-view action-hidden-hide \
+	action-hidden-show action-language action-list-view action-more action-new-file \
+	action-new-folder action-new-tab action-next-tab action-paste action-preview \
+	action-previous-tab action-refresh action-rename action-save-layout action-search \
+	action-sidebar action-split-pane action-swap-panes action-trash action-up file-archive \
+	file-audio file-code file-config file-document file-drive file-executable file-folder \
+	file-folder-open file-home file-image file-trash file-video
 GUI_DEPS_AVAILABLE := $(shell $(PKG_CONFIG) --exists $(GUI_PACKAGES) >/dev/null 2>&1 \
 	&& test -x "$(MOC6)" && test -x "$(RCC6)" && command -v "$(LRELEASE6)" >/dev/null 2>&1 \
 	&& echo 1 || echo 0)
@@ -44,7 +55,6 @@ GUI_ENABLED := 0
 else
 GUI_ENABLED := $(GUI_DEPS_AVAILABLE)
 endif
-
 ifeq ($(strip $(CORE_ROOT)),)
 CORE_CFLAGS := $(shell $(PKG_CONFIG) --cflags synapse-core)
 CORE_LIBS := $(shell $(PKG_CONFIG) --libs synapse-core)
@@ -58,25 +68,42 @@ CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE
 	-fdebug-prefix-map=$(abspath $(CORE_ROOT))=core \
 	-fmacro-prefix-map=$(abspath $(CORE_ROOT))=core,)
 
-SOURCES := cli/main.c tui/tui.c core/files_core.c core/synapse_files_ops.c core/synapse_files_archive.c
-HEADERS := core/files_core.h core/synapse_files_ops.h core/synapse_files_archive.h tui/tui.h
+SOURCES := cli/main.c tui/tui.c core/files_core.c core/synapse_files_ops.c core/synapse_files_archive.c \
+	core/synapse_files_batch_rename.c core/synapse_files_search.c \
+	core/synapse_files_occupation.c core/synapse_files_mounts.c
+HEADERS := core/files_core.h core/synapse_files_ops.h core/synapse_files_archive.h tui/tui.h \
+	core/synapse_files_batch_rename.h core/synapse_files_search.h \
+	core/synapse_files_occupation.h core/synapse_files_mounts.h
 LAYER_INCLUDES := -Icore -Itui
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
-GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/localization.cpp
-GUI_HEADERS := gui/backend.h gui/localization.h
-GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_localization.cpp
+GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp \
+	gui/typography.cpp
+GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h gui/typography.h
+GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
+	$(BUILD_DIR)/moc_localization.cpp $(BUILD_DIR)/moc_theme.cpp
 GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
+SEMANTIC_ICON_DIR := $(BUILD_DIR)/semantic-icons/soft/96
+SEMANTIC_ICON_INDEX := $(SEMANTIC_ICON_DIR)/consumer-index.json
+SEMANTIC_ICON_FILES := $(addprefix $(SEMANTIC_ICON_DIR)/,$(addsuffix .png,$(SEMANTIC_ICON_IDS)))
 GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
 GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
+VIEWPORT_TEST_BINARY := $(BUILD_DIR)/test-tree-viewport
+THEME_TEST_MOC := $(BUILD_DIR)/test_theme.moc
+THEME_TEST_BINARY := $(BUILD_DIR)/test-theme
+BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
+MOUNTS_TEST_BINARY := $(BUILD_DIR)/test-network-mounts
+SEARCH_PROBE := $(BUILD_DIR)/bounded-search-probe
+BENCHMARK_OUTPUT ?= .work/bounded-search-benchmark
+BENCHMARK_REPETITIONS ?= 7
 ALL_TARGETS := $(BINARY)
 ifeq ($(GUI_ENABLED),1)
 ALL_TARGETS += $(GUI_BINARY)
 endif
 
-.PHONY: all cli gui clean test install
+.PHONY: all cli gui clean test benchmark-search install
 all: $(ALL_TARGETS)
 cli: $(BINARY)
 
@@ -98,19 +125,43 @@ $(BINARY): $(SOURCES) $(HEADERS) | $(BUILD_DIR)
 $(BUILD_DIR)/moc_backend.cpp: gui/backend.h | $(BUILD_DIR)
 	"$(MOC6)" -f backend.h -o "$@" "$<"
 
+$(BUILD_DIR)/moc_workspace.cpp: gui/workspace.h | $(BUILD_DIR)
+	"$(MOC6)" -f workspace.h -o "$@" "$<"
+
 $(BUILD_DIR)/moc_localization.cpp: gui/localization.h | $(BUILD_DIR)
 	"$(MOC6)" -f localization.h -o "$@" "$<"
+
+$(BUILD_DIR)/moc_theme.cpp: gui/theme.h | $(BUILD_DIR)
+	"$(MOC6)" -f theme.h -o "$@" "$<"
 
 $(BUILD_DIR)/i18n/%.qm: gui/i18n/%.ts | $(BUILD_DIR)
 	install -d -m 0755 "$(BUILD_DIR)/i18n"
 	"$(LRELEASE6)" -silent -fail-on-unfinished -fail-on-invalid "$<" -qm "$@"
 
-$(GUI_QRC_FILE): gui/qml/Main.qml $(GUI_QM) | $(BUILD_DIR)
+$(SEMANTIC_ICON_INDEX): tools/prepare-semantic-icons.py | $(BUILD_DIR)
+	@test -n "$(strip $(SEMANTIC_ICONS_ROOT))" || { \
+		echo 'GUI builds require the pinned SEMANTIC_ICONS_ROOT $(SEMANTIC_ICON_INDEX_SHA256)' >&2; exit 1; }
+	/usr/bin/python3 tools/prepare-semantic-icons.py --input "$(abspath $(SEMANTIC_ICONS_ROOT))" \
+		--output "$(abspath $(SEMANTIC_ICON_DIR))"
+
+$(SEMANTIC_ICON_FILES): $(SEMANTIC_ICON_INDEX)
+	@test -f "$@"
+
+$(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
+		gui/qml/CommandPalette.qml gui/qml/ContextActions.qml \
+		gui/qml/RecursiveSearch.qml $(GUI_QM) $(SEMANTIC_ICON_INDEX) $(SEMANTIC_ICON_FILES) | $(BUILD_DIR)
 	printf '%s\n' '<!DOCTYPE RCC><RCC version="1.0"><qresource prefix="/">' \
 		'<file alias="qml/Main.qml">$(abspath gui/qml/Main.qml)</file>' \
+		'<file alias="qml/Workspace.qml">$(abspath gui/qml/Workspace.qml)</file>' \
+		'<file alias="qml/GoTo.qml">$(abspath gui/qml/GoTo.qml)</file>' \
+		'<file alias="qml/CommandPalette.qml">$(abspath gui/qml/CommandPalette.qml)</file>' \
+		'<file alias="qml/ContextActions.qml">$(abspath gui/qml/ContextActions.qml)</file>' \
+		'<file alias="qml/RecursiveSearch.qml">$(abspath gui/qml/RecursiveSearch.qml)</file>' \
 		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
 		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
-		'</qresource></RCC>' >"$@"
+		'<file alias="semantic-icons/consumer-index.json">$(abspath $(SEMANTIC_ICON_INDEX))</file>' \
+		$(foreach icon,$(SEMANTIC_ICON_IDS),'<file alias="semantic-icons/soft/96/$(icon).png">$(abspath $(SEMANTIC_ICON_DIR)/$(icon).png)</file>' \
+		) '</qresource></RCC>' >"$@"
 
 $(GUI_RCC): $(GUI_QRC_FILE) | $(BUILD_DIR)
 	"$(RCC6)" -o "$@" "$<"
@@ -121,22 +172,68 @@ $(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $
 		$(GUI_SOURCES) $(GUI_MOC) $(GUI_RCC) $(LDFLAGS) \
 		$$( $(PKG_CONFIG) --libs $(GUI_PACKAGES) )
 
+$(SEARCH_PROBE): tools/bounded-search-probe.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) -o "$@" "$<" $(LDFLAGS)
+
+$(BATCH_TEST_BINARY): tests/test_batch_rename.c src/synapse_files_batch_rename.c \
+		src/synapse_files_batch_rename.h src/synapse_files_ops.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
+		-o "$@" tests/test_batch_rename.c src/synapse_files_batch_rename.c \
+		$(LDFLAGS) $(CORE_LIBS)
+
+$(MOUNTS_TEST_BINARY): tests/test_network_mounts.c src/synapse_files_mounts.c \
+		src/synapse_files_mounts.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
+		-o "$@" tests/test_network_mounts.c src/synapse_files_mounts.c $(LDFLAGS)
+
 $(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
 	"$(MOC6)" -o "$@" "$<"
 
-$(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h \
-		$(BUILD_DIR)/moc_backend.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
+$(THEME_TEST_MOC): tests/test_theme.cpp | $(BUILD_DIR)
+	"$(MOC6)" -o "$@" "$<"
+
+$(GUI_TEST_BINARY): tests/test_gui_backend.cpp gui/backend.cpp gui/backend.h gui/workspace.cpp gui/workspace.h \
+		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp $(GUI_TEST_MOC) $(BINARY) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) -Igui -I$(BUILD_DIR) \
 		$$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
-		tests/test_gui_backend.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
+		tests/test_gui_backend.cpp gui/backend.cpp gui/workspace.cpp \
+		$(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
-test: $(ALL_TARGETS) $(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY),)
+$(VIEWPORT_TEST_BINARY): tests/test_tree_viewport.cpp gui/backend.cpp gui/backend.h \
+		$(BUILD_DIR)/moc_backend.cpp $(BINARY) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) -Igui -I$(BUILD_DIR) \
+		$$( $(PKG_CONFIG) --cflags $(VIEWPORT_TEST_PACKAGES) ) -o "$@" \
+		tests/test_tree_viewport.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(VIEWPORT_TEST_PACKAGES) )
+
+$(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h gui/typography.cpp \
+		gui/typography.h $(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
+		-Igui -I$(BUILD_DIR) $$( $(PKG_CONFIG) --cflags $(GUI_TEST_PACKAGES) ) -o "$@" \
+		tests/test_theme.cpp gui/theme.cpp gui/typography.cpp $(BUILD_DIR)/moc_theme.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
+
+test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
+		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
+ifeq ($(GUI_ENABLED),1)
+	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
+endif
+	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
+	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
+	"$(abspath $(MOUNTS_TEST_BINARY))"
 	$(TEST_ENV) ./tests/run.sh "$(abspath $(BINARY))" \
 		$(if $(filter 1,$(GUI_ENABLED)),"$(abspath $(GUI_BINARY))",)
 ifeq ($(GUI_ENABLED),1)
 	$(TEST_ENV) SYNAPSE_FILES_TEST_BACKEND="$(abspath $(BINARY))" "$(abspath $(GUI_TEST_BINARY))"
+	$(TEST_ENV) LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+		"$(abspath $(VIEWPORT_TEST_BINARY))" "$(abspath $(BINARY))"
+	$(TEST_ENV) QT_QPA_PLATFORM=offscreen "$(abspath $(THEME_TEST_BINARY))"
 endif
+
+benchmark-search: $(SEARCH_PROBE)
+	python3 tools/benchmark-bounded-search.py --probe "$(abspath $(SEARCH_PROBE))" \
+		--output "$(abspath $(BENCHMARK_OUTPUT))" --repetitions "$(BENCHMARK_REPETITIONS)"
 
 install: $(ALL_TARGETS)
 	install -D -m 0755 "$(BINARY)" "$(DESTDIR)$(BINDIR)/synapse-files"

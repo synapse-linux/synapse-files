@@ -1,0 +1,288 @@
+{
+  "bounds": {
+    "deadlinePassed": true,
+    "entryCapPassed": true,
+    "resultCapPassed": true
+  },
+  "cancellation": {
+    "deadlineHit": true,
+    "elapsedMicros": {
+      "maximum": 1008,
+      "median": 1003,
+      "minimum": 1002,
+      "p95": 1008
+    },
+    "emittedResultsMedian": 131,
+    "entryLimitHit": false,
+    "matchedEntriesMedian": 131,
+    "peakResidentKiB": {
+      "maximum": 2100,
+      "median": 2100,
+      "minimum": 2096
+    },
+    "resultLimitHit": false,
+    "runs": 7,
+    "scannedEntries": {
+      "maximum": 2825,
+      "median": 2105,
+      "minimum": 1241
+    }
+  },
+  "decision": {
+    "id": "defer-index-streaming-baseline-passes",
+    "indexImplementationAuthorized": false,
+    "reason": "Synthetic bounded streaming meets the provisional latency, memory, cap, and cancellation budgets."
+  },
+  "environment": {
+    "architecture": "x86_64",
+    "cacheMode": "warm-synthetic-metadata",
+    "fixtureStorage": "/var/tmp",
+    "kernel": "7.1.8-1-cachyos",
+    "memoryMetric": "/proc/self/status:VmHWM"
+  },
+  "generatedAt": "2026-08-29T06:52:49.608466Z",
+  "probeVersion": "0.1.0",
+  "profiles": [
+    {
+      "directoryCount": 32,
+      "entryCount": 2080,
+      "filesPerDirectory": 64,
+      "id": "small",
+      "scenarios": {
+        "entryCap500": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 348,
+            "median": 147,
+            "minimum": 144,
+            "p95": 348
+          },
+          "emittedResultsMedian": 31,
+          "entryLimitHit": true,
+          "matchedEntriesMedian": 31,
+          "peakResidentKiB": {
+            "maximum": 2084,
+            "median": 2080,
+            "minimum": 2080
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 500,
+            "median": 500,
+            "minimum": 500
+          }
+        },
+        "full": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 1009,
+            "median": 856,
+            "minimum": 649,
+            "p95": 1009
+          },
+          "emittedResultsMedian": 128,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 128,
+          "peakResidentKiB": {
+            "maximum": 2080,
+            "median": 2080,
+            "minimum": 2080
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 2080,
+            "median": 2080,
+            "minimum": 2080
+          }
+        },
+        "resultCap64": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 481,
+            "median": 429,
+            "minimum": 321,
+            "p95": 481
+          },
+          "emittedResultsMedian": 64,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 64,
+          "peakResidentKiB": {
+            "maximum": 2084,
+            "median": 2080,
+            "minimum": 2080
+          },
+          "resultLimitHit": true,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 1025,
+            "median": 1025,
+            "minimum": 1025
+          }
+        }
+      }
+    },
+    {
+      "directoryCount": 128,
+      "entryCount": 16512,
+      "filesPerDirectory": 128,
+      "id": "medium",
+      "scenarios": {
+        "entryCap500": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 486,
+            "median": 247,
+            "minimum": 153,
+            "p95": 486
+          },
+          "emittedResultsMedian": 31,
+          "entryLimitHit": true,
+          "matchedEntriesMedian": 31,
+          "peakResidentKiB": {
+            "maximum": 2092,
+            "median": 2088,
+            "minimum": 2088
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 500,
+            "median": 500,
+            "minimum": 500
+          }
+        },
+        "full": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 13085,
+            "median": 11700,
+            "minimum": 6438,
+            "p95": 13085
+          },
+          "emittedResultsMedian": 1024,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 1024,
+          "peakResidentKiB": {
+            "maximum": 2092,
+            "median": 2088,
+            "minimum": 2060
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 16512,
+            "median": 16512,
+            "minimum": 16512
+          }
+        },
+        "resultCap64": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 497,
+            "median": 469,
+            "minimum": 419,
+            "p95": 497
+          },
+          "emittedResultsMedian": 64,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 64,
+          "peakResidentKiB": {
+            "maximum": 2092,
+            "median": 2088,
+            "minimum": 2084
+          },
+          "resultLimitHit": true,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 1017,
+            "median": 1017,
+            "minimum": 1017
+          }
+        }
+      }
+    },
+    {
+      "directoryCount": 256,
+      "entryCount": 65792,
+      "filesPerDirectory": 256,
+      "id": "large",
+      "scenarios": {
+        "entryCap500": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 262,
+            "median": 244,
+            "minimum": 154,
+            "p95": 262
+          },
+          "emittedResultsMedian": 32,
+          "entryLimitHit": true,
+          "matchedEntriesMedian": 32,
+          "peakResidentKiB": {
+            "maximum": 2104,
+            "median": 2100,
+            "minimum": 2096
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 500,
+            "median": 500,
+            "minimum": 500
+          }
+        },
+        "full": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 56789,
+            "median": 52415,
+            "minimum": 51236,
+            "p95": 56789
+          },
+          "emittedResultsMedian": 4096,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 4096,
+          "peakResidentKiB": {
+            "maximum": 2104,
+            "median": 2100,
+            "minimum": 2100
+          },
+          "resultLimitHit": false,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 65792,
+            "median": 65792,
+            "minimum": 65792
+          }
+        },
+        "resultCap64": {
+          "deadlineHit": false,
+          "elapsedMicros": {
+            "maximum": 934,
+            "median": 412,
+            "minimum": 311,
+            "p95": 934
+          },
+          "emittedResultsMedian": 64,
+          "entryLimitHit": false,
+          "matchedEntriesMedian": 64,
+          "peakResidentKiB": {
+            "maximum": 2100,
+            "median": 2100,
+            "minimum": 2096
+          },
+          "resultLimitHit": true,
+          "runs": 7,
+          "scannedEntries": {
+            "maximum": 1013,
+            "median": 1013,
+            "minimum": 1013
+          }
+        }
+      }
+    }
+  ],
+  "schema": "synapse.files.search-benchmark-report/v1"
+}

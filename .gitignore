@@ -1,5 +1,7 @@
-/build/
+/build*/
 /.work/
 *.o
 *.tar.*
 *.pkg.tar.*
+__pycache__/
+*.pyc
