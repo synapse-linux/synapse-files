@@ -34,15 +34,26 @@ derivato da terzi.
   `SPDX-License-Identifier: MIT`. Copertura ora 14/14 sui file che supportano
   commenti.
 
+## Effetto della riorganizzazione a livelli
+
+Dopo questa migrazione il sorgente è stato suddiviso in `core/`, `cli/` e
+`tui/`. I file marcati qui sopra sono gli stessi, spostati: la suddivisione
+non ha modificato alcun corpo di funzione e non ha cambiato la licenza.
+
+I file nuovi creati da quella suddivisione (`core/files_core.c`,
+`core/files_core.h`, `cli/main.c`, `tui/tui.h`, `tui/tui.c`) recano il
+marcatore MIT, perché la decisione di progetto per questo repository è MIT.
+La copertura sui file che supportano commenti è ora 18/18.
+
 ## Licenze che restano di terzi e non sono toccate
 
 La licenza MIT si applica al solo sorgente first-party di questo repository.
 Le dipendenze conservano la propria licenza, che non è sostituita né implicata:
 
-- `libsynapse-core` — MIT (primo partito, repo separato)
-- `libarchive` — BSD-2-Clause (runtime)
+- `libsynapse-corè — MIT (primo partito, repo separato)
+- `libarchivè — BSD-2-Clause (runtime)
 - `ncursesw` — MIT-like
-- Qt 6 (`qt6-base`, `qt6-declarative`) — LGPLv3 / GPLv3 doppia, usata via
+- Qt 6 (`qt6-basè, `qt6-declarativè) — LGPLv3 / GPLv3 doppia, usata via
   linking dinamico per la GUI
 - `glibc`, `gcc`, strumenti di build — proprie licenze
 

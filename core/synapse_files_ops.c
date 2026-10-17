@@ -120,14 +120,33 @@ static int destination_for_source(const synapse_file_plan *plan, size_t index,
     return 0;
 }
 
-static int action_supported(const char *action) {
-    static const char *const actions[] = {
-        "mkdir", "touch", "rename", "copy", "move", "trash", "restore", "delete",
-        "extract", "archive"
+/* Unica fonte di verita' per la politica delle azioni: ogni azione e' una riga.
+ * Aggiungere un'azione significa aggiungere una riga, non modificare piu' rami. */
+typedef struct {
+    const char *action;
+    unsigned char single_operand;    /* accetta esattamente un elemento */
+    unsigned char needs_destination; /* richiede --to DEST */
+    unsigned char destructive;       /* irreversibile o quasi */
+} synapse_file_action_rule;
+
+static const synapse_file_action_rule *action_rule(const char *action) {
+    static const synapse_file_action_rule rules[] = {
+        /* azione     singolo  --to  distruttiva */
+        { "mkdir",   1, 0, 0 },
+        { "touch",   1, 0, 0 },
+        { "rename",  1, 1, 1 },
+        { "copy",    0, 1, 0 },
+        { "move",    0, 1, 1 },
+        { "trash",   0, 0, 1 },
+        { "restore", 0, 0, 1 },
+        { "delete",  0, 0, 1 },
+        { "extract", 1, 1, 0 },
+        { "archive", 0, 1, 0 },
     };
-    for (size_t i = 0; i < sizeof(actions) / sizeof(actions[0]); i++)
-        if (strcmp(action, actions[i]) == 0) return 1;
-    return 0;
+    if (!action) return NULL;
+    for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); i++)
+        if (strcmp(action, rules[i].action) == 0) return &rules[i];
+    return NULL;
 }
 
 static uint64_t fnv_update(uint64_t hash, const char *text) {
@@ -279,7 +298,8 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
                             const char *destination, synapse_file_plan *plan,
                             char *error, size_t error_size) {
     memset(plan, 0, sizeof(*plan));
-    if (!action || !action_supported(action)) {
+    const synapse_file_action_rule *rule = action_rule(action);
+    if (!rule) {
         set_error(error, error_size, "azione non supportata: %s", action ? action : "");
         errno = EINVAL;
         return -1;
@@ -287,23 +307,17 @@ int synapse_file_plan_build(const char *action, const char *const *operands, siz
     if (!operand_count || operand_count > SYNAPSE_FILES_MAX_OPERANDS) {
         set_error(error, error_size, "numero di elementi non valido"); errno = E2BIG; return -1;
     }
-    if ((strcmp(action, "mkdir") == 0 || strcmp(action, "touch") == 0
-         || strcmp(action, "rename") == 0 || strcmp(action, "extract") == 0)
-        && operand_count != 1) {
+    if (rule->single_operand && operand_count != 1) {
         set_error(error, error_size, "%s richiede un elemento", action); errno = EINVAL; return -1;
     }
-    int needs_destination = strcmp(action, "copy") == 0 || strcmp(action, "move") == 0
-        || strcmp(action, "rename") == 0 || strcmp(action, "extract") == 0
-        || strcmp(action, "archive") == 0;
-    if (needs_destination != !!destination) {
+    if (rule->needs_destination != !!destination) {
         set_error(error, error_size, "%s richiede --to DEST", action); errno = EINVAL; return -1;
     }
     if (strcmp(action, "archive") == 0 && !synapse_archive_destination_supported(destination)) {
         set_error(error, error_size, "formato archivio non supportato"); errno = EINVAL; return -1;
     }
     snprintf(plan->action, sizeof(plan->action), "%s", action);
-    plan->destructive = strcmp(action, "move") == 0 || strcmp(action, "trash") == 0
-        || strcmp(action, "restore") == 0 || strcmp(action, "delete") == 0 || strcmp(action, "rename") == 0;
+    plan->destructive = rule->destructive;
 
     for (size_t i = 0; i < operand_count; i++) {
         char normalized[SYNAPSE_PATH_MAX];

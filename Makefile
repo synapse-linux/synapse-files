@@ -58,8 +58,9 @@ CORE_REPRO_FLAGS = $(if $(strip $(CORE_ROOT)),-ffile-prefix-map=$(abspath $(CORE
 	-fdebug-prefix-map=$(abspath $(CORE_ROOT))=core \
 	-fmacro-prefix-map=$(abspath $(CORE_ROOT))=core,)
 
-SOURCES := src/synapse_files.c src/synapse_files_ops.c src/synapse_files_archive.c
-HEADERS := src/synapse_files_ops.h src/synapse_files_archive.h
+SOURCES := cli/main.c tui/tui.c core/files_core.c core/synapse_files_ops.c core/synapse_files_archive.c
+HEADERS := core/files_core.h core/synapse_files_ops.h core/synapse_files_archive.h tui/tui.h
+LAYER_INCLUDES := -Icore -Itui
 BINARY := $(BUILD_DIR)/synapse-files
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/localization.cpp
@@ -91,7 +92,7 @@ $(BUILD_DIR):
 
 $(BINARY): $(SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CFLAGS) $(REPRO_FLAGS) \
-		$(CORE_REPRO_FLAGS) $(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" $(SOURCES) \
+		$(LAYER_INCLUDES) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" $(SOURCES) \
 		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
 
 $(BUILD_DIR)/moc_backend.cpp: gui/backend.h | $(BUILD_DIR)

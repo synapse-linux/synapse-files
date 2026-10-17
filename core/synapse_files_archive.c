@@ -46,6 +46,15 @@ static int archive_failure(char *error, size_t error_size, struct archive *archi
     return -1;
 }
 
+/* Chiusura unica: close e free vanno sempre in coppia, e il risultato di close
+ * non deve essere perso. Sostituisce coppie ripetute in tutto il file. */
+static int close_reader(struct archive *reader) {
+    if (!reader) return ARCHIVE_OK;
+    int result = archive_read_close(reader);
+    archive_read_free(reader);
+    return result;
+}
+
 static int rename_no_replace(const char *source, const char *destination) {
 #ifdef SYS_renameat2
     if (syscall(SYS_renameat2, AT_FDCWD, source, AT_FDCWD, destination, RENAME_NOREPLACE) == 0)
@@ -185,12 +194,10 @@ int synapse_archive_probe(const char *path, char *error, size_t error_size) {
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
         archive_failure(error, error_size, reader, "lettura archivio");
-        archive_read_close(reader);
-        archive_read_free(reader);
+        close_reader(reader);
         return -1;
     }
-    int close_result = archive_read_close(reader);
-    archive_read_free(reader);
+    int close_result = close_reader(reader);
     if (close_result != ARCHIVE_OK) { set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1; }
     return 0;
 }
@@ -204,8 +211,7 @@ int synapse_archive_preview_read(const char *path, synapse_archive_preview *prev
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
         archive_failure(error, error_size, reader, "lettura archivio");
-        archive_read_close(reader);
-        archive_read_free(reader);
+        close_reader(reader);
         return -1;
     }
     snprintf(preview->format, sizeof(preview->format), "%s",
@@ -244,12 +250,10 @@ int synapse_archive_preview_read(const char *path, synapse_archive_preview *prev
     if (result == ARCHIVE_OK) preview->truncated = 1;
     else if (result != ARCHIVE_EOF) {
         archive_failure(error, error_size, reader, "lettura archivio");
-        archive_read_close(reader);
-        archive_read_free(reader);
+        close_reader(reader);
         return -1;
     }
-    int close_result = archive_read_close(reader);
-    archive_read_free(reader);
+    int close_result = close_reader(reader);
     if (close_result != ARCHIVE_OK) { set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1; }
     return 0;
 }
@@ -278,8 +282,7 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     int result = archive_read_next_header(reader, &entry);
     if (result != ARCHIVE_OK && result != ARCHIVE_EOF) {
         archive_failure(error, error_size, reader, "lettura archivio");
-        archive_read_close(reader);
-        archive_read_free(reader);
+        close_reader(reader);
         return -1;
     }
     char *document = NULL;
@@ -287,7 +290,7 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
     FILE *output = stdout;
     if (json) {
         output = open_memstream(&document, &document_size);
-        if (!output) { archive_read_close(reader); archive_read_free(reader); return -1; }
+        if (!output) { close_reader(reader); return -1; }
         fputs("{\"schema\":\"synapse.files.archive/v1\",\"path\":", output);
         synapse_json_string(output, path);
         fputs(",\"format\":", output);
@@ -347,16 +350,14 @@ int synapse_archive_list(const char *path, int json, char *error, size_t error_s
             set_error(error, error_size, "archivio oltre il limite di %u elementi", ARCHIVE_LIST_LIMIT);
             errno = E2BIG;
         } else archive_failure(error, error_size, reader, "lettura archivio");
-        archive_read_close(reader);
-        archive_read_free(reader);
+        close_reader(reader);
         return -1;
     }
     if (json) fprintf(output, "],\"entryCount\":%zu,\"unsafeCount\":%zu,\"totalBytes\":%llu}\n",
                       count, unsafe_count, (unsigned long long)total);
     else fprintf(output, "Elementi: %zu · non sicuri: %zu · dimensione dichiarata: %llu byte\n",
                  count, unsafe_count, (unsigned long long)total);
-    int close_result = archive_read_close(reader);
-    archive_read_free(reader);
+    int close_result = close_reader(reader);
     if (close_result != ARCHIVE_OK) {
         if (json) { fclose(output); free(document); }
         set_error(error, error_size, "chiusura archivio fallita"); errno = EIO; return -1;
