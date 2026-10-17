@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: MIT */
 #ifndef SYNAPSE_FILES_ARCHIVE_H
 #define SYNAPSE_FILES_ARCHIVE_H
 
