@@ -227,23 +227,47 @@ if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
   printf 'hidden\n' >"$work/tui-root/.hidden-test"
   printf 'int main(void) { return 0; }\n' >"$work/tui-root/example.c"
   printf 'ncreated\nCREA 1\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
-    SYNAPSE_FILES_ICONS=nerd TERM=xterm-256color script -qfec "'$binary' tui '$work/tui-root' --hidden" /dev/null \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=nerd TERM=xterm-256color \
+    script -qfec "'$binary' tui '$work/tui-root' --hidden" /dev/null \
     >"$work/tui.log" 2>&1
   [[ -d $work/tui-root/created ]]
   grep -aFq '.hidden-test' "$work/tui.log"
   grep -aFq '' "$work/tui.log"
 
+  # The codeset is a capability gate, not a preference: when the session
+  # cannot carry UTF-8 every style must degrade to the same clean ASCII
+  # output. ncursesw replaces non-ASCII bytes with garbage under a non-UTF-8
+  # locale, so emitting a requested glyph there would corrupt the listing.
+  icon_c_style() {
+    printf 'q' | env HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
+      LC_ALL=C ${1:+SYNAPSE_FILES_ICONS=$1} TERM=xterm-256color \
+      timeout 60 script -qfec "'$binary' tui '$work/tui-root' --hidden" /dev/null 2>&1
+  }
+  icon_c_style nerd  >"$work/icon-c-nerd.log"
+  icon_c_style ascii >"$work/icon-c-ascii.log"
+  icon_c_style ""    >"$work/icon-c-default.log"
+  grep -aqF '.hidden-test' "$work/icon-c-nerd.log"
+  cmp "$work/icon-c-nerd.log" "$work/icon-c-ascii.log"
+  cmp "$work/icon-c-nerd.log" "$work/icon-c-default.log"
+  python - "$work/icon-c-nerd.log" <<'PY'
+import sys
+value = open(sys.argv[1], "rb").read()
+assert b".hidden-test" in value, "icon degradation probe rendered nothing"
+assert not any(byte > 0x7F for byte in value), \
+    "a non-UTF-8 session emitted raw high bytes instead of clean ASCII"
+PY
+
   mkdir -p "$work/tui-sidebar-start"
   printf 'must remain\n' >"$work/tui-sidebar-start/selected.txt"
   printf 'reached through Places\n' >"$work/tui-home/left-column.txt"
   printf '\td\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
-    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
     script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
     >"$work/tui-sidebar.log" 2>&1
   [[ -f $work/tui-sidebar-start/selected.txt ]]
   grep -aFq 'left-column.txt' "$work/tui-sidebar.log"
   printf '\033OD\nq' | HOME="$work/tui-home" XDG_DATA_HOME="$work/tui-data" \
-    SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
+    LANG=C.UTF-8 LC_ALL=C.UTF-8 SYNAPSE_FILES_ICONS=ascii TERM=xterm-256color \
     script -qfec "stty cols 100 rows 30; '$binary' tui '$work/tui-sidebar-start'" /dev/null \
     >"$work/tui-sidebar-left.log" 2>&1
   grep -aFq 'left-column.txt' "$work/tui-sidebar-left.log"
