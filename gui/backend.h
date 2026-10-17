@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: MIT
 #ifndef SYNAPSE_FILES_GUI_BACKEND_H
 #define SYNAPSE_FILES_GUI_BACKEND_H
 
