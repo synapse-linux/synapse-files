@@ -222,6 +222,12 @@ for document in "$mkdir_apply" "$touch_apply" "$rename_apply" "$copy_apply" "$mo
   python -c 'import json,sys; v=json.load(sys.stdin); assert v["schema"]=="synapse.files.apply/v1" and v["appliedCount"]>=1' <<<"$document"
 done
 
+# caratterizzazione del TUI: rete minima prima di spostare codice
+if [[ -z ${ASAN_OPTIONS:-} ]]; then
+  here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+  python3 -B "$here/test_tui_characterization.py" "$binary"
+fi
+
 if command -v script >/dev/null && [[ -z ${ASAN_OPTIONS:-} ]]; then
   mkdir -p "$work/tui-home" "$work/tui-root"
   printf 'hidden\n' >"$work/tui-root/.hidden-test"
