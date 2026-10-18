@@ -290,30 +290,23 @@ static tui_color_pair entry_color_pair(const file_entry *entry) {
     return TUI_COLOR_MUTED;
 }
 
-static void draw_files(WINDOW *window, browser *state) {
-    int height, width;
-    getmaxyx(window, height, width);
-    char title[256];
+/* Titolo e scroll dell'elenco file: estratti da draw_files. Il calcolo dello
+ * scroll e' una funzione pura perche' e' una decisione, non disegno: un errore
+ * di clamp non emerge dai flussi del terminale se non in condizioni di bordo, e
+ * qui puo' essere affermato senza terminale. */
+static void files_title(const browser *state, char *title, size_t title_size) {
     const char *base = strrchr(state->cwd, '/');
-    snprintf(title, sizeof(title), "%.220s%s", base && base[1] ? base + 1 : state->cwd,
+    snprintf(title, title_size, "%.220s%s", base && base[1] ? base + 1 : state->cwd,
              state->filter[0] ? " | search" : "");
-    panel_title(window, state, title, state->focus == TUI_FOCUS_FILES,
-                TUI_COLOR_ACCENT);
-    int visible = height - 2;
-    if (visible <= 0) return;
-    if (!state->directory.count) {
-        const char *empty = state->show_hidden
-            ? " Empty directory"
-            : " No visible files | press . to show hidden files";
-        mvwaddnstr(window, 2, 1, empty, width - 2);
-        return;
-    }
-    if (state->selected < state->scroll) state->scroll = state->selected;
-    if (state->selected >= state->scroll + (size_t)visible) state->scroll = state->selected - (size_t)visible + 1;
+}
 
-    for (int row = 0; row < visible; row++) {
-        size_t index = state->scroll + (size_t)row;
-        if (index >= state->directory.count) break;
+static size_t files_scroll_for(size_t selected, size_t scroll, int visible) {
+    if (selected < scroll) scroll = selected;
+    if (selected >= scroll + (size_t)visible) scroll = selected - (size_t)visible + 1;
+    return scroll;
+}
+
+static void draw_file_row(WINDOW *window, int row, int width, size_t index, browser *state) {
         file_entry *entry = &state->directory.items[index];
         char size_text[32];
         human_size(entry->info.st_size, size_text, sizeof(size_text));
@@ -358,9 +351,32 @@ static void draw_files(WINDOW *window, browser *state) {
             mvwaddnstr(window, row + 1, width - 10, size_text, 9);
             wattroff(window, size_attributes);
         }
-    }
 }
 
+static void draw_files(WINDOW *window, browser *state) {
+    int height, width;
+    getmaxyx(window, height, width);
+    char title[256];
+    files_title(state, title, sizeof(title));
+    panel_title(window, state, title, state->focus == TUI_FOCUS_FILES,
+                TUI_COLOR_ACCENT);
+    int visible = height - 2;
+    if (visible <= 0) return;
+    if (!state->directory.count) {
+        const char *empty = state->show_hidden
+            ? " Empty directory"
+            : " No visible files | press . to show hidden files";
+        mvwaddnstr(window, 2, 1, empty, width - 2);
+        return;
+    }
+    state->scroll = files_scroll_for(state->selected, state->scroll, visible);
+
+    for (int row = 0; row < visible; row++) {
+        size_t index = state->scroll + (size_t)row;
+        if (index >= state->directory.count) break;
+        draw_file_row(window, row, width, index, state);
+    }
+}
 static void preview_line(WINDOW *window, int row, int width, const char *label, const char *value) {
     if (row >= getmaxy(window) - 1) return;
     char line[SYNAPSE_PATH_MAX + 128];
@@ -369,15 +385,12 @@ static void preview_line(WINDOW *window, int row, int width, const char *label, 
     mvwaddnstr(window, row, 1, line, width - 2);
 }
 
-static void draw_preview(WINDOW *window, const browser *state) {
-    int height, width;
-    getmaxyx(window, height, width);
-    panel_title(window, state, "Preview", 0, TUI_COLOR_IMAGE);
-    if (!state->directory.count || state->selected >= state->directory.count) {
-        preview_line(window, 2, width, "", "No item selected");
-        return;
-    }
-    const file_entry *entry = &state->directory.items[state->selected];
+/* Intestazione, archivio e contenuto del pannello Preview: estratti da
+ * draw_preview. I `return;` del ramo archivio diventano `return 1`, cioe'
+ * "contenuto gia' disegnato": il codice originale usciva dalla funzione intera
+ * dopo aver disegnato l'archivio, e questo e' l'unico modo di conservarlo. */
+static void preview_identity(WINDOW *window, int width, const browser *state,
+                             const file_entry *entry) {
     char size_text[64];
     human_size(entry->info.st_size, size_text, sizeof(size_text));
     preview_line(window, 1, width, "Name: ", entry->name);
@@ -400,8 +413,10 @@ static void draw_preview(WINDOW *window, const browser *state) {
     struct tm local;
     if (localtime_r(&entry->info.st_mtime, &local)) strftime(modified, sizeof(modified), "%Y-%m-%d %H:%M", &local);
     preview_line(window, 6, width, "Modified: ", modified);
-    if (!S_ISREG(entry->info.st_mode) || height <= 9) return;
+}
 
+static int preview_archive(WINDOW *window, int width, int height, const file_entry *entry) {
+    (void)height;
     if (strcmp(synapse_file_semantic_icon(entry->name, entry->info.st_mode), "package-x-generic") == 0) {
         synapse_archive_preview archive_preview;
         char archive_error[256] = "";
@@ -423,10 +438,14 @@ static void draw_preview(WINDOW *window, const browser *state) {
                 truncate_text(archive_preview.items[i], width - 4);
                 mvwaddnstr(window, row++, 2, archive_preview.items[i], width - 4);
             }
-            return;
+            return 1;
         }
     }
 
+    return 0;
+}
+
+static void preview_content(WINDOW *window, int width, int height, const file_entry *entry) {
     size_t size = 0;
     char *content = synapse_read_file(entry->path, PREVIEW_LIMIT, &size);
     if (!content) {
@@ -448,6 +467,20 @@ static void draw_preview(WINDOW *window, const browser *state) {
     free(content);
 }
 
+static void draw_preview(WINDOW *window, const browser *state) {
+    int height, width;
+    getmaxyx(window, height, width);
+    panel_title(window, state, "Preview", 0, TUI_COLOR_IMAGE);
+    if (!state->directory.count || state->selected >= state->directory.count) {
+        preview_line(window, 2, width, "", "No item selected");
+        return;
+    }
+    const file_entry *entry = &state->directory.items[state->selected];
+    preview_identity(window, width, state, entry);
+    if (!S_ISREG(entry->info.st_mode) || height <= 9) return;
+    if (preview_archive(window, width, height, entry)) return;
+    preview_content(window, width, height, entry);
+}
 static void draw_footer(const browser *state) {
     int row = LINES - 1;
     move(row, 0);
