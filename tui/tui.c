@@ -1043,40 +1043,68 @@ static int tui_handle_mouse(int key, const tui_layout *l, browser *state) {
     return 1;
 }
 
+/* Decisioni di movimento della selezione. Il passo di pagina era il letterale 10
+ * ripetuto in due casi distinti: qui diventa un nome, e l'aritmetica con overflow
+ * size_t e' affermata una volta sola.
+ * Il pannello Places ripeteva la stessa aritmetica in un proprio switch: ora i due
+ * pannelli condividono tui_move_index, col passo passato come parametro. */
+#define TUI_PAGE_STEP 10u
+
+static size_t tui_index_next(size_t selected, size_t count) {
+    return selected + 1u < count ? selected + 1u : selected;
+}
+
+static size_t tui_index_down(size_t selected, size_t count, size_t step) {
+    if (count == 0u) return 0u;
+    return selected + step < count ? selected + step : count - 1u;
+}
+
+static size_t tui_index_up(size_t selected, size_t step) {
+    return selected > step ? selected - step : 0u;
+}
+
+static size_t tui_move_index(int key, size_t selected, size_t count, size_t step) {
+    switch (key) {
+    case 'j': case KEY_DOWN: return tui_index_next(selected, count);
+    case 'k': case KEY_UP: return tui_index_up(selected, 1u);
+    case 'g': return 0u;
+    case 'G': return count != 0u ? count - 1u : selected;
+    case KEY_NPAGE: return tui_index_down(selected, count, step);
+    case KEY_PPAGE: return tui_index_up(selected, step);
+    default: return selected;
+    }
+}
+
+/* I due wrapper fissano il passo di ciascun pannello: sono loro, non il singolo
+ * tasto, la superficie usata dai siti di chiamata, e sono teste headless. */
+static size_t files_move_index(int key, size_t selected, size_t count) {
+    return tui_move_index(key, selected, count, TUI_PAGE_STEP);
+}
+
+static size_t places_move_index(int key, size_t selected, size_t count, int body_height) {
+    const size_t page = body_height > 2 ? (size_t)(body_height - 2) : 1u;
+    return tui_move_index(key, selected, count, page);
+}
+
+
 static int tui_handle_places_key(int key, const tui_layout *l, browser *state) {
     const int body_height = l->body_height;
     if (state->focus == TUI_FOCUS_PLACES) {
-        size_t page = body_height > 2 ? (size_t)(body_height - 2) : 1;
         switch (key) {
         case 27:
             state->focus = TUI_FOCUS_FILES;
             break;
-        case 'j': case KEY_DOWN:
-            if (state->place_selected + 1 < state->place_count) state->place_selected++;
-            break;
-        case 'k': case KEY_UP:
-            if (state->place_selected > 0) state->place_selected--;
+        case 'j': case KEY_DOWN: case 'k': case KEY_UP: case 'g': case 'G':
+        case KEY_NPAGE: case KEY_PPAGE:
+            state->place_selected = places_move_index(key, state->place_selected, state->place_count, body_height);
             break;
         case 'l': case 'o': case KEY_RIGHT: case '\n': case KEY_ENTER:
             activate_selected_place(state);
             break;
-        case 'g':
-            state->place_selected = 0;
-            break;
-        case 'G':
-            if (state->place_count) state->place_selected = state->place_count - 1;
-            break;
-        case KEY_NPAGE:
-            if (state->place_count) {
-                size_t last = state->place_count - 1;
-                state->place_selected = state->place_selected + page < last
-                    ? state->place_selected + page : last;
-            }
-            break;
-        case KEY_PPAGE:
-            state->place_selected = state->place_selected > page
-                ? state->place_selected - page : 0;
-            break;
+
+
+
+
         default:
             break;
         }
@@ -1095,7 +1123,7 @@ static void tui_handle_files_key(int key, const tui_layout *l, browser *state, i
         break;
     case ' ':
         toggle_mark(state);
-        if (state->selected + 1 < state->directory.count) state->selected++;
+        state->selected = tui_index_next(state->selected, state->directory.count);
         break;
     case 'A': tui_mark_all(state); break;
     case 'c': case KEY_F(5):
@@ -1114,12 +1142,11 @@ static void tui_handle_files_key(int key, const tui_layout *l, browser *state, i
     case 'D': case KEY_SDC: tui_selected_action(state, "delete"); break;
     case 'u': tui_restore(state); break;
     case 'o': enter_selected(state); break;
-    case 'j': case KEY_DOWN:
-        if (state->selected + 1 < state->directory.count) state->selected++;
+    case 'j': case KEY_DOWN: case 'k': case KEY_UP: case 'g': case 'G':
+    case KEY_NPAGE: case KEY_PPAGE:
+        state->selected = files_move_index(key, state->selected, state->directory.count);
         break;
-    case 'k': case KEY_UP:
-        if (state->selected > 0) state->selected--;
-        break;
+
     case 'l': case KEY_RIGHT: case '\n': case KEY_ENTER:
         enter_selected(state);
         break;
@@ -1138,12 +1165,10 @@ static void tui_handle_files_key(int key, const tui_layout *l, browser *state, i
         state->show_hidden = !state->show_hidden;
         browser_reload(state);
         break;
-    case 'g': state->selected = 0; break;
-    case 'G': if (state->directory.count) state->selected = state->directory.count - 1; break;
-    case KEY_NPAGE:
-        state->selected = state->directory.count ? (state->selected + 10 < state->directory.count ? state->selected + 10 : state->directory.count - 1) : 0;
-        break;
-    case KEY_PPAGE: state->selected = state->selected > 10 ? state->selected - 10 : 0; break;
+
+
+
+
     default: break;
     }
 }
