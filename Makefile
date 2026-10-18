@@ -237,7 +237,6 @@ $(TUI_SCROLL_TEST_BINARY): tests/test_tui_scroll.c $(TUI_SCROLL_SRCS) $(HEADERS)
 
 test-tui-mouse: $(TUI_MOUSE_TEST_BINARY)
 	$(TEST_ENV) "$(abspath $(TUI_MOUSE_TEST_BINARY))"
-	$(TEST_ENV) "$(abspath $(TUI_SCROLL_TEST_BINARY))"
 
 test-tui-scroll: $(TUI_SCROLL_TEST_BINARY)
 	$(TEST_ENV) "$(abspath $(TUI_SCROLL_TEST_BINARY))"
@@ -248,6 +247,7 @@ ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
 endif
 	$(TEST_ENV) "$(abspath $(TUI_MOUSE_TEST_BINARY))"
+	$(TEST_ENV) "$(abspath $(TUI_SCROLL_TEST_BINARY))"
 	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
 	"$(abspath $(MOUNTS_TEST_BINARY))"
