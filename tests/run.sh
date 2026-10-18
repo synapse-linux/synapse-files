@@ -1218,7 +1218,7 @@ PY
 
 # La geometria del mouse del TUI va affermata qui: un terminale disponibile dai
 # test non recapita KEY_MOUSE, quindi nessun flusso pty pu' coprirla.
-for tui_test in test-tui-mouse test-tui-scroll; do
+for tui_test in test-tui-mouse test-tui-scroll test-tui-dir-color; do
   if [ -f "$source_root/Makefile" ] && make -C "$source_root" -n "$tui_test" >/dev/null 2>&1; then
     make -C "$source_root" "$tui_test" >"$work/$tui_test.log" 2>&1 || {
       echo "TUI $tui_test failed" >&2

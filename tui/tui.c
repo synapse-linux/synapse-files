@@ -246,23 +246,28 @@ static int extension_in(const char *name, const char *const *extensions, size_t 
     return 0;
 }
 
+/* Nomi di directory reali: sono dati confrontati, non presentazione, quindi
+ * restano locale-neutrali e includono le varianti XDG in italiano. Le etichette
+ * mostrate all'utente seguono invece la politica en_US. */
+static tui_color_pair dir_color_for_name(const char *name) {
+    if (synapse_ascii_casecmp(name, "Pictures") == 0
+        || synapse_ascii_casecmp(name, "Immagini") == 0) return TUI_COLOR_IMAGE;
+    if (synapse_ascii_casecmp(name, "Music") == 0
+        || synapse_ascii_casecmp(name, "Musica") == 0) return TUI_COLOR_AUDIO;
+    if (synapse_ascii_casecmp(name, "Videos") == 0
+        || synapse_ascii_casecmp(name, "Video") == 0) return TUI_COLOR_VIDEO;
+    if (synapse_ascii_casecmp(name, "Documents") == 0
+        || synapse_ascii_casecmp(name, "Documenti") == 0) return TUI_COLOR_DOCUMENT;
+    if (synapse_ascii_casecmp(name, "Downloads") == 0
+        || synapse_ascii_casecmp(name, "Download") == 0) return TUI_COLOR_EXECUTABLE;
+    if (strcmp(name, ".config") == 0) return TUI_COLOR_CONFIG;
+    if (strcmp(name, ".git") == 0 || synapse_ascii_casecmp(name, "src") == 0)
+        return TUI_COLOR_CODE;
+    return TUI_COLOR_FOLDER;
+}
+
 static tui_color_pair entry_color_pair(const file_entry *entry) {
-    if (S_ISDIR(entry->info.st_mode)) {
-        if (synapse_ascii_casecmp(entry->name, "Pictures") == 0
-            || synapse_ascii_casecmp(entry->name, "Pictures") == 0) return TUI_COLOR_IMAGE;
-        if (synapse_ascii_casecmp(entry->name, "Music") == 0
-            || synapse_ascii_casecmp(entry->name, "Musica") == 0) return TUI_COLOR_AUDIO;
-        if (synapse_ascii_casecmp(entry->name, "Videos") == 0
-            || synapse_ascii_casecmp(entry->name, "Video") == 0) return TUI_COLOR_VIDEO;
-        if (synapse_ascii_casecmp(entry->name, "Documents") == 0
-            || synapse_ascii_casecmp(entry->name, "Documents") == 0) return TUI_COLOR_DOCUMENT;
-        if (synapse_ascii_casecmp(entry->name, "Downloads") == 0
-            || synapse_ascii_casecmp(entry->name, "Download") == 0) return TUI_COLOR_EXECUTABLE;
-        if (strcmp(entry->name, ".config") == 0) return TUI_COLOR_CONFIG;
-        if (strcmp(entry->name, ".git") == 0 || synapse_ascii_casecmp(entry->name, "src") == 0)
-            return TUI_COLOR_CODE;
-        return TUI_COLOR_FOLDER;
-    }
+    if (S_ISDIR(entry->info.st_mode)) return dir_color_for_name(entry->name);
     if (S_ISLNK(entry->info.st_mode)) return TUI_COLOR_LINK;
     if (!S_ISREG(entry->info.st_mode)) return TUI_COLOR_MUTED;
     if (entry->info.st_mode & 0111) return TUI_COLOR_EXECUTABLE;
@@ -395,7 +400,7 @@ static void preview_identity(WINDOW *window, int width, const browser *state,
     human_size(entry->info.st_size, size_text, sizeof(size_text));
     preview_line(window, 1, width, "Name: ", entry->name);
     preview_line(window, 2, width, "Type: ", file_kind(entry->info.st_mode));
-    mvwaddnstr(window, 3, 1, "Icona:", width - 2);
+    mvwaddnstr(window, 3, 1, "Icon:", width - 2);
     const char *preview_icon = synapse_file_tui_icon(entry->name, entry->info.st_mode,
                                                       state->icon_style);
     chtype preview_icon_attributes = tui_attributes(state, entry_color_pair(entry), A_BOLD);
