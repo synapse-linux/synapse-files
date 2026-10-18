@@ -76,6 +76,10 @@ HEADERS := core/files_core.h core/synapse_files_ops.h core/synapse_files_archive
 	core/synapse_files_occupation.h core/synapse_files_mounts.h
 LAYER_INCLUDES := -Icore -Itui
 BINARY := $(BUILD_DIR)/synapse-files
+TUI_MOUSE_TEST_BINARY := $(BUILD_DIR)/test-tui-mouse
+# Il test include tui.c per raggiungere le sue funzioni statiche, quindi tui.c
+# e il main CLI restano fuori dalla lista di link: altrimenti simboli duplicati.
+TUI_MOUSE_SRCS := $(filter-out cli/main.c tui/tui.c,$(SOURCES))
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp \
 	gui/typography.cpp
@@ -103,7 +107,7 @@ ifeq ($(GUI_ENABLED),1)
 ALL_TARGETS += $(GUI_BINARY)
 endif
 
-.PHONY: all cli gui clean test benchmark-search install
+.PHONY: all cli gui clean test test-tui-mouse benchmark-search install
 all: $(ALL_TARGETS)
 cli: $(BINARY)
 
@@ -214,11 +218,23 @@ $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h gui/typogra
 		tests/test_theme.cpp gui/theme.cpp gui/typography.cpp $(BUILD_DIR)/moc_theme.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(GUI_TEST_PACKAGES) )
 
-test: $(ALL_TARGETS) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
+$(TUI_MOUSE_TEST_BINARY): tests/test_tui_mouse.c $(TUI_MOUSE_SRCS) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) \
+		$(LAYER_INCLUDES) $(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" \
+		tests/test_tui_mouse.c $(TUI_MOUSE_SRCS) \
+		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
+
+# Test eseguibile senza il gate degli icone semantiche: la geometria del mouse
+# del TUI non dipende dal GUI e va affermata anche quando il GUI non e' buildabile.
+test-tui-mouse: $(TUI_MOUSE_TEST_BINARY)
+	$(TEST_ENV) "$(abspath $(TUI_MOUSE_TEST_BINARY))"
+
+test: $(ALL_TARGETS) $(TUI_MOUSE_TEST_BINARY) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
 		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
 ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
 endif
+	$(TEST_ENV) "$(abspath $(TUI_MOUSE_TEST_BINARY))"
 	./tests/test_bounded_search.sh "$(abspath $(SEARCH_PROBE))"
 	$(TEST_ENV) "$(abspath $(BATCH_TEST_BINARY))"
 	"$(abspath $(MOUNTS_TEST_BINARY))"

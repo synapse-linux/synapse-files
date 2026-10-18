@@ -802,6 +802,314 @@ static tui_palette initialize_tui_palette(void) {
     return palette;
 }
 
+/* Layout, rendering e distribuzione dei tasti, estratti da run_tui: la funzione
+ * originale aveva 248 righe e 34 blocchi. L'ordine degli effetti collaterali e'
+ * quello preesistente, non riordinato: layout, creazione finestre, draw,
+ * wnoutrefresh in sequenza, doupdate, getch, distruzione finestre, poi il tasto.
+ * I `continue` del ciclo diventano `return 1` e il chiamante continua il ciclo:
+ * il flusso di controllo resta identico all'originale. */
+typedef struct {
+    int body_height;
+    int places_width;
+    int preview_width;
+    int files_width;
+    int places_available;
+} tui_layout;
+
+typedef struct {
+    WINDOW *places;
+    WINDOW *files;
+    WINDOW *preview;
+} tui_windows;
+
+static tui_layout tui_compute_layout(browser *state) {
+    int body_height = LINES > 2 ? LINES - 1 : 1;
+    int places_width = 0;
+    if (COLS >= 90) {
+        places_width = COLS / 6;
+        if (places_width < 18) places_width = 18;
+    } else if (COLS >= 58) {
+        places_width = 16;
+    }
+    int preview_width = COLS >= 90 ? COLS * 36 / 100 : (COLS >= 70 ? COLS / 3 : 0);
+    int files_width = COLS - places_width - preview_width;
+    if (files_width < 1) files_width = 1;
+    int places_available = places_width > 0 && state->place_count > 0;
+    if (!places_available && state->focus == TUI_FOCUS_PLACES) state->focus = TUI_FOCUS_FILES;
+    tui_layout l;
+    l.body_height = body_height;
+    l.places_width = places_width;
+    l.preview_width = preview_width;
+    l.files_width = files_width;
+    l.places_available = places_available;
+    return l;
+}
+
+static tui_windows tui_render(const tui_layout *l, browser *state) {
+    const int body_height = l->body_height;
+    const int places_width = l->places_width;
+    const int preview_width = l->preview_width;
+    const int files_width = l->files_width;
+    WINDOW *places_window = places_width ? newwin(body_height, places_width, 0, 0) : NULL;
+    WINDOW *files_window = newwin(body_height, files_width, 0, places_width);
+    WINDOW *preview_window = preview_width ? newwin(body_height, preview_width, 0, places_width + files_width) : NULL;
+    if (places_window) draw_places(places_window, state);
+    draw_files(files_window, state);
+    if (preview_window) draw_preview(preview_window, state);
+    draw_footer(state);
+    wnoutrefresh(stdscr);
+    if (places_window) wnoutrefresh(places_window);
+    wnoutrefresh(files_window);
+    if (preview_window) wnoutrefresh(preview_window);
+    doupdate();
+    tui_windows w;
+    w.places = places_window;
+    w.files = files_window;
+    w.preview = preview_window;
+    return w;
+}
+
+static void tui_destroy_windows(tui_windows *w) {
+    if (w->places) delwin(w->places);
+    if (w->files) delwin(w->files);
+    if (w->preview) delwin(w->preview);
+    w->places = w->files = w->preview = NULL;
+}
+
+static int tui_handle_filter(int key, browser *state) {
+    if (state->filtering) {
+        if (key == 27 || key == '\n' || key == KEY_ENTER) {
+            state->filtering = 0;
+            curs_set(0);
+        } else if (key == KEY_BACKSPACE || key == 127 || key == '\b') {
+            if (state->filter_length) state->filter[--state->filter_length] = '\0';
+            browser_reload(state);
+        } else if (key >= 32 && key < 127 && state->filter_length < FILTER_MAX) {
+            state->filter[state->filter_length++] = (char)key;
+            state->filter[state->filter_length] = '\0';
+            browser_reload(state);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+/* Regione del mouse a partire dalla sola coordinata x: decisione pura, perche'
+ * il terminale del test non puo' recapitare eventi KEY_MOUSE. Erano le stesse
+ * due condizioni ripetute tre volte, ed e' esattamente qui che una riduzione da
+ * in_places a places_available avrebbe spostato la selezione dei Luoghi quando
+ * si ruota la rotellina sopra l'elenco dei file. */
+enum { TUI_REGION_NONE = 0, TUI_REGION_PLACES = 1, TUI_REGION_FILES = 2 };
+
+static int tui_mouse_region(int x, const tui_layout *l) {
+    if (l->places_available && x >= 0 && x < l->places_width) return TUI_REGION_PLACES;
+    if (x >= l->places_width && x < l->places_width + l->files_width) return TUI_REGION_FILES;
+    return TUI_REGION_NONE;
+}
+
+static size_t tui_row_index(size_t scroll, int y, size_t count) {
+    /* la riga 0 e' l'intestazione: i contenuti partono da y = 1 */
+    size_t index = scroll + (size_t)(y - 1);
+    return index < count ? index : (size_t)-1;
+}
+
+static int tui_mouse_double_click(const MEVENT *event, const tui_layout *l, browser *state) {
+    int region = tui_mouse_region(event->x, l);
+    if (region == TUI_REGION_PLACES) {
+        size_t index = tui_row_index(state->place_scroll, event->y, state->place_count);
+        if (index != (size_t)-1) {
+            state->place_selected = index;
+            activate_selected_place(state);
+        }
+        return 1;
+    }
+    if (region == TUI_REGION_FILES) {
+        size_t index = tui_row_index(state->scroll, event->y, state->directory.count);
+        if (index != (size_t)-1) {
+            state->focus = TUI_FOCUS_FILES;
+            state->selected = index;
+            enter_selected(state);
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static int tui_mouse_single_click(const MEVENT *event, const tui_layout *l, browser *state) {
+    int region = tui_mouse_region(event->x, l);
+    if (region == TUI_REGION_PLACES) {
+        size_t index = tui_row_index(state->place_scroll, event->y, state->place_count);
+        if (index != (size_t)-1) {
+            state->place_selected = index;
+            state->focus = TUI_FOCUS_PLACES;
+            (void)change_directory(state, state->places[index].path);
+            state->focus = TUI_FOCUS_PLACES;
+        }
+        return 1;
+    }
+    if (region == TUI_REGION_FILES) {
+        size_t index = tui_row_index(state->scroll, event->y, state->directory.count);
+        if (index != (size_t)-1) {
+            state->focus = TUI_FOCUS_FILES;
+            state->selected = index;
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void tui_mouse_wheel(int up, int in_places, const tui_layout *l, browser *state) {
+    (void)l;
+    /* in_places arriva dal chiamante perche' dipende dalla coordinata x del
+     * puntatore, non solo dall'esistenza del pannello: la condizione originale
+     * era in_places, e ridurla a places_available avrebbe spostato la selezione
+     * dei Luoghi anche ruotando sopra l'elenco dei file */
+    if (in_places) {
+        state->focus = TUI_FOCUS_PLACES;
+        if (up) {
+            if (state->place_selected > 0) state->place_selected--;
+        } else if (state->place_selected + 1 < state->place_count) {
+            state->place_selected++;
+        }
+        return;
+    }
+    state->focus = TUI_FOCUS_FILES;
+    if (up) {
+        if (state->selected > 0) state->selected--;
+    } else if (state->selected + 1 < state->directory.count) {
+        state->selected++;
+    }
+}
+
+static int tui_handle_mouse(int key, const tui_layout *l, browser *state) {
+    const int body_height = l->body_height;
+    if (key != KEY_MOUSE) return 0;
+    MEVENT event;
+    if (getmouse(&event) != OK) return 1;
+    if ((event.bstate & BUTTON1_DOUBLE_CLICKED) && event.y > 0 && event.y < body_height) {
+        (void)tui_mouse_double_click(&event, l, state);
+        return 1;
+    }
+    if ((event.bstate & BUTTON1_CLICKED) && event.y > 0 && event.y < body_height) {
+        (void)tui_mouse_single_click(&event, l, state);
+        return 1;
+    }
+    if (event.bstate & BUTTON4_PRESSED) {
+        tui_mouse_wheel(1, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
+        return 1;
+    }
+    if (event.bstate & BUTTON5_PRESSED) {
+        tui_mouse_wheel(0, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
+        return 1;
+    }
+    return 1;
+}
+
+static int tui_handle_places_key(int key, const tui_layout *l, browser *state) {
+    const int body_height = l->body_height;
+    if (state->focus == TUI_FOCUS_PLACES) {
+        size_t page = body_height > 2 ? (size_t)(body_height - 2) : 1;
+        switch (key) {
+        case 27:
+            state->focus = TUI_FOCUS_FILES;
+            break;
+        case 'j': case KEY_DOWN:
+            if (state->place_selected + 1 < state->place_count) state->place_selected++;
+            break;
+        case 'k': case KEY_UP:
+            if (state->place_selected > 0) state->place_selected--;
+            break;
+        case 'l': case 'o': case KEY_RIGHT: case '\n': case KEY_ENTER:
+            activate_selected_place(state);
+            break;
+        case 'g':
+            state->place_selected = 0;
+            break;
+        case 'G':
+            if (state->place_count) state->place_selected = state->place_count - 1;
+            break;
+        case KEY_NPAGE:
+            if (state->place_count) {
+                size_t last = state->place_count - 1;
+                state->place_selected = state->place_selected + page < last
+                    ? state->place_selected + page : last;
+            }
+            break;
+        case KEY_PPAGE:
+            state->place_selected = state->place_selected > page
+                ? state->place_selected - page : 0;
+            break;
+        default:
+            break;
+        }
+        return 1;
+    }
+
+    return 0;
+}
+
+static void tui_handle_files_key(int key, const tui_layout *l, browser *state, int *running) {
+    const int places_available = l->places_available;
+    switch (key) {
+    case 27:
+        if (state->marked_count) clear_marks(state);
+        else *running = 0;
+        break;
+    case ' ':
+        toggle_mark(state);
+        if (state->selected + 1 < state->directory.count) state->selected++;
+        break;
+    case 'A': tui_mark_all(state); break;
+    case 'c': case KEY_F(5):
+        if (clipboard_set(state, 0) != 0) snprintf(state->message, sizeof(state->message), "No items to copy");
+        break;
+    case 'x': case KEY_F(6):
+        if (clipboard_set(state, 1) != 0) snprintf(state->message, sizeof(state->message), "No items to move");
+        break;
+    case 'p': tui_paste(state); break;
+    case 'r': case KEY_F(2): tui_rename(state); break;
+    case 'n': case KEY_F(7): tui_create(state, 1); break;
+    case 'N': tui_create(state, 0); break;
+    case 'a': tui_create_archive(state); break;
+    case 'e': tui_extract(state); break;
+    case 'd': case KEY_F(8): tui_selected_action(state, "trash"); break;
+    case 'D': case KEY_SDC: tui_selected_action(state, "delete"); break;
+    case 'u': tui_restore(state); break;
+    case 'o': enter_selected(state); break;
+    case 'j': case KEY_DOWN:
+        if (state->selected + 1 < state->directory.count) state->selected++;
+        break;
+    case 'k': case KEY_UP:
+        if (state->selected > 0) state->selected--;
+        break;
+    case 'l': case KEY_RIGHT: case '\n': case KEY_ENTER:
+        enter_selected(state);
+        break;
+    case KEY_LEFT:
+        if (places_available) state->focus = TUI_FOCUS_PLACES;
+        else parent_directory(state);
+        break;
+    case 'h': case KEY_BACKSPACE:
+        parent_directory(state);
+        break;
+    case '/':
+        state->filtering = 1;
+        curs_set(1);
+        break;
+    case '.':
+        state->show_hidden = !state->show_hidden;
+        browser_reload(state);
+        break;
+    case 'g': state->selected = 0; break;
+    case 'G': if (state->directory.count) state->selected = state->directory.count - 1; break;
+    case KEY_NPAGE:
+        state->selected = state->directory.count ? (state->selected + 10 < state->directory.count ? state->selected + 10 : state->directory.count - 1) : 0;
+        break;
+    case KEY_PPAGE: state->selected = state->selected > 10 ? state->selected - 10 : 0; break;
+    default: break;
+    }
+}
+
 int run_tui(const char *initial_path, int initial_hidden) {
     setlocale(LC_ALL, "");
     browser state = {0};
@@ -826,57 +1134,14 @@ int run_tui(const char *initial_path, int initial_hidden) {
     mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
     set_escdelay(25);
     state.palette = initialize_tui_palette();
-
     int running = 1;
     while (running) {
         erase();
-        int body_height = LINES > 2 ? LINES - 1 : 1;
-        int places_width = 0;
-        if (COLS >= 90) {
-            places_width = COLS / 6;
-            if (places_width < 18) places_width = 18;
-        } else if (COLS >= 58) {
-            places_width = 16;
-        }
-        int preview_width = COLS >= 90 ? COLS * 36 / 100 : (COLS >= 70 ? COLS / 3 : 0);
-        int files_width = COLS - places_width - preview_width;
-        if (files_width < 1) files_width = 1;
-        int places_available = places_width > 0 && state.place_count > 0;
-        if (!places_available && state.focus == TUI_FOCUS_PLACES) state.focus = TUI_FOCUS_FILES;
-
-        WINDOW *places_window = places_width ? newwin(body_height, places_width, 0, 0) : NULL;
-        WINDOW *files_window = newwin(body_height, files_width, 0, places_width);
-        WINDOW *preview_window = preview_width ? newwin(body_height, preview_width, 0, places_width + files_width) : NULL;
-        if (places_window) draw_places(places_window, &state);
-        draw_files(files_window, &state);
-        if (preview_window) draw_preview(preview_window, &state);
-        draw_footer(&state);
-        wnoutrefresh(stdscr);
-        if (places_window) wnoutrefresh(places_window);
-        wnoutrefresh(files_window);
-        if (preview_window) wnoutrefresh(preview_window);
-        doupdate();
-
+        tui_layout layout = tui_compute_layout(&state);
+        tui_windows windows = tui_render(&layout, &state);
         int key = getch();
-        if (places_window) delwin(places_window);
-        delwin(files_window);
-        if (preview_window) delwin(preview_window);
-
-        if (state.filtering) {
-            if (key == 27 || key == '\n' || key == KEY_ENTER) {
-                state.filtering = 0;
-                curs_set(0);
-            } else if (key == KEY_BACKSPACE || key == 127 || key == '\b') {
-                if (state.filter_length) state.filter[--state.filter_length] = '\0';
-                browser_reload(&state);
-            } else if (key >= 32 && key < 127 && state.filter_length < FILTER_MAX) {
-                state.filter[state.filter_length++] = (char)key;
-                state.filter[state.filter_length] = '\0';
-                browser_reload(&state);
-            }
-            continue;
-        }
-
+        tui_destroy_windows(&windows);
+        if (tui_handle_filter(key, &state)) continue;
         if (key == 'q') {
             running = 0;
             continue;
@@ -886,162 +1151,13 @@ int run_tui(const char *initial_path, int initial_hidden) {
             continue;
         }
         if (key == '\t' || key == KEY_BTAB) {
-            if (places_available) state.focus = state.focus == TUI_FOCUS_FILES
+            if (layout.places_available) state.focus = state.focus == TUI_FOCUS_FILES
                 ? TUI_FOCUS_PLACES : TUI_FOCUS_FILES;
             continue;
         }
-        if (key == KEY_MOUSE) {
-            MEVENT event;
-            if (getmouse(&event) != OK) continue;
-            int in_places = places_available && event.x >= 0 && event.x < places_width;
-            int in_files = event.x >= places_width && event.x < places_width + files_width;
-            if ((event.bstate & BUTTON1_DOUBLE_CLICKED) && event.y > 0 && event.y < body_height) {
-                if (in_places) {
-                    size_t index = state.place_scroll + (size_t)(event.y - 1);
-                    if (index < state.place_count) {
-                        state.place_selected = index;
-                        activate_selected_place(&state);
-                    }
-                } else if (in_files) {
-                    size_t index = state.scroll + (size_t)(event.y - 1);
-                    if (index < state.directory.count) {
-                        state.focus = TUI_FOCUS_FILES;
-                        state.selected = index;
-                        enter_selected(&state);
-                    }
-                }
-            } else if ((event.bstate & BUTTON1_CLICKED) && event.y > 0 && event.y < body_height) {
-                if (in_places) {
-                    size_t index = state.place_scroll + (size_t)(event.y - 1);
-                    if (index < state.place_count) {
-                        state.place_selected = index;
-                        state.focus = TUI_FOCUS_PLACES;
-                        (void)change_directory(&state, state.places[index].path);
-                        state.focus = TUI_FOCUS_PLACES;
-                    }
-                } else if (in_files) {
-                    size_t index = state.scroll + (size_t)(event.y - 1);
-                    if (index < state.directory.count) {
-                        state.focus = TUI_FOCUS_FILES;
-                        state.selected = index;
-                    }
-                }
-            } else if (event.bstate & BUTTON4_PRESSED) {
-                if (in_places) {
-                    state.focus = TUI_FOCUS_PLACES;
-                    if (state.place_selected > 0) state.place_selected--;
-                } else {
-                    state.focus = TUI_FOCUS_FILES;
-                    if (state.selected > 0) state.selected--;
-                }
-            } else if (event.bstate & BUTTON5_PRESSED) {
-                if (in_places) {
-                    state.focus = TUI_FOCUS_PLACES;
-                    if (state.place_selected + 1 < state.place_count) state.place_selected++;
-                } else {
-                    state.focus = TUI_FOCUS_FILES;
-                    if (state.selected + 1 < state.directory.count) state.selected++;
-                }
-            }
-            continue;
-        }
-
-        if (state.focus == TUI_FOCUS_PLACES) {
-            size_t page = body_height > 2 ? (size_t)(body_height - 2) : 1;
-            switch (key) {
-            case 27:
-                state.focus = TUI_FOCUS_FILES;
-                break;
-            case 'j': case KEY_DOWN:
-                if (state.place_selected + 1 < state.place_count) state.place_selected++;
-                break;
-            case 'k': case KEY_UP:
-                if (state.place_selected > 0) state.place_selected--;
-                break;
-            case 'l': case 'o': case KEY_RIGHT: case '\n': case KEY_ENTER:
-                activate_selected_place(&state);
-                break;
-            case 'g':
-                state.place_selected = 0;
-                break;
-            case 'G':
-                if (state.place_count) state.place_selected = state.place_count - 1;
-                break;
-            case KEY_NPAGE:
-                if (state.place_count) {
-                    size_t last = state.place_count - 1;
-                    state.place_selected = state.place_selected + page < last
-                        ? state.place_selected + page : last;
-                }
-                break;
-            case KEY_PPAGE:
-                state.place_selected = state.place_selected > page
-                    ? state.place_selected - page : 0;
-                break;
-            default:
-                break;
-            }
-            continue;
-        }
-
-        switch (key) {
-        case 27:
-            if (state.marked_count) clear_marks(&state);
-            else running = 0;
-            break;
-        case ' ':
-            toggle_mark(&state);
-            if (state.selected + 1 < state.directory.count) state.selected++;
-            break;
-        case 'A': tui_mark_all(&state); break;
-        case 'c': case KEY_F(5):
-            if (clipboard_set(&state, 0) != 0) snprintf(state.message, sizeof(state.message), "No items to copy");
-            break;
-        case 'x': case KEY_F(6):
-            if (clipboard_set(&state, 1) != 0) snprintf(state.message, sizeof(state.message), "No items to move");
-            break;
-        case 'p': tui_paste(&state); break;
-        case 'r': case KEY_F(2): tui_rename(&state); break;
-        case 'n': case KEY_F(7): tui_create(&state, 1); break;
-        case 'N': tui_create(&state, 0); break;
-        case 'a': tui_create_archive(&state); break;
-        case 'e': tui_extract(&state); break;
-        case 'd': case KEY_F(8): tui_selected_action(&state, "trash"); break;
-        case 'D': case KEY_SDC: tui_selected_action(&state, "delete"); break;
-        case 'u': tui_restore(&state); break;
-        case 'o': enter_selected(&state); break;
-        case 'j': case KEY_DOWN:
-            if (state.selected + 1 < state.directory.count) state.selected++;
-            break;
-        case 'k': case KEY_UP:
-            if (state.selected > 0) state.selected--;
-            break;
-        case 'l': case KEY_RIGHT: case '\n': case KEY_ENTER:
-            enter_selected(&state);
-            break;
-        case KEY_LEFT:
-            if (places_available) state.focus = TUI_FOCUS_PLACES;
-            else parent_directory(&state);
-            break;
-        case 'h': case KEY_BACKSPACE:
-            parent_directory(&state);
-            break;
-        case '/':
-            state.filtering = 1;
-            curs_set(1);
-            break;
-        case '.':
-            state.show_hidden = !state.show_hidden;
-            browser_reload(&state);
-            break;
-        case 'g': state.selected = 0; break;
-        case 'G': if (state.directory.count) state.selected = state.directory.count - 1; break;
-        case KEY_NPAGE:
-            state.selected = state.directory.count ? (state.selected + 10 < state.directory.count ? state.selected + 10 : state.directory.count - 1) : 0;
-            break;
-        case KEY_PPAGE: state.selected = state.selected > 10 ? state.selected - 10 : 0; break;
-        default: break;
-        }
+        if (tui_handle_mouse(key, &layout, &state)) continue;
+        if (tui_handle_places_key(key, &layout, &state)) continue;
+        tui_handle_files_key(key, &layout, &state, &running);
     }
 
     endwin();
