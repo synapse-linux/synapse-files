@@ -181,16 +181,16 @@ $(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $
 $(SEARCH_PROBE): tools/bounded-search-probe.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) -o "$@" "$<" $(LDFLAGS)
 
-$(BATCH_TEST_BINARY): tests/test_batch_rename.c src/synapse_files_batch_rename.c \
-		src/synapse_files_batch_rename.h src/synapse_files_ops.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
-		-o "$@" tests/test_batch_rename.c src/synapse_files_batch_rename.c \
+$(BATCH_TEST_BINARY): tests/test_batch_rename.c core/synapse_files_batch_rename.c \
+		core/synapse_files_batch_rename.h core/synapse_files_ops.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Icore \
+		-o "$@" tests/test_batch_rename.c core/synapse_files_batch_rename.c \
 		$(LDFLAGS) $(CORE_LIBS)
 
-$(MOUNTS_TEST_BINARY): tests/test_network_mounts.c src/synapse_files_mounts.c \
-		src/synapse_files_mounts.h | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Isrc \
-		-o "$@" tests/test_network_mounts.c src/synapse_files_mounts.c $(LDFLAGS)
+$(MOUNTS_TEST_BINARY): tests/test_network_mounts.c core/synapse_files_mounts.c \
+		core/synapse_files_mounts.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) $(CORE_CFLAGS) -Icore \
+		-o "$@" tests/test_network_mounts.c core/synapse_files_mounts.c $(LDFLAGS)
 
 $(GUI_TEST_MOC): tests/test_gui_backend.cpp | $(BUILD_DIR)
 	"$(MOC6)" -o "$@" "$<"
