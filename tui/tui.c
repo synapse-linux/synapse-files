@@ -996,53 +996,6 @@ static int tui_mouse_single_click(const MEVENT *event, const tui_layout *l, brow
     return 0;
 }
 
-static void tui_mouse_wheel(int up, int in_places, const tui_layout *l, browser *state) {
-    (void)l;
-    /* in_places arriva dal chiamante perche' dipende dalla coordinata x del
-     * puntatore, non solo dall'esistenza del pannello: la condizione originale
-     * era in_places, e ridurla a places_available avrebbe spostato la selezione
-     * dei Luoghi anche ruotando sopra l'elenco dei file */
-    if (in_places) {
-        state->focus = TUI_FOCUS_PLACES;
-        if (up) {
-            if (state->place_selected > 0) state->place_selected--;
-        } else if (state->place_selected + 1 < state->place_count) {
-            state->place_selected++;
-        }
-        return;
-    }
-    state->focus = TUI_FOCUS_FILES;
-    if (up) {
-        if (state->selected > 0) state->selected--;
-    } else if (state->selected + 1 < state->directory.count) {
-        state->selected++;
-    }
-}
-
-static int tui_handle_mouse(int key, const tui_layout *l, browser *state) {
-    const int body_height = l->body_height;
-    if (key != KEY_MOUSE) return 0;
-    MEVENT event;
-    if (getmouse(&event) != OK) return 1;
-    if ((event.bstate & BUTTON1_DOUBLE_CLICKED) && event.y > 0 && event.y < body_height) {
-        (void)tui_mouse_double_click(&event, l, state);
-        return 1;
-    }
-    if ((event.bstate & BUTTON1_CLICKED) && event.y > 0 && event.y < body_height) {
-        (void)tui_mouse_single_click(&event, l, state);
-        return 1;
-    }
-    if (event.bstate & BUTTON4_PRESSED) {
-        tui_mouse_wheel(1, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
-        return 1;
-    }
-    if (event.bstate & BUTTON5_PRESSED) {
-        tui_mouse_wheel(0, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
-        return 1;
-    }
-    return 1;
-}
-
 /* Decisioni di movimento della selezione. Il passo di pagina era il letterale 10
  * ripetuto in due casi distinti: qui diventa un nome, e l'aritmetica con overflow
  * size_t e' affermata una volta sola.
@@ -1086,6 +1039,54 @@ static size_t places_move_index(int key, size_t selected, size_t count, int body
     return tui_move_index(key, selected, count, page);
 }
 
+
+static void tui_mouse_wheel(int up, int in_places, const tui_layout *l, browser *state) {
+    (void)l;
+    /* in_places arriva dal chiamante perche' dipende dalla coordinata x del
+     * puntatore, non solo dall'esistenza del pannello: la condizione originale
+     * era in_places, e ridurla a places_available avrebbe spostato la selezione
+     * dei Luoghi anche ruotando sopra l'elenco dei file */
+    if (in_places) {
+        /* La rotellina muove la stessa selezione dei tasti: passa dalle stesse
+         * decisioni pure, perche' `sel > 0 ? sel - 1 : sel` e` max(sel-1, 0) cioe'
+         * tui_index_up(sel, 1), e `sel + 1 < count ? sel + 1 : sel` e`
+         * tui_index_next. Scritta a mano qui sarebbe un secondo punto da
+         * disallineare: e' gia' successo con places_available. */
+        state->focus = TUI_FOCUS_PLACES;
+        state->place_selected = up
+            ? tui_index_up(state->place_selected, 1u)
+            : tui_index_next(state->place_selected, state->place_count);
+        return;
+    }
+    state->focus = TUI_FOCUS_FILES;
+    state->selected = up
+        ? tui_index_up(state->selected, 1u)
+        : tui_index_next(state->selected, state->directory.count);
+}
+
+static int tui_handle_mouse(int key, const tui_layout *l, browser *state) {
+    const int body_height = l->body_height;
+    if (key != KEY_MOUSE) return 0;
+    MEVENT event;
+    if (getmouse(&event) != OK) return 1;
+    if ((event.bstate & BUTTON1_DOUBLE_CLICKED) && event.y > 0 && event.y < body_height) {
+        (void)tui_mouse_double_click(&event, l, state);
+        return 1;
+    }
+    if ((event.bstate & BUTTON1_CLICKED) && event.y > 0 && event.y < body_height) {
+        (void)tui_mouse_single_click(&event, l, state);
+        return 1;
+    }
+    if (event.bstate & BUTTON4_PRESSED) {
+        tui_mouse_wheel(1, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
+        return 1;
+    }
+    if (event.bstate & BUTTON5_PRESSED) {
+        tui_mouse_wheel(0, tui_mouse_region(event.x, l) == TUI_REGION_PLACES, l, state);
+        return 1;
+    }
+    return 1;
+}
 
 static int tui_handle_places_key(int key, const tui_layout *l, browser *state) {
     const int body_height = l->body_height;
