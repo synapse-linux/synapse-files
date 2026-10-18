@@ -77,9 +77,11 @@ HEADERS := core/files_core.h core/synapse_files_ops.h core/synapse_files_archive
 LAYER_INCLUDES := -Icore -Itui
 BINARY := $(BUILD_DIR)/synapse-files
 TUI_MOUSE_TEST_BINARY := $(BUILD_DIR)/test-tui-mouse
+TUI_SCROLL_TEST_BINARY := $(BUILD_DIR)/test-tui-scroll
 # Il test include tui.c per raggiungere le sue funzioni statiche, quindi tui.c
 # e il main CLI restano fuori dalla lista di link: altrimenti simboli duplicati.
 TUI_MOUSE_SRCS := $(filter-out cli/main.c tui/tui.c,$(SOURCES))
+TUI_SCROLL_SRCS := $(TUI_MOUSE_SRCS)
 GUI_BINARY := $(BUILD_DIR)/synapse-files-gui
 GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.cpp gui/theme.cpp \
 	gui/typography.cpp
@@ -107,7 +109,7 @@ ifeq ($(GUI_ENABLED),1)
 ALL_TARGETS += $(GUI_BINARY)
 endif
 
-.PHONY: all cli gui clean test test-tui-mouse benchmark-search install
+.PHONY: all cli gui clean test test-tui-mouse test-tui-scroll benchmark-search install
 all: $(ALL_TARGETS)
 cli: $(BINARY)
 
@@ -225,11 +227,22 @@ $(TUI_MOUSE_TEST_BINARY): tests/test_tui_mouse.c $(TUI_MOUSE_SRCS) $(HEADERS) | 
 		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
 
 # Test eseguibile senza il gate degli icone semantiche: la geometria del mouse
-# del TUI non dipende dal GUI e va affermata anche quando il GUI non e' buildabile.
+# e lo scroll dell'elenco non dipendono dal GUI e vanno affermati anche quando
+# il GUI non e' buildabile.
+$(TUI_SCROLL_TEST_BINARY): tests/test_tui_scroll.c $(TUI_SCROLL_SRCS) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(REPRO_FLAGS) $(CORE_REPRO_FLAGS) \
+		$(LAYER_INCLUDES) $(CORE_CFLAGS) $$( $(PKG_CONFIG) --cflags $(PACKAGES) ) -o "$@" \
+		tests/test_tui_scroll.c $(TUI_SCROLL_SRCS) \
+		$(LDFLAGS) $(CORE_LIBS) $$( $(PKG_CONFIG) --libs $(PACKAGES) )
+
 test-tui-mouse: $(TUI_MOUSE_TEST_BINARY)
 	$(TEST_ENV) "$(abspath $(TUI_MOUSE_TEST_BINARY))"
+	$(TEST_ENV) "$(abspath $(TUI_SCROLL_TEST_BINARY))"
 
-test: $(ALL_TARGETS) $(TUI_MOUSE_TEST_BINARY) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
+test-tui-scroll: $(TUI_SCROLL_TEST_BINARY)
+	$(TEST_ENV) "$(abspath $(TUI_SCROLL_TEST_BINARY))"
+
+test: $(ALL_TARGETS) $(TUI_MOUSE_TEST_BINARY) $(TUI_SCROLL_TEST_BINARY) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
 		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
 ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"

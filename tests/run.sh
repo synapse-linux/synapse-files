@@ -1218,13 +1218,15 @@ PY
 
 # La geometria del mouse del TUI va affermata qui: un terminale disponibile dai
 # test non recapita KEY_MOUSE, quindi nessun flusso pty pu' coprirla.
-if [ -f "$source_root/Makefile" ] && make -C "$source_root" -n test-tui-mouse >/dev/null 2>&1; then
-  make -C "$source_root" test-tui-mouse >"$work/tui-mouse.log" 2>&1 || {
-    echo 'TUI mouse geometry test failed' >&2
-    tail -20 "$work/tui-mouse.log" >&2
-    exit 1
-  }
-fi
+for tui_test in test-tui-mouse test-tui-scroll; do
+  if [ -f "$source_root/Makefile" ] && make -C "$source_root" -n "$tui_test" >/dev/null 2>&1; then
+    make -C "$source_root" "$tui_test" >"$work/$tui_test.log" 2>&1 || {
+      echo "TUI $tui_test failed" >&2
+      tail -20 "$work/$tui_test.log" >&2
+      exit 1
+    }
+  fi
+done
 
 puts='synapse-files tests: PASS'
 printf '%s\n' "$puts"
