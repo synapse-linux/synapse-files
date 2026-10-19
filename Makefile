@@ -90,17 +90,22 @@ GUI_SOURCES := gui/main.cpp gui/backend.cpp gui/workspace.cpp gui/localization.c
 GUI_HEADERS := gui/backend.h gui/workspace.h gui/localization.h gui/theme.h gui/typography.h
 GUI_MOC := $(BUILD_DIR)/moc_backend.cpp $(BUILD_DIR)/moc_workspace.cpp \
 	$(BUILD_DIR)/moc_localization.cpp $(BUILD_DIR)/moc_theme.cpp
-GUI_QM := $(BUILD_DIR)/i18n/synapse-files_en_US.qm $(BUILD_DIR)/i18n/synapse-files_it_IT.qm
+LOCALE_IDS := $(shell /usr/bin/python3 -c "import json;print(' '.join(v['synapseId'] for v in json.load(open('gui/i18n/locales.json'))['locales']))")
+GUI_QM := $(addprefix $(BUILD_DIR)/i18n/synapse-files_,$(addsuffix .qm,$(LOCALE_IDS)))
 SEMANTIC_ICON_DIR := $(BUILD_DIR)/semantic-icons/soft/96
 SEMANTIC_ICON_INDEX := $(SEMANTIC_ICON_DIR)/consumer-index.json
 SEMANTIC_ICON_FILES := $(addprefix $(SEMANTIC_ICON_DIR)/,$(addsuffix .png,$(SEMANTIC_ICON_IDS)))
 GUI_QRC_FILE := $(BUILD_DIR)/resources.qrc
+GUI_LOCALES_INC := gui/locales.inc
+GUI_LOCALES_INVENTORY := gui/i18n/locales.json
 GUI_RCC := $(BUILD_DIR)/qrc_resources.cpp
 GUI_TEST_MOC := $(BUILD_DIR)/test_gui_backend.moc
 GUI_TEST_BINARY := $(BUILD_DIR)/test-gui-backend
 VIEWPORT_TEST_BINARY := $(BUILD_DIR)/test-tree-viewport
 THEME_TEST_MOC := $(BUILD_DIR)/test_theme.moc
 THEME_TEST_BINARY := $(BUILD_DIR)/test-theme
+LOC_TEST_BINARY := $(BUILD_DIR)/test-localization
+LOC_TEST_PACKAGES := Qt6Core Qt6Gui Qt6Test Qt6Qml
 BATCH_TEST_BINARY := $(BUILD_DIR)/test-batch-rename
 MOUNTS_TEST_BINARY := $(BUILD_DIR)/test-network-mounts
 SEARCH_PROBE := $(BUILD_DIR)/bounded-search-probe
@@ -111,7 +116,7 @@ ifeq ($(GUI_ENABLED),1)
 ALL_TARGETS += $(GUI_BINARY)
 endif
 
-.PHONY: all cli gui clean test test-tui-mouse test-tui-scroll test-tui-dir-color benchmark-search install
+.PHONY: all cli gui clean test test-tui-mouse test-tui-scroll test-tui-dir-color i18n-check benchmark-search install
 all: $(ALL_TARGETS)
 cli: $(BINARY)
 
@@ -165,8 +170,8 @@ $(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
 		'<file alias="qml/CommandPalette.qml">$(abspath gui/qml/CommandPalette.qml)</file>' \
 		'<file alias="qml/ContextActions.qml">$(abspath gui/qml/ContextActions.qml)</file>' \
 		'<file alias="qml/RecursiveSearch.qml">$(abspath gui/qml/RecursiveSearch.qml)</file>' \
-		'<file alias="i18n/synapse-files_en_US.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_en_US.qm)</file>' \
-		'<file alias="i18n/synapse-files_it_IT.qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_it_IT.qm)</file>' \
+		$(foreach loc,$(LOCALE_IDS),'<file alias="i18n/synapse-files_$(loc).qm">$(abspath $(BUILD_DIR)/i18n/synapse-files_$(loc).qm)</file>' \
+		) \
 		'<file alias="semantic-icons/consumer-index.json">$(abspath $(SEMANTIC_ICON_INDEX))</file>' \
 		$(foreach icon,$(SEMANTIC_ICON_IDS),'<file alias="semantic-icons/soft/96/$(icon).png">$(abspath $(SEMANTIC_ICON_DIR)/$(icon).png)</file>' \
 		) '</qresource></RCC>' >"$@"
@@ -174,7 +179,7 @@ $(GUI_QRC_FILE): gui/qml/Main.qml gui/qml/Workspace.qml gui/qml/GoTo.qml \
 $(GUI_RCC): $(GUI_QRC_FILE) | $(BUILD_DIR)
 	"$(RCC6)" -o "$@" "$<"
 
-$(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(BINARY) | $(BUILD_DIR)
+$(GUI_BINARY): $(GUI_SOURCES) $(GUI_HEADERS) $(GUI_MOC) $(GUI_RCC) $(GUI_LOCALES_INC) $(BINARY) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) -DSYNAPSE_FILES_VERSION='"$(VERSION)"' $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) \
 		-Igui $$( $(PKG_CONFIG) --cflags $(GUI_PACKAGES) ) -o "$@" \
 		$(GUI_SOURCES) $(GUI_MOC) $(GUI_RCC) $(LDFLAGS) \
@@ -215,6 +220,13 @@ $(VIEWPORT_TEST_BINARY): tests/test_tree_viewport.cpp gui/backend.cpp gui/backen
 		tests/test_tree_viewport.cpp gui/backend.cpp $(BUILD_DIR)/moc_backend.cpp \
 		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(VIEWPORT_TEST_PACKAGES) )
 
+$(LOC_TEST_BINARY): tests/test_localization.cpp gui/localization.cpp gui/localization.h \
+		$(GUI_LOCALES_INC) $(BUILD_DIR)/moc_localization.cpp | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
+		-Igui -I$(BUILD_DIR) $$( $(PKG_CONFIG) --cflags $(LOC_TEST_PACKAGES) ) -o "$@" \
+		tests/test_localization.cpp gui/localization.cpp $(BUILD_DIR)/moc_localization.cpp \
+		$(LDFLAGS) $$( $(PKG_CONFIG) --libs $(LOC_TEST_PACKAGES) )
+
 $(THEME_TEST_BINARY): tests/test_theme.cpp gui/theme.cpp gui/theme.h gui/typography.cpp \
 		gui/typography.h $(BUILD_DIR)/moc_theme.cpp $(THEME_TEST_MOC) | $(BUILD_DIR)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(REPRO_FLAGS) $(GUI_CXX_COMPAT) $(GUI_TEST_COMPAT) \
@@ -254,8 +266,12 @@ test-tui-scroll: $(TUI_SCROLL_TEST_BINARY)
 test-tui-dir-color: $(TUI_DIR_COLOR_TEST_BINARY)
 	$(TEST_ENV) "$(abspath $(TUI_DIR_COLOR_TEST_BINARY))"
 
+i18n-check:
+	/usr/bin/python3 tools/catalogs.py --check
+
 test: $(ALL_TARGETS) $(TUI_MOUSE_TEST_BINARY) $(TUI_SCROLL_TEST_BINARY) $(TUI_DIR_COLOR_TEST_BINARY) $(SEARCH_PROBE) $(BATCH_TEST_BINARY) $(MOUNTS_TEST_BINARY) \
-		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY),)
+		$(if $(filter 1,$(GUI_ENABLED)),$(GUI_TEST_BINARY) $(VIEWPORT_TEST_BINARY) $(THEME_TEST_BINARY) $(LOC_TEST_BINARY),)
+	/usr/bin/python3 tools/catalogs.py --check
 ifeq ($(GUI_ENABLED),1)
 	/usr/bin/python3 tests/test_semantic_icons.py --pack "$(abspath $(SEMANTIC_ICONS_ROOT))"
 endif
@@ -272,6 +288,7 @@ ifeq ($(GUI_ENABLED),1)
 	$(TEST_ENV) LC_ALL=C.UTF-8 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
 		"$(abspath $(VIEWPORT_TEST_BINARY))" "$(abspath $(BINARY))"
 	$(TEST_ENV) QT_QPA_PLATFORM=offscreen "$(abspath $(THEME_TEST_BINARY))"
+	$(TEST_ENV) QT_QPA_PLATFORM=offscreen "$(abspath $(LOC_TEST_BINARY))"
 endif
 
 benchmark-search: $(SEARCH_PROBE)

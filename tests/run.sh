@@ -787,6 +787,50 @@ PY
       fi
     done
   done
+
+  # Pinned catalog smoke: every GUI locale sampled from the pinned inventory
+  # must load, render without QML diagnostics and produce a real frame.
+  # Unreviewed fallbacks are required to render byte-identically to en_US,
+  # which is what makes them honest placeholders rather than claimed
+  # translations. The authored it_IT catalog must change pixels, proving the
+  # catalogs are actually applied rather than merely present.
+  "python" - "$source_root/gui/i18n/locales.json" >"$work/pinned-sample.txt" <<'PY'
+import json,sys
+locales=[entry['synapseId'] for entry in json.load(open(sys.argv[1],encoding='utf-8'))['locales']]
+assert len(locales)==64, len(locales)
+authored={'en_US','it_IT'}
+fallbacks=[loc for loc in locales if loc not in authored]
+# Bare base, region variant, script modifier and an RTL language are sampled.
+wanted=[loc for loc in ('ar','de','sr@latin','zh_TW') if loc in fallbacks]
+assert len(wanted)==4, wanted
+print('\n'.join(['en_US','it_IT']+wanted+['zz']))
+PY
+  while read -r locale; do
+    (cd "$work" && XDG_CONFIG_HOME="$work/config-catalog/$locale" \
+      QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+      "$gui" --backend "$binary" --start "$hostile" --locale "$locale" \
+      --test-ready-timeout 10000 --test-window-size 1280x800 \
+      --test-screenshot "$work/catalog-$locale.png" \
+      >"$work/catalog-$locale.log" 2>&1) || {
+        echo "pinned catalog $locale exited non-zero" >&2
+        cat "$work/catalog-$locale.log" >&2; exit 1; }
+    if grep -Eq 'qrc:/qml/|ReferenceError|TypeError|is not a type|module .* is not installed|required propert' "$work/catalog-$locale.log"; then
+      cat "$work/catalog-$locale.log" >&2
+      exit 1
+    fi
+    [[ $(stat -c%s "$work/catalog-$locale.png" 2>/dev/null || echo 0) -gt 20000 ]] || {
+      echo "pinned catalog $locale produced no usable frame" >&2; exit 1; }
+  done <"$work/pinned-sample.txt"
+  while read -r locale; do
+    case "$locale" in en_US|it_IT) continue ;; esac
+    cmp -s "$work/catalog-en_US.png" "$work/catalog-$locale.png" || {
+      echo "locale $locale did not render the declared en_US fallback" >&2; exit 1; }
+  done <"$work/pinned-sample.txt"
+  if cmp -s "$work/catalog-en_US.png" "$work/catalog-it_IT.png"; then
+    echo 'authored it_IT catalog rendered identical to en_US; catalogs are not applied' >&2
+    exit 1
+  fi
+  echo 'pinned catalog smoke: sampled the 64-locale inventory; fallbacks byte-identical, authored catalog applied'
   for dimensions in 560x420 640x480 900x600 1280x720; do
     for mode in legacy workspace; do
       extra=()
