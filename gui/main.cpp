@@ -243,7 +243,8 @@ int main(int argc, char **argv) {
     const QCommandLineOption hiddenOption(QStringLiteral("hidden"),
         QStringLiteral("Show hidden entries initially."));
     const QCommandLineOption localeOption(QStringLiteral("locale"),
-        QStringLiteral("Interface locale (it_IT or en_US)."), QStringLiteral("locale"));
+        QStringLiteral("Interface locale from the pinned catalog set (unknown values fall back to en_US)."),
+        QStringLiteral("locale"));
     const QCommandLineOption workspaceOption(QStringLiteral("workspace-preview"),
         QStringLiteral("Open the bounded tabs and split-panes workspace."));
     const QCommandLineOption layoutOption(QStringLiteral("layout"),

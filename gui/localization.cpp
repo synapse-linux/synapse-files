@@ -5,19 +5,43 @@
 #include <QLocale>
 #include <QQmlApplicationEngine>
 
+#include "locales.inc"
+
 LocalizationManager::LocalizationManager(QObject *parent) : QObject(parent) {}
 
 QString LocalizationManager::currentLocale() const { return currentLocale_; }
 
 QStringList LocalizationManager::availableLocales() const {
-    return {QStringLiteral("it_IT"), QStringLiteral("en_US")};
+    QStringList locales;
+    locales.reserve(kFilesLocaleCount);
+    for (const char *id : kFilesLocales) locales.append(QString::fromLatin1(id));
+    return locales;
 }
 
 QString LocalizationManager::normalizedLocale(const QString &locale) const {
-    const QString normalized = locale.trimmed().replace(QLatin1Char('-'), QLatin1Char('_'));
-    if (normalized.startsWith(QStringLiteral("it"), Qt::CaseInsensitive))
+    // Only bounded locale data reaches the fixed, embedded resource allowlist.
+    const QString value = locale.trimmed().replace(QLatin1Char('-'), QLatin1Char('_'));
+    if (value.size() > 64) return QStringLiteral("en_US");
+
+    for (const char *id : kFilesLocales) {
+        const QString candidate = QString::fromLatin1(id);
+        if (value.compare(candidate, Qt::CaseInsensitive) == 0) return candidate;
+    }
+    // The pinned set carries bare base identifiers as well as specific regions.
+    // Accept a base only where it names a catalog, never arbitrary prefix text.
+    if (!value.contains(QLatin1Char('@'))) {
+        for (const char *id : kFilesLocales) {
+            const QString candidate = QString::fromLatin1(id);
+            if (candidate.contains(QLatin1Char('@'))) continue;
+            if (value.compare(QLocale(candidate).name(), Qt::CaseInsensitive) == 0)
+                return candidate;
+        }
+    }
+    // Region variants of an authored language keep their reviewed catalog rather
+    // than dropping to English, so accepting the pinned set cannot regress them.
+    if (value.startsWith(QStringLiteral("it"), Qt::CaseInsensitive))
         return QStringLiteral("it_IT");
-    if (normalized.startsWith(QStringLiteral("en"), Qt::CaseInsensitive))
+    if (value.startsWith(QStringLiteral("en"), Qt::CaseInsensitive))
         return QStringLiteral("en_US");
     return QStringLiteral("en_US");
 }

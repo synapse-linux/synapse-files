@@ -1,0 +1,266 @@
+{
+  "schema": "synapse.files.catalog-coverage/v1",
+  "productionComplete": false,
+  "reviewedLocales": [
+    "en_US",
+    "it_IT"
+  ],
+  "catalogs": {
+    "ar": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "as": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ast": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "az": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "az_AZ": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "be": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "bg": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "bn": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ca": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ca@valencia": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "cs_CZ": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "da": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "de": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "el": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "en_US": {
+      "authored": 272,
+      "fallback": 0
+    },
+    "en_GB": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "eo": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "es": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "es_AR": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "es_MX": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "et": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "eu": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "fa": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "fi_FI": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "fr": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "fur": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "gl": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "he": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "hi": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "hr": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "hu": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ia": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "id": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "is": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "it_IT": {
+      "authored": 272,
+      "fallback": 0
+    },
+    "ja": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ka": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ko": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "lt": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ml": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "mr": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "nb": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "nl": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "oc": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "pl": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "pt_BR": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "pt_PT": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ro": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "ru": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "si": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sk": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sl": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sq": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sr": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sr@latin": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "sv": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "tg": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "th": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "tr_TR": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "uk": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "uz": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "vi": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "zh_CN": {
+      "authored": 0,
+      "fallback": 272
+    },
+    "zh_TW": {
+      "authored": 0,
+      "fallback": 272
+    }
+  }
+}

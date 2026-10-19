@@ -19,6 +19,7 @@ public:
     QStringList availableLocales() const;
     bool initialize(const QString &requestedLocale);
     void attachEngine(QQmlApplicationEngine *engine);
+    QString normalizedLocale(const QString &locale) const;
 
     Q_INVOKABLE bool setLocale(const QString &locale);
 
@@ -26,7 +27,6 @@ signals:
     void currentLocaleChanged();
 
 private:
-    QString normalizedLocale(const QString &locale) const;
 
     QTranslator translator_;
     QString currentLocale_;
