@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="580" viewBox="0 0 1020 580" role="img" aria-label="Runtime View — Guarded Plan/Apply, Search Fallback, and Theme Reload">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .subtitle { font-size: 12px; fill: #475569; }
+    .lane-title { font-size: 12px; font-weight: 700; fill: #ffffff; }
+    .sec-label { font-size: 11px; font-weight: 700; fill: #1e3a8a; letter-spacing: 0.3px; }
+    .msg { font-size: 10.5px; fill: #1e293b; }
+    .note { font-size: 10px; fill: #475569; }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1d4ed8"/>
+    </marker>
+    <marker id="arrow-ret" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <rect width="1020" height="580" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="34" class="title">Runtime View — Critical Interaction Scenarios</text>
+  <text x="28" y="54" class="subtitle">Guarded plan/apply &amp; batch-rename, bounded search fallback, and fail-closed theme/Tree reload (arc42 §6).</text>
+
+  <!-- Participant Headers -->
+  <rect x="34" y="74" width="166" height="36" rx="6" fill="#0369a1"/>
+  <text x="117" y="96" text-anchor="middle" class="lane-title">QML Presentation</text>
+
+  <rect x="242" y="74" width="186" height="36" rx="6" fill="#1d4ed8"/>
+  <text x="335" y="96" text-anchor="middle" class="lane-title">Qt Host (C++17)</text>
+
+  <rect x="470" y="74" width="186" height="36" rx="6" fill="#0f4c81"/>
+  <text x="563" y="96" text-anchor="middle" class="lane-title">synapse-files (C11)</text>
+
+  <rect x="698" y="74" width="144" height="36" rx="6" fill="#64748b"/>
+  <text x="770" y="96" text-anchor="middle" class="lane-title">Index / Theme</text>
+
+  <rect x="866" y="74" width="124" height="36" rx="6" fill="#475569"/>
+  <text x="928" y="96" text-anchor="middle" class="lane-title">Kernel / FS</text>
+
+  <!-- Lifelines -->
+  <line x1="117" y1="110" x2="117" y2="546" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <line x1="335" y1="110" x2="335" y2="546" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <line x1="563" y1="110" x2="563" y2="546" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <line x1="770" y1="110" x2="770" y2="546" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+  <line x1="928" y1="110" x2="928" y2="546" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="4,4"/>
+
+  <!-- Scenario 1 -->
+  <rect x="22" y="124" width="976" height="176" rx="6" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1"/>
+  <text x="34" y="142" class="sec-label">1. GUARDED PLAN → CONFIRM → APPLY (MUTATION &amp; ATOMIC BATCH RENAME)</text>
+
+  <line x1="117" y1="164" x2="333" y2="164" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="225" y="159" text-anchor="middle" class="msg">1a. opaque rows + rule/leaf name</text>
+
+  <line x1="335" y1="188" x2="561" y2="188" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="448" y="183" text-anchor="middle" class="msg">1b. plan &lt;action&gt; [resolved paths] --format json</text>
+
+  <line x1="563" y1="212" x2="337" y2="212" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-ret)"/>
+  <text x="450" y="207" text-anchor="middle" class="msg">1c. plan/v1 + revision + private token</text>
+
+  <line x1="335" y1="236" x2="119" y2="236" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-ret)"/>
+  <text x="227" y="231" text-anchor="middle" class="msg">1d. display names + host phrase (no token)</text>
+
+  <line x1="117" y1="260" x2="333" y2="260" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="225" y="255" text-anchor="middle" class="msg">1e. user enters exact confirmation phrase</text>
+
+  <line x1="335" y1="284" x2="561" y2="284" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="448" y="279" text-anchor="middle" class="msg">1f. apply ... --confirm &lt;retained token&gt;</text>
+
+  <line x1="563" y1="284" x2="926" y2="284" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="745" y="279" text-anchor="middle" class="msg">1g. dir-fd renameat2(RENAME_NOREPLACE) + fsync / rollback</text>
+
+  <!-- Scenario 2 -->
+  <rect x="22" y="314" width="976" height="106" rx="6" fill="#fffbeb" stroke="#fcd34d" stroke-width="1"/>
+  <text x="34" y="332" class="sec-label">2. BOUNDED RECURSIVE SEARCH WITH FAIL-CLOSED INDEX → STREAMING FALLBACK</text>
+
+  <line x1="335" y1="356" x2="768" y2="356" stroke="#b45309" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+  <text x="551" y="351" text-anchor="middle" class="msg">2a. Try /usr/bin/synapse-files-index query (fixed bounds, timeout)</text>
+
+  <line x1="770" y1="380" x2="337" y2="380" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-ret)"/>
+  <text x="553" y="375" text-anchor="middle" class="msg">2b. Absent / timeout / bad schema → discard &amp; fall back automatically</text>
+
+  <line x1="335" y1="404" x2="561" y2="404" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="448" y="399" text-anchor="middle" class="msg">2c. search ROOT QUERY (128 results, 65,536 entries, 2s)</text>
+
+  <line x1="563" y1="404" x2="926" y2="404" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="745" y="399" text-anchor="middle" class="msg">2d. O_NOFOLLOW same-device scan → search/v1</text>
+
+  <!-- Scenario 3 -->
+  <rect x="22" y="434" width="976" height="102" rx="6" fill="#f0fdf4" stroke="#86efac" stroke-width="1"/>
+  <text x="34" y="452" class="sec-label">3. MANAGED THEME v3 RELOAD &amp; GENERATION-ATOMIC TREE / MILLER REFRESH</text>
+
+  <line x1="928" y1="476" x2="337" y2="476" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-ret)"/>
+  <text x="632" y="471" text-anchor="middle" class="msg">3a. QFileSystemWatcher (120 ms debounce) on theme config/parent &amp; cwd/parent</text>
+
+  <line x1="335" y1="500" x2="768" y2="500" stroke="#1d4ed8" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <text x="551" y="495" text-anchor="middle" class="msg">3b. synapse-theme current --format json (1.5s, 32 KiB cap, exact v3)</text>
+
+  <line x1="335" y1="524" x2="119" y2="524" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow-ret)"/>
+  <text x="227" y="519" text-anchor="middle" class="msg">3c. Publish 8 typed colors / atomic Tree diff</text>
+
+  <text x="28" y="564" class="note">Stale revisions and failed generations fail closed, retaining the last valid palette or complete Tree/Miller snapshot.</text>
+</svg>

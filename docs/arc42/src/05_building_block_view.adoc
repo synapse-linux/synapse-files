@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+[[section-building-block-view]]
+== Building Block View
+
+=== Level 1: System Whitebox
+
+Synapse Files decomposes into an authoritative standalone C11 binary
+(`synapse-files`), an unprivileged C++17 / Qt 6 host (`synapse-files-gui`), a
+presentation-only QML layer embedded via Qt Resources, and build-time
+verification/asset generators.
+
+.C4 Container View — Level 1 building blocks and process boundaries
+image::../../c4/images/02-containers.svg[C4 Container View — Synapse Files Building Blocks,width=760]
+
+[cols="2,4,3",options="header"]
+|===
+|Building Block |Responsibility |Interfaces
+
+|`core/` (C11 Domain Core)
+|Canonical path handling, bounded directory loading, safe file opening, two-phase `plan`/`apply` ops, Freedesktop Trash/restore, `renameat2` batch rename, bounded `libarchive` list/create/extract, bounded streaming search, folder occupation, and `/proc/self/mountinfo` network share discovery.
+|Internal C11 headers (`core/*.h`), POSIX/Linux syscalls, `libsynapse-core.so.0`, `libarchive`.
+
+|`cli/` (`cli/main.c`)
+|Deterministic `en_US` CLI entry point parsing subcommands and bounds, invoking `core/` or `tui/`, enforcing exact `--confirm TOKEN` checks, and emitting text or versioned JSON contracts.
+|Direct argv, stdout (`--format text|json`), stderr diagnostics, exit codes `0`/`1`/`2`.
+
+|`tui/` (`tui/tui.c`, `tui/tui.h`)
+|Three-pane `ncursesw` browser (Places, Files, Preview) with 256-color/ANSI/`NO_COLOR` semantic palettes, narrow-terminal layout (`< 58` cols), mouse/scroll handling, and guarded mutation prompts.
+|Terminal PTY (`ncursesw`), direct calls to `core/`.
+
+|`gui/` C++17 Qt Host (`gui/*.cpp`, `gui/*.h`)
+|Subprocess orchestration (`QProcess`), strict JSON schema validation, host-private storage of canonical paths, confirmation tokens, clipboard, and 32-entry undo/redo journal, workspace tab/pane/Tree/Miller state, theme v3 watcher, Fontconfig `monospace` setup, 64-locale `LocalizationManager`, and `SemanticIconProvider`.
+|`QProcess` to `synapse-files`, `synapse-theme`, `synapse-files-index`; `QAbstractListModel` & typed `Q_PROPERTY`/`Q_INVOKABLE` APIs to QML; `QSaveFile` JSON persistence.
+
+|`gui/qml/` Presentation Layer
+|Six QML views (`Main.qml`, `Workspace.qml`, `GoTo.qml`, `CommandPalette.qml`, `ContextActions.qml`, `RecursiveSearch.qml`) rendering typed models, `FilesTheme` colors, `qsTrId` text, and embedded semantic icons.
+|Qt Quick bindings and opaque row/column/action index calls to the C++ host only.
+
+|`tools/` Build & Verification Utilities
+|`catalogs.py` (verifies SHA-256 pinned 64-locale manifest, generates `gui/locales.inc`, enforces 272 IDs and `coverage.json`), `prepare-semantic-icons.py` (verifies pinned SHA-256 index and 43 PNGs), and uninstalled search benchmark probe (`bounded-search-probe.c`, `benchmark-bounded-search.py`).
+|Invoked by `Makefile` during `all`, `i18n-check`, `test`, and `benchmark-search`.
+|===
+
+=== Level 2: Authoritative C11 Core Modules (`core/`)
+
+[cols="3,5",options="header"]
+|===
+|Module |Responsibility
+
+|`files_core.c` / `.h`
+|Bounded directory enumeration (`load_directory`), text/metadata previews, human-readable size/permission formatting, semantic icon classification, and fixed-argv safe external opening (including owned Synapse Doc and Synapse Chart via Foot routing).
+
+|`synapse_files_ops.c` / `.h`
+|Deterministic `plan`/`apply` builder and executor for `mkdir`, `touch`, `rename`, `copy`, `move`, `trash`, `restore`, `delete`, `extract`, and `archive`; Freedesktop Trash inventory (`trash-list`), root/overwrite/destination-inside-source/duplicate guards, and no-symlink-following copy.
+
+|`synapse_files_batch_rename.c` / `.h`
+|Same-parent 1–256 operand validation, `prefix`/`suffix`/`replace` rule computation, 16-hex metadata revision hashing, and directory-fd `renameat2(RENAME_NOREPLACE)` execution with `fsync` and reverse rollback.
+
+|`synapse_files_archive.c` / `.h`
+|Bounded `libarchive` inspection (`archive-list`), creation, and staged no-replace extraction rejecting absolute paths, `..` traversal, escaping symlinks, hardlinks, special files, and declared output ceilings.
+
+|`synapse_files_search.c` / `.h`
+|Descriptor-relative (`O_DIRECTORY|O_NOFOLLOW`), same-device fuzzy metadata search with optional type/extension filters, deterministic score+path ranking, and result/entry/depth/deadline caps (`synapse.files.search/v1`).
+
+|`synapse_files_occupation.c` / `.h`
+|Descriptor-relative recursive folder usage scanner separating logical vs allocated (`st_blocks`) bytes, deduplicating regular-file hard links via a bounded `(dev, ino)` set, and disclosing partial status (`synapse.files.occupation/v1`).
+
+|`synapse_files_mounts.c` / `.h`
+|Bounded `/proc/self/mountinfo` parser (4,096 lines, 8 KiB/line, 32 shares) decoding kernel allowlist escapes for already-mounted NFS, CIFS/SMB, SSHFS, and WebDAV shares without touching remote mounts (`synapse.files.places/v2`).
+|===
+
+=== Level 2: Unprivileged Qt Host Modules (`gui/`)
+
+[cols="2,5",options="header"]
+|===
+|Module |Responsibility
+
+|`main.cpp`
+|Early deterministic `en_US` `--help`/`--version` handler, Fontconfig `monospace` font installation, `SemanticIconProvider` (43 embedded PNGs, 59 exact aliases), QML engine bootstrap, and test-mode screenshot/preview flags.
+
+|`backend.cpp` / `.h`
+|`FilesBackend` session controller: `QProcess` execution with per-command timeouts/caps, strict JSON schema validators, `ItemModel`, `PlaceModel`, `BatchRenameModel`, `CommandModel`, `ArchiveModel`, `RecursiveSearchModel`, `TreeModel` (generation-atomic + incremental path-keyed diff), `MillerModel` (up to 4 columns), local image preview decoder (max 1024×1024), directory watcher (cwd + parent), and 32-entry in-memory undo/redo journal.
+
+|`workspace.cpp` / `.h`
+|`FilesWorkspace` manager for `--workspace-preview`: up to 4 tabs and 2 panes per tab, host-only cross-pane clipboard (max 256 validated paths), single operation-pane lock during pending plans, opaque UUID intra-workspace drag tokens (Grid/List only), allow-listed Details field chooser (10 optional columns + mandatory `name`), 21 managed application-local shortcuts (`default|alternate|disabled`), and owner-only atomic `QSaveFile` persistence for `layout/v1` and `workspace-state/v1`.
+
+|`theme.cpp` / `.h`
+|`FilesTheme` consumer for `/usr/bin/synapse-theme current --format json` (`synapse.theme.current/v3`), 8 `#RRGGBB` palette validator, host-derived contrast colors, 120 ms debounced config/parent watcher plus post-watch reload guard.
+
+|`typography.cpp` / `.h`
+|`SynapseTypography` helper requesting generic Fontconfig `monospace` while preserving platform point sizes and weights independently of color themes.
+
+|`localization.cpp` / `.h` + `locales.inc`
+|`LocalizationManager` mapping managed session or `--locale` input strictly onto the compile-time 64-locale allowlist (`en_US` fallback) and loading embedded `:/i18n/synapse-files_<id>.qm` catalogs.
+|===

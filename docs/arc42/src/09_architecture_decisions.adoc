@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+[[section-design-decisions]]
+== Architecture Decisions
+
+Each architectural decision is recorded in a single source file under
+`docs/adr/` rather than duplicated across arc42 chapters.
+
+[cols="1,5,2,2",options="header"]
+|===
+|ADR |Title |Status |Date / Supersedes
+
+|link:../../adr/0001-authoritative-c11-core-and-unprivileged-qml-boundary.md[0001]
+|Authoritative C11 Core and Unprivileged QML Boundary
+|Accepted
+|2026-08-29
+
+|link:../../adr/0002-layered-core-cli-tui-split.md[0002]
+|Layered `core/`, `cli/`, and `tui/` Split
+|Accepted
+|2026-10-17
+
+|link:../../adr/0003-guarded-plan-apply-and-atomic-batch-rename.md[0003]
+|Guarded `plan`/`apply` and Atomic Batch Rename
+|Accepted
+|2026-08-29
+
+|link:../../adr/0004-bounded-streaming-search-and-index-delegation.md[0004]
+|Bounded Streaming Search Baseline and Optional Index Delegation
+|Accepted
+|2026-08-29
+
+|link:../../adr/0005-64-locale-catalog-architecture-and-en-us-cli.md[0005]
+|64-Locale GUI Catalog Architecture and Deterministic `en_US` CLI
+|Accepted
+|2026-10-19
+|===

@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="530" viewBox="0 0 1020 530" role="img" aria-label="Deployment View — CLI/TUI, Desktop GUI, and Verification Nodes">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .subtitle { font-size: 12px; fill: #475569; }
+    .node-title { font-size: 12px; font-weight: 700; fill: #1e293b; letter-spacing: 0.3px; }
+    .box-title { font-size: 12.5px; font-weight: 700; fill: #ffffff; }
+    .box-sub { font-size: 10.5px; fill: #e2e8f0; }
+    .tag { font-size: 10px; font-weight: 600; fill: #334155; }
+    .edge-label { font-size: 10px; fill: #334155; }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1020" height="530" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="34" class="title">Deployment View — Runtime Targets &amp; Packaging Split</text>
+  <text x="28" y="54" class="subtitle">Headless CLI/TUI deployment, Synapse Wayland desktop session, and offscreen verification host (arc42 §7).</text>
+
+  <!-- Node 1: Headless / Recovery Target -->
+  <rect x="28" y="80" width="290" height="398" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5"/>
+  <text x="44" y="104" class="node-title">NODE 1: HEADLESS / RECOVERY LINUX</text>
+  <text x="44" y="120" class="tag">x86-64-baseline · BUILD_GUI=0 · No Qt/Wayland</text>
+
+  <rect x="48" y="142" width="250" height="92" rx="8" fill="#0f4c81" filter="url(#shadow)"/>
+  <text x="173" y="168" text-anchor="middle" class="box-title">/usr/bin/synapse-files</text>
+  <text x="173" y="185" text-anchor="middle" class="box-sub">PIE · RELRO · BIND_NOW · FORTIFY=3</text>
+  <text x="173" y="199" text-anchor="middle" class="box-sub">Authoritative CLI + 3-pane TUI</text>
+  <text x="173" y="213" text-anchor="middle" class="box-sub">Deterministic en_US human output</text>
+
+  <rect x="48" y="266" width="250" height="86" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="173" y="292" text-anchor="middle" class="box-title">Core Shared Libraries</text>
+  <text x="173" y="309" text-anchor="middle" class="box-sub">libsynapse-core.so.0 (MIT, staged)</text>
+  <text x="173" y="323" text-anchor="middle" class="box-sub">libncursesw (MIT-style)</text>
+  <text x="173" y="337" text-anchor="middle" class="box-sub">libarchive (BSD-2-Clause)</text>
+
+  <rect x="48" y="382" width="250" height="72" rx="8" fill="#64748b" filter="url(#shadow)"/>
+  <text x="173" y="408" text-anchor="middle" class="box-title">POSIX FS &amp; /proc/self/mountinfo</text>
+  <text x="173" y="425" text-anchor="middle" class="box-sub">Local storage, Freedesktop Trash,</text>
+  <text x="173" y="439" text-anchor="middle" class="box-sub">mounted NFS/SMB/SSHFS/WebDAV</text>
+
+  <line x1="173" y1="234" x2="173" y2="264" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="173" y1="352" x2="173" y2="380" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <!-- Node 2: Synapse Desktop (Wayland) -->
+  <rect x="342" y="80" width="356" height="398" rx="10" fill="#eff6ff" stroke="#3b82f6" stroke-width="1.5"/>
+  <text x="358" y="104" class="node-title">NODE 2: SYNAPSE DESKTOP (WAYLAND)</text>
+  <text x="358" y="120" class="tag">Packaging blocked (Semantic Icons license &amp; acceptance)</text>
+
+  <rect x="362" y="142" width="316" height="106" rx="8" fill="#1d4ed8" filter="url(#shadow)"/>
+  <text x="520" y="167" text-anchor="middle" class="box-title">/usr/bin/synapse-files-gui</text>
+  <text x="520" y="184" text-anchor="middle" class="box-sub">Qt 6 Core/Gui/Qml/Quick/QuickControls2</text>
+  <text x="520" y="198" text-anchor="middle" class="box-sub">Embedded QRC: 6 QML files, 64 .qm catalogs,</text>
+  <text x="520" y="212" text-anchor="middle" class="box-sub">43 pinned Semantic Icons PNGs (96 px)</text>
+  <text x="520" y="226" text-anchor="middle" class="box-sub">Desktop entry: org.synapse.Files.desktop</text>
+
+  <rect x="362" y="274" width="150" height="84" rx="8" fill="#0f4c81" filter="url(#shadow)"/>
+  <text x="437" y="298" text-anchor="middle" class="box-title">/usr/bin/synapse-files</text>
+  <text x="437" y="315" text-anchor="middle" class="box-sub">Sibling C11 backend</text>
+  <text x="437" y="329" text-anchor="middle" class="box-sub">via QProcess</text>
+  <text x="437" y="343" text-anchor="middle" class="box-sub">(direct argv JSON)</text>
+
+  <rect x="528" y="274" width="150" height="84" rx="8" fill="#0f766e" filter="url(#shadow)"/>
+  <text x="603" y="298" text-anchor="middle" class="box-title">Sibling Providers</text>
+  <text x="603" y="315" text-anchor="middle" class="box-sub">/usr/bin/synapse-theme</text>
+  <text x="603" y="329" text-anchor="middle" class="box-sub">/usr/bin/synapse-files-index</text>
+  <text x="603" y="343" text-anchor="middle" class="box-sub">Synapse Doc / Chart</text>
+
+  <rect x="362" y="382" width="316" height="72" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="520" y="405" text-anchor="middle" class="box-title">Owner Config &amp; State (0600 QSaveFile)</text>
+  <text x="520" y="422" text-anchor="middle" class="box-sub">XDG_CONFIG_HOME: layout/v1 &amp; workspace-state/v1 (≤256 KiB)</text>
+  <text x="520" y="436" text-anchor="middle" class="box-sub">XDG_STATE_HOME (read-only owner authority for theme)</text>
+
+  <line x1="455" y1="248" x2="437" y2="272" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="585" y1="248" x2="603" y2="272" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="520" y1="248" x2="520" y2="380" stroke="#475569" stroke-width="1.4" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+  <!-- Node 3: CI & Offscreen Qualification -->
+  <rect x="722" y="80" width="270" height="398" rx="10" fill="#fefce8" stroke="#ca8a04" stroke-width="1.5"/>
+  <text x="738" y="104" class="node-title">NODE 3: OFFSCREEN / CI GATE</text>
+  <text x="738" y="120" class="tag">Deterministic build &amp; software Qt Quick</text>
+
+  <rect x="742" y="142" width="230" height="92" rx="8" fill="#b45309" filter="url(#shadow)"/>
+  <text x="857" y="168" text-anchor="middle" class="box-title">Software Scene-Graph Harness</text>
+  <text x="857" y="185" text-anchor="middle" class="box-sub">QT_QPA_PLATFORM=offscreen</text>
+  <text x="857" y="199" text-anchor="middle" class="box-sub">QT_QUICK_BACKEND=software</text>
+  <text x="857" y="213" text-anchor="middle" class="box-sub">560×420 · 640×480 · 900×600 · 1280×720</text>
+
+  <rect x="742" y="266" width="230" height="86" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="857" y="292" text-anchor="middle" class="box-title">Automated Verification Gates</text>
+  <text x="857" y="309" text-anchor="middle" class="box-sub">GCC/Clang -Werror, ASan/UBSan</text>
+  <text x="857" y="323" text-anchor="middle" class="box-sub">catalogs.py --check (64×272)</text>
+  <text x="857" y="337" text-anchor="middle" class="box-sub">test_gui_backend, theme, loc, PTY</text>
+
+  <rect x="742" y="382" width="230" height="72" rx="8" fill="#64748b" filter="url(#shadow)"/>
+  <text x="857" y="408" text-anchor="middle" class="box-title">Packaging Ownership</text>
+  <text x="857" y="425" text-anchor="middle" class="box-sub">synapse-pkgbuilds/synapse-files</text>
+  <text x="857" y="439" text-anchor="middle" class="box-sub">OS pins signed pkg, never mutable git</text>
+
+  <line x1="857" y1="234" x2="857" y2="264" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+
+  <text x="28" y="508" class="subtitle">Note: Offscreen/software rendering qualifies contract &amp; layout regressions only; it does not replace physical Wayland acceptance.</text>
+</svg>

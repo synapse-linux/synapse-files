@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT
+[[section-solution-strategy]]
+== Solution Strategy
+
+The architecture achieves the quality goals from <<section-introduction-and-goals>>
+through five deliberate structural decisions, each backed by an Architecture
+Decision Record in <<section-design-decisions>>.
+
+[cols="1,2,4,2",options="header"]
+|===
+|Goal |Architectural Strategy |Key Mechanisms |Related ADRs
+
+|QG-1 (Safety)
+|Strict authority isolation & two-phase mutations
+|Keep all filesystem, archive, Trash, and viewer-opening logic inside the C11 binary (`synapse-files`). Make `synapse-files-gui` an unprivileged `QProcess` client using fixed direct argv. Expose only opaque row/action IDs and display roles to QML; keep canonical paths, clipboard lists, and backend confirmation tokens private in C++. Enforce deterministic `plan` → confirm → `apply`, `O_NOFOLLOW`, staged archive extraction, and directory-fd `renameat2(RENAME_NOREPLACE)` rollback.
+|link:../../adr/0001-authoritative-c11-core-and-unprivileged-qml-boundary.md[ADR-0001], link:../../adr/0003-guarded-plan-apply-and-atomic-batch-rename.md[ADR-0003]
+
+|QG-2 (Bounded Resources)
+|Explicit caps on every scan, payload, and subprocess
+|Cap directory lists (4,096 items / 8 MiB), previews (256 KiB transport / 64 KiB text, 1024×1024 raster images), completions (64 GUI / 128 CLI, 4,096 scan), searches (128 GUI results, 65,536 entries, depth 64, 2 s), occupation scans (65,536 entries, depth 64, 2.5 s), mountinfo reads (4,096 lines, 32 shares), theme replies (32 KiB, 1.5 s), and persisted state/layouts (256 KiB). Disclose every truncation explicitly.
+|link:../../adr/0004-bounded-streaming-search-and-index-delegation.md[ADR-0004]
+
+|QG-3 (Autonomy & Degradation)
+|Layered C11 binary & fail-closed optional providers
+|Separate `core/`, `cli/`, and `tui/` so `synapse-files` builds and tests cleanly with `BUILD_GUI=0`. Treat `/usr/bin/synapse-files-index` as optional with automatic fallback to C11 streaming search, and treat `/usr/bin/synapse-theme` failures as fail-closed retention of the last valid palette or deterministic startup fallback.
+|link:../../adr/0002-layered-core-cli-tui-split.md[ADR-0002], link:../../adr/0004-bounded-streaming-search-and-index-delegation.md[ADR-0004]
+
+|QG-4 (Determinism)
+|Versioned schemas, generation-atomic views, & static UI gates
+|Reject unknown schema majors and never fall back to parsing human text. Buffer multi-column Tree/Miller refreshes in revision-owned snapshots and apply path-keyed incremental Tree diffs without unnecessary model resets or recentering. Align typography once via Fontconfig `monospace` before QML loads, and verify dark/light responsive layouts across 4 viewport sizes in software rendering.
+|link:../../adr/0001-authoritative-c11-core-and-unprivileged-qml-boundary.md[ADR-0001], link:../../adr/0005-64-locale-catalog-architecture-and-en-us-cli.md[ADR-0005]
+
+|QG-5 (Hygiene & i18n)
+|Build-time provenance, pinned assets, & 64-locale allowlist
+|Compile with strict GCC/Clang `-Werror`, PIE/RELRO/FORTIFY hardening, and prefix-map reproducibility. Verify the 64-locale inventory SHA-256 and 272-ID completeness via `tools/catalogs.py --check`, embed all 64 `.qm` files using a compile-time allowlist (`gui/locales.inc`), and pin the 43 Semantic Icons assets by SHA-256 while keeping packaging blocked until icon licensing resolves.
+|link:../../adr/0005-64-locale-catalog-architecture-and-en-us-cli.md[ADR-0005]
+|===

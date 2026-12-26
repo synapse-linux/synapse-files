@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: MIT
+[[section-technical-risks]]
+== Risks and Technical Debt
+
+[cols="1,3,1,1,1,4,2",options="header"]
+|===
+|# |Item |Type |Impact |Priority |Mitigation / Status |Reference
+
+|R-1
+|Semantic Icons asset pack currently `UNLICENSED` (`unreleased-license-pending`)
+|Risk (Release Blocker)
+|High
+|Critical
+|Build pins exact index SHA-256 (`5a1b6189…3c62`) for private evaluation only. Packaging and public distribution in `synapse-pkgbuilds/synapse-files` remain strictly blocked until an explicit compatible license is granted or assets are replaced.
+|link:../../LICENSE-PROVENANCE.md[LICENSE-PROVENANCE.md]
+
+|R-2
+|62 of 64 pinned GUI locales are `en_US` development fallbacks (`productionComplete: false`)
+|Technical Debt
+|Medium
+|High
+|All 64 `.qm` catalogs (272 IDs each) are structurally verified by `tools/catalogs.py --check`, and `gui/i18n/coverage.json` explicitly reports `productionComplete: false` with only `en_US` and `it_IT` authored. Human-reviewed translations must land before declaring full multilingual completion.
+|link:../../adr/0005-64-locale-catalog-architecture-and-en-us-cli.md[ADR-0005]
+
+|R-3
+|Physical Wayland acceptance pending for `0.2.0-alpha.20`
+|Risk (Release Blocker)
+|High
+|High
+|Software/offscreen Qt Quick tests qualify contract and layout regressions at four resolutions, but do not establish native GPU rendering, Fontconfig `monospace` fidelity, compositor tiling, or physical usability. Keep `0.2.0-alpha.20` source-only until physical Wayland sign-off completes.
+|link:../../../CHANGELOG.md[CHANGELOG.md]
+
+|R-4
+|Dynamic-link license alignment (`libsynapse-core` & Qt 6 LGPLv3/GPLv3)
+|Risk (Compliance Gate)
+|High
+|High
+|First-party Synapse Files source is MIT, while `libsynapse-core` (separately released MIT) and Qt 6 (LGPLv3/GPLv3) are dynamically linked. Confirm distribution-compatible license alignment for `libsynapse-core` and preserve all third-party notices before publishing binary packages.
+|link:../../LICENSE-PROVENANCE.md[LICENSE-PROVENANCE.md]
+
+|R-5
+|Cold-cache & physical-tree search behavior not yet qualified for optional indexing
+|Risk
+|Medium
+|Medium
+|Current streaming search meets synthetic warm-cache budgets (`56.8 ms` p95 on 65,792 entries), and optional `/usr/bin/synapse-files-index` fails closed back to streaming. Do not mandate an index until cold-cache, concurrent I/O, staleness, storage, and privacy budgets are measured on real trees.
+|link:../../bounded-search-benchmark.md[bounded-search-benchmark.md]
+
+|R-6
+|Subprocess spawn overhead in `synapse-files-gui`
+|Technical Debt
+|Low
+|Low
+|Every GUI backend operation spawns `synapse-files` via `QProcess` to preserve strict privilege separation. Request serialization, revision-based stale-response rejection, 120 ms watcher debounce, and generation-atomic snapshots contain latency without sacrificing the process boundary.
+|link:../../adr/0001-authoritative-c11-core-and-unprivileged-qml-boundary.md[ADR-0001]
+
+|R-7
+|Kernel dependency on `renameat2(RENAME_NOREPLACE)` for batch rename
+|Risk
+|Low
+|Low
+|Batch rename intentionally fails closed on kernels or filesystems that lack `renameat2(RENAME_NOREPLACE)` rather than falling back to non-atomic overwrites. Document this requirement clearly for network mounts or legacy filesystems.
+|link:../../adr/0003-guarded-plan-apply-and-atomic-batch-rename.md[ADR-0003]
+|===

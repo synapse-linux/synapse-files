@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="1020" height="560" viewBox="0 0 1020 560" role="img" aria-label="C4 Container View — Synapse Files Building Blocks">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .subtitle { font-size: 12px; fill: #475569; }
+    .box-title { font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .box-sub { font-size: 10.5px; fill: #e2e8f0; }
+    .group-label { font-size: 11px; font-weight: 700; fill: #334155; letter-spacing: 0.4px; }
+    .edge-label { font-size: 10px; fill: #334155; }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="1020" height="560" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="34" class="title">C4 Container View — Building Block Level 1</text>
+  <text x="28" y="54" class="subtitle">Presentation-only QML, unprivileged Qt 6 bridge, layered C11 core/CLI/TUI, and build-time gates (arc42 §5).</text>
+
+  <!-- System Boundary -->
+  <rect x="26" y="74" width="968" height="444" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="6,4"/>
+  <text x="44" y="96" class="group-label">SYNAPSE FILES SYSTEM BOUNDARY</text>
+
+  <!-- Top Row: GUI Presentation + Qt Host -->
+  <rect x="52" y="114" width="280" height="104" rx="8" fill="#0369a1" filter="url(#shadow)"/>
+  <text x="192" y="139" text-anchor="middle" class="box-title">QML Presentation Layer (gui/qml/)</text>
+  <text x="192" y="156" text-anchor="middle" class="box-sub">Main, Workspace, GoTo, CommandPalette,</text>
+  <text x="192" y="170" text-anchor="middle" class="box-sub">ContextActions, RecursiveSearch</text>
+  <text x="192" y="184" text-anchor="middle" class="box-sub">No paths, no tokens, no argv, no hex</text>
+  <text x="192" y="198" text-anchor="middle" class="box-sub">6 views · qsTrId · FilesTheme tokens</text>
+
+  <rect x="410" y="114" width="320" height="104" rx="8" fill="#1d4ed8" filter="url(#shadow)"/>
+  <text x="570" y="139" text-anchor="middle" class="box-title">synapse-files-gui Host (gui/*.cpp)</text>
+  <text x="570" y="156" text-anchor="middle" class="box-sub">C++17 · Qt 6 Core/Gui/Qml/Quick</text>
+  <text x="570" y="170" text-anchor="middle" class="box-sub">backend, workspace, theme, typography,</text>
+  <text x="570" y="184" text-anchor="middle" class="box-sub">localization (64 .qm), SemanticIconProvider</text>
+  <text x="570" y="198" text-anchor="middle" class="box-sub">Owns canonical paths, tokens &amp; undo journal</text>
+
+  <rect x="774" y="114" width="196" height="104" rx="8" fill="#64748b" filter="url(#shadow)"/>
+  <text x="872" y="139" text-anchor="middle" class="box-title">Build &amp; Asset Tools</text>
+  <text x="872" y="156" text-anchor="middle" class="box-sub">tools/catalogs.py (64×272)</text>
+  <text x="872" y="170" text-anchor="middle" class="box-sub">prepare-semantic-icons.py</text>
+  <text x="872" y="184" text-anchor="middle" class="box-sub">(SHA-256 pinned 43 PNGs)</text>
+  <text x="872" y="198" text-anchor="middle" class="box-sub">lrelease6 + rcc → QRC</text>
+
+  <!-- Bottom Box: Authoritative C11 Binary -->
+  <rect x="52" y="274" width="918" height="224" rx="10" fill="#eef2ff" stroke="#1e40af" stroke-width="1.5"/>
+  <text x="72" y="298" class="group-label">AUTHORITATIVE C11 BINARY — build/synapse-files (Standalone, No Qt/Wayland)</text>
+
+  <rect x="76" y="316" width="246" height="156" rx="8" fill="#0f4c81" filter="url(#shadow)"/>
+  <text x="199" y="342" text-anchor="middle" class="box-title">CLI Dispatcher (cli/main.c)</text>
+  <text x="199" y="360" text-anchor="middle" class="box-sub">Deterministic en_US human text</text>
+  <text x="199" y="376" text-anchor="middle" class="box-sub">Versioned JSON (--format json):</text>
+  <text x="199" y="392" text-anchor="middle" class="box-sub">list, places/v2, preview, complete,</text>
+  <text x="199" y="408" text-anchor="middle" class="box-sub">search, occupation, directory-summary,</text>
+  <text x="199" y="424" text-anchor="middle" class="box-sub">archive-list, trash-list, open,</text>
+  <text x="199" y="440" text-anchor="middle" class="box-sub">plan &amp; apply (+ batch-rename)</text>
+
+  <rect x="354" y="316" width="246" height="156" rx="8" fill="#0f766e" filter="url(#shadow)"/>
+  <text x="477" y="342" text-anchor="middle" class="box-title">3-Pane TUI (tui/tui.c)</text>
+  <text x="477" y="360" text-anchor="middle" class="box-sub">C11 · ncursesw interactive browser</text>
+  <text x="477" y="376" text-anchor="middle" class="box-sub">Places · Files · Preview panes</text>
+  <text x="477" y="392" text-anchor="middle" class="box-sub">256-color / ANSI / NO_COLOR</text>
+  <text x="477" y="408" text-anchor="middle" class="box-sub">Semantic icon classes &amp; mouse scroll</text>
+  <text x="477" y="424" text-anchor="middle" class="box-sub">Guarded mutation prompts</text>
+  <text x="477" y="440" text-anchor="middle" class="box-sub">Compact mode (&lt; 58 cols)</text>
+
+  <rect x="632" y="316" width="314" height="156" rx="8" fill="#1e3a8a" filter="url(#shadow)"/>
+  <text x="789" y="342" text-anchor="middle" class="box-title">Authoritative Core (core/*.c)</text>
+  <text x="789" y="360" text-anchor="middle" class="box-sub">files_core: dir load, preview, safe open</text>
+  <text x="789" y="376" text-anchor="middle" class="box-sub">synapse_files_ops: plan/apply, Trash/restore</text>
+  <text x="789" y="392" text-anchor="middle" class="box-sub">synapse_files_batch_rename: renameat2+rollback</text>
+  <text x="789" y="408" text-anchor="middle" class="box-sub">synapse_files_archive: bounded libarchive</text>
+  <text x="789" y="424" text-anchor="middle" class="box-sub">synapse_files_search: bounded dir-fd scan</text>
+  <text x="789" y="440" text-anchor="middle" class="box-sub">synapse_files_occupation &amp; mounts (mountinfo)</text>
+
+  <!-- Edges -->
+  <line x1="332" y1="166" x2="408" y2="166" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="336" y="146" width="68" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="370" y="156" text-anchor="middle" class="edge-label">opaque IDs</text>
+
+  <line x1="774" y1="166" x2="732" y2="166" stroke="#475569" stroke-width="1.6" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+  <rect x="734" y="146" width="38" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="753" y="156" text-anchor="middle" class="edge-label">QRC</text>
+
+  <line x1="505" y1="218" x2="245" y2="314" stroke="#1d4ed8" stroke-width="1.8" marker-end="url(#arrow)"/>
+  <rect x="268" y="242" width="234" height="14" rx="3" fill="#ffffff" fill-opacity="0.95"/>
+  <text x="385" y="252" text-anchor="middle" class="edge-label">QProcess · fixed argv · bounded JSON (C.UTF-8)</text>
+
+  <line x1="322" y1="394" x2="352" y2="394" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <line x1="600" y1="394" x2="630" y2="394" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <path d="M 199 472 L 199 488 L 789 488 L 789 474" fill="none" stroke="#475569" stroke-width="1.5" marker-end="url(#arrow)"/>
+  <rect x="448" y="479" width="96" height="14" rx="3" fill="#eef2ff" fill-opacity="0.96"/>
+  <text x="496" y="489" text-anchor="middle" class="edge-label">Direct C11 calls</text>
+
+  <text x="28" y="542" class="subtitle">Boundary rule: QML never invokes QProcess, receives canonical paths, or sees backend confirmation tokens.</text>
+</svg>

@@ -1,0 +1,66 @@
+// SPDX-License-Identifier: MIT
+[[section-context-and-scope]]
+== Context and Scope
+
+=== Business Context
+
+Synapse Files sits between interactive users (terminal or Wayland desktop) or
+automation scripts and the local Linux filesystem, Freedesktop Trash, already
+mounted network shares, and managed Synapse desktop services.
+
+.C4 System Context — actors, Synapse providers, viewers, and OS boundaries
+image::../../c4/images/01-system-context.svg[C4 System Context — Synapse Files,width=760]
+
+* **In scope:** Local directory browsing, metadata previews, local raster image
+  decoding, guarded single and batch file mutations, Freedesktop Trash/restore,
+  bounded archive inspection/creation/extraction, bounded recursive metadata
+  search, hard-link-deduplicated folder occupation, read-only enumeration of
+  already-mounted NFS/SMB/CIFS/SSHFS/WebDAV shares, and owned viewer launch
+  routing.
+* **Out of scope (explicitly excluded or deferred):** Shell evaluation of paths
+  or labels, content full-text indexing, credential handling or mounting/unmounting
+  of network shares, GVfs aggregation, MTP/camera/cloud providers,
+  removable-device lifecycle/eject, PDF rendering, and third-party context-menu
+  extensions.
+
+=== Technical Context
+
+[cols="2,3,3,2",options="header"]
+|===
+|Partner |Input to Synapse Files |Output from Synapse Files |Protocol / Contract
+
+|Desktop & Terminal User
+|Keyboard/mouse navigation, filters, view choices, opaque drag gestures, explicit confirmation phrases.
+|3-pane `ncursesw` TUI, CLI text output, or Qt Quick standard / `--workspace-preview` windows.
+|PTY / Wayland / Qt Quick
+
+|Scripts & Automation
+|CLI subcommands, bounded `--limit` / `--entry-limit` / `--depth-limit` / `--deadline-ms` flags, `--confirm TOKEN`.
+|Deterministic `en_US` text or locale-neutral versioned JSON (`--format json`) and exit code `0`/`1`/`2`.
+|Direct argv / stdout JSON (`synapse.files.*/v1`, `places/v2`)
+
+|`synapse-theme`
+|Current palette JSON payload (8 `#RRGGBB` colors, root & theme IDs) via read-only `XDG_STATE_HOME`.
+|Fixed direct-argv invocation `current --format json` (1.5 s timeout, 32 KiB stdout cap).
+|`QProcess` / `synapse.theme.current/v3`
+
+|`synapse-files-index` (optional)
+|Ranked metadata search results with `provider: "index"`.
+|Fixed direct-argv `query` invocation with canonical root, query, and fixed caps (automatic fallback to streaming on any error).
+|`QProcess` / `synapse.files.search/v1`
+
+|Linux Kernel, FS & Trash
+|Directory entries, `fstatat`/`lstat` metadata, `/proc/self/mountinfo`, `inotify` events via `QFileSystemWatcher`.
+|Descriptor-relative reads, `O_NOFOLLOW` traversal, `renameat2(RENAME_NOREPLACE)`, directory `fsync`, Freedesktop Trash files, owner-only `QSaveFile` JSON state.
+|POSIX syscalls / Linux VFS
+
+|Owned External Viewers
+|Process launch status / exit code.
+|Direct-argv launch of Synapse Doc (`.md`/`.adoc`/`.rst`), Synapse Chart via fixed Foot argv (`.synchart`), or desktop safe opener.
+|`fork`/`exec` (no shell) / `synapse.files.open/v1`
+
+|System Libraries & Fontconfig
+|Shared ABI (`libsynapse-core.so.0`, `libarchive`, `ncursesw`, Qt 6) and resolved `monospace` / Symbols Nerd Font Mono glyphs.
+|Dynamic symbol calls, archive stream reads/writes, Fontconfig generic `monospace` family request before QML init.
+|ELF dynamic linking / Fontconfig
+|===

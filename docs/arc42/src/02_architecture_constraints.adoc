@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+[[section-architecture-constraints]]
+== Architecture Constraints
+
+=== Technical Constraints
+
+[cols="2,4",options="header"]
+|===
+|Constraint |Background & Rationale
+
+|Authoritative C11 core (`-std=c11`)
+|`synapse-files` compiles cleanly with both GCC and Clang using `-Wall -Wextra -Wpedantic -Werror`. It links dynamically only against `libsynapse-core.so.0`, `ncursesw`, and `libarchive`, keeping CLI and TUI independent of Qt and Wayland.
+
+|Unprivileged C++17 Qt 6 GUI bridge (`-std=c++17`)
+|`synapse-files-gui` links dynamically against Qt 6 (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`) and uses `QProcess` with direct argument arrays. QML is strictly presentation-only and receives no executable paths, canonical paths, confirmation tokens, or raw JSON.
+
+|Target ISA (`x86-64-baseline`)
+|Compiled with `-march=x86-64 -mtune=generic` so binaries remain portable across baseline x86-64 Synapse Linux hardware.
+
+|Binary hardening & reproducibility
+|All targets enforce `-D_FORTIFY_SOURCE=3`, `-fstack-protector-strong`, `-fPIE`/`-fPIC`, `-Wl,-z,relro,-z,now -pie`, and `-ffile-prefix-map` / `-fdebug-prefix-map` / `-fmacro-prefix-map` path normalization.
+
+|Linux kernel `renameat2(RENAME_NOREPLACE)`
+|Atomic batch rename relies on directory-fd-relative `renameat2` with `RENAME_NOREPLACE` and `fsync`; kernels lacking support fail closed rather than falling back to racy overwrites.
+
+|Pinned build-time asset gates
+|GUI builds require `SEMANTIC_ICONS_ROOT` matching exact consumer index SHA-256 `5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62` (43 pinned 96 px PNGs, 59 host aliases) and reject symlinks, modified hashes, or system icon theme fallbacks.
+
+|External `libsynapse-core` ABI
+|Built against the released `libsynapse-core` headers and shared library (`CORE_ROOT` when staged); `libsynapse-core` source must never be vendored into this repository.
+|===
+
+=== Organizational Constraints
+
+[cols="2,4",options="header"]
+|===
+|Constraint |Background & Rationale
+
+|MIT first-party licensing & third-party separation
+|First-party source files carry the MIT `LICENSE` and `SPDX-License-Identifier: MIT` markers. Third-party libraries (`libarchive` BSD-2-Clause, `ncursesw` MIT-style, Qt 6 LGPLv3/GPLv3) and external assets (Semantic Icons, currently `UNLICENSED`) retain their own licenses and release gates.
+
+|Separate packaging repository
+|Distribution recipes live exclusively in `synapse-pkgbuilds/synapse-files`. Synapse OS image composition pins signed packages and never builds mutable development branches directly.
+
+|Git Flow branch discipline
+|Feature work branches from and merges into `develop`; `main` carries accepted release history only.
+
+|Physical vs offscreen acceptance boundary
+|Headless/offscreen software Qt Quick tests qualify regressions only and do not substitute for physical Wayland compositor acceptance on target hardware.
+|===
+
+=== Conventions
+
+[cols="2,4",options="header"]
+|===
+|Constraint |Background & Rationale
+
+|Deterministic `en_US` CLI/TUI & 64-locale GUI
+|CLI/TUI human output and both binaries' `--help`/`--version` outputs are strictly `en_US`. Machine JSON is locale-neutral. The GUI embeds all 64 pinned CachyOS release locales (`en_US` + `it_IT` authored, 62 explicit `en_US` fallbacks, `productionComplete: false`) with no in-app locale picker.
+
+|Versioned JSON schemas
+|All machine contracts carry explicit major versions (`synapse.files.*/v1`, `synapse.files.places/v2`, `synapse.theme.current/v3`). Clients must reject unknown majors and never parse human text as a fallback.
+
+|Public documentation independence
+|Public documentation describes Synapse Files strictly on its own terms without naming proprietary products consulted only as internal behavioral research, while accurately naming real dependencies and interoperability protocols.
+
+|Portable documentation links
+|Documentation uses relative repository links or HTTP(S) URLs only, with zero local developer filesystem paths.
+|===

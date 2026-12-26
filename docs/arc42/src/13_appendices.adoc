@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: MIT
+[[section-appendices]]
+== Appendices
+
+Supporting specifications, benchmark records, provenance audits, and repository
+policies that fall outside the 12 core arc42 chapters are indexed below. The
+end-user **User Manual** is linked directly from link:../../../README.md[README.md]
+(at link:../../usermanual/index.adoc[docs/usermanual/index.adoc]) alongside this
+architecture documentation.
+
+[cols="1,3,5",options="header"]
+|===
+|Appendix |Document |Purpose
+
+|Appendix A
+|link:../../json-contracts.md[JSON Contracts Specification]
+|Field-by-field payload schemas, bounds, and error rules for `synapse.files.*/v1`, `synapse.files.places/v2`, `synapse.theme.current/v3`, `layout/v1`, and `workspace-state/v1`.
+
+|Appendix B
+|link:../../gui-architecture.md[Graphical Architecture Deep Dive]
+|Detailed GUI process caps, theme watcher mechanics, Tree/Miller/Details implementation invariants, semantic icon SHA-256 pins, and workspace state bounds.
+
+|Appendix C
+|link:../../bounded-search-benchmark.md[Bounded Streaming Search Benchmark]
+|Methodology, corrected `VmHWM` memory measurement, and decision record (`defer-index-streaming-baseline-passes`) qualifying bounded streaming search.
+
+|Appendix D
+|link:../../../benchmarks/bounded-search-20260829.md[Search Benchmark Evidence (2026-08-29)]
+|Generated benchmark summary table and cap verification record paired with `benchmarks/bounded-search-20260829.json`.
+
+|Appendix E
+|link:../../LICENSE-PROVENANCE.md[License & Provenance Record]
+|Author/committer authority verification for the MIT alignment, third-party dependency licenses, layered reorganization record, and recorded release blockers.
+
+|Appendix F
+|link:../../../CHANGELOG.md[Changelog]
+|Chronological engineering and physical-review history across `0.2.0-alpha.1` through `0.2.0-alpha.20`.
+
+|Appendix G
+|link:../../../AGENTS.md[Repository Agent & Engineering Contract]
+|Mandatory safety, boundary, testing, licensing, packaging, and documentation independence rules for contributors and automated agents.
+
+|Appendix H
+|link:../../../LICENSE[MIT License Text]
+|Canonical first-party MIT license text for Synapse Files source code.
+|===
