@@ -301,6 +301,8 @@ ifeq ($(GUI_ENABLED),1)
 	install -D -m 0755 "$(GUI_BINARY)" "$(DESTDIR)$(BINDIR)/synapse-files-gui"
 	install -D -m 0644 data/org.synapse.Files.desktop \
 		"$(DESTDIR)$(DATADIR)/applications/org.synapse.Files.desktop"
+	install -D -m 0644 gui/plugin.json \
+		"$(DESTDIR)$(DATADIR)/synapse/plugins/synapse-files/plugin.json"
 endif
 
 clean:

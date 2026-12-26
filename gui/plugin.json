@@ -1,0 +1,39 @@
+{
+  "schema": "synapse.graphical-plugin-manifest/v1",
+  "id": "org.synapse.files",
+  "version": "0.2.0-alpha.20",
+  "hostApi": {
+    "id": "synapse.shell.graphical-plugin",
+    "minimumVersion": 1,
+    "maximumVersion": 1
+  },
+  "dependencies": [
+    {
+      "id": "synapse.files",
+      "api": "synapse.files/v1",
+      "required": true
+    }
+  ],
+  "surfaces": ["window"],
+  "entryPoints": [
+    {
+      "surface": "window",
+      "component": "Main"
+    }
+  ],
+  "labels": {
+    "title": "filesTitle",
+    "description": "filesDescription"
+  },
+  "accessibility": {
+    "keyboardNavigation": true,
+    "screenReaderNames": true,
+    "rightToLeftLayout": true,
+    "focusPolicy": "host-managed"
+  },
+  "statePolicy": {
+    "hidden": "retain",
+    "reload": "preserve-session-state",
+    "backendOwner": "synapse.files"
+  }
+}
