@@ -1,0 +1,97 @@
+// SPDX-License-Identifier: MIT
+[[section-concepts]]
+== Crosscutting Concepts
+
+=== Layered `core/`, `cli/`, and `tui/` Separation
+
+All authoritative filesystem, archive, Trash, search, occupation, and mountinfo
+rules live exclusively under `core/`. `cli/main.c` provides deterministic
+`en_US` argument parsing and JSON/text output, while `tui/tui.c` renders the
+three-pane `ncursesw` interface on top of `core/`. Pure TUI decision helpers
+(mouse geometry, scrolling, directory color classification) are factored so
+unit tests run without a PTY or Qt SDK.
+
+=== Opaque Identifiers, Private Paths, and Retained Tokens
+
+The Qt 6 host enforces a strict trust boundary between native C++17 code and
+QML presentation:
+
+* **Private paths & records:** Canonical directory paths, item paths, Miller
+  column paths, Tree ancestry nodes, Quick Access paths, recursive search
+  paths, Trash IDs, and cross-pane clipboard payloads (max 256 validated paths)
+  stay in C++ model records. QML receives display strings, semantic icon IDs,
+  and opaque row/column/action indexes.
+* **Private confirmation tokens:** Backend `plan` tokens (including
+  `batch-rename:N:REVISION`) never enter QML. QML renders a host-derived
+  confirmation phrase (`BATCH RENAME N`, `DELETE N`) and returns the user's
+  typed phrase to the host, which supplies the retained backend token on
+  `apply`.
+* **Opaque drag & command actions:** Internal pointer drag (restricted to Grid
+  and List views) carries only a single-use UUID cleared on drop, cancel, or
+  structural change. Command palette and context actions expose localized label
+  IDs, validated shortcut strings, and enabled state—never opaque action IDs,
+  executables, or argv.
+
+=== Bounded Filesystem, Symlink, and `libarchive` Safety
+
+* **No shell evaluation:** Every external command (backend, theme provider,
+  index provider, Synapse Doc, Synapse Chart via Foot, desktop opener) executes
+  through direct argument arrays (`QProcess` or `fork`/`exec`).
+* **No symlink following:** Copies, recursive search, folder occupation,
+  directory summaries, and archive creation use `O_NOFOLLOW` /
+  `AT_SYMLINK_NOFOLLOW` and preserve symlinks as links rather than traversing
+  targets. Search and occupation stay on the root mount device.
+* **Fail-closed archives:** `core/synapse_files_archive.c` rejects absolute
+  member paths, `..` traversal, escaping symlinks, hardlinks, special device/
+  FIFO files, existing target overwrites, and declared output ceilings.
+  Extraction stages outputs before no-replace publication.
+* **Atomic batch rename & reversible journal:** Batch rename verifies source
+  and parent metadata via a 16-hex revision and executes directory-fd
+  `renameat2(RENAME_NOREPLACE)` with `fsync` and reverse rollback. The
+  in-memory 32-entry undo/redo journal records only rename, same-parent move,
+  and Trash/restore—always reconstructing a fresh C `plan` on undo/redo.
+
+=== Localization and Deterministic `en_US` CLI/TUI
+
+* **CLI/TUI prose & `--help`/`--version`:** Always deterministic `en_US`
+  regardless of `LC_ALL`/`LANG`. `synapse-files-gui` handles `--help` and
+  `--version` before Qt's locale-sensitive parser runs.
+* **Machine contracts:** All JSON keys, enums, action IDs, and `messageId`
+  values are locale-neutral and byte-identical across locales (`C.UTF-8`
+  subprocess environment).
+* **64-locale GUI catalogs:** `gui/i18n/locales.json` pins the exact 64
+  CachyOS release locales (asserted by SHA-256 in `tools/catalogs.py`).
+  `gui/locales.inc` provides the compile-time allowlist so resource paths
+  `:/i18n/synapse-files_<id>.qm` are constructed only from constants. Currently
+  `en_US` and `it_IT` are authored (272 IDs each); the remaining 62 catalogs
+  are explicit `en_US` development fallbacks (`productionComplete: false`). No
+  in-app language selector exists; locale follows the managed session or
+  validated `--locale`.
+
+=== Managed Theme, Typography, and Semantic Icons
+
+* **Theme v3:** `FilesTheme` accepts only `synapse.theme.current/v3` with
+  eight `#RRGGBB` colors, projects them into the complete Qt Quick Controls
+  palette, and enforces a static gate rejecting raw hex palette literals inside
+  QML.
+* **Typography:** `SynapseTypography` sets generic Fontconfig `monospace` on
+  `QGuiApplication` before QML loads, preserving sizes/weights and keeping
+  font choice outside the color-theme contract.
+* **Semantic Icons:** Build-time SHA-256 verification embeds 43 reviewed 96 px
+  PNGs (`soft` set) mapped through 59 exact host aliases (`file-document`
+  fallback). Icons never consult system icon themes, contain zero QML Unicode
+  toolbar glyphs, and remain color-independent from the active Synapse theme.
+
+=== Testability & Static Quality Gates
+
+* **Pure C & TUI unit suites:** `test_batch_rename`, `test_network_mounts`,
+  `test_tui_mouse`, `test_tui_scroll`, `test_tui_dir_color`, and
+  `test_bounded_search.sh` run with zero Qt or PTY requirement.
+* **Headless Qt & static contract gates:** `test_gui_backend`,
+  `test_tree_viewport`, `test_theme`, `test_localization` (115 checks),
+  `test_semantic_icons.py`, `tools/catalogs.py --check`, and `tests/run.sh`
+  (PTY, hostile-input, cross-locale JSON, static QML hex/anchor/More-menu
+  gates, and 4-viewport dark/light software screenshots under
+  `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software`).
+* **Compiler & sanitizer discipline:** Strict GCC and Clang `-Werror` builds
+  plus ASan/UBSan verification.

@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: MIT
+[[section-introduction-and-goals]]
+== Introduction and Goals
+
+Synapse Files (`0.2.0-alpha.20`, offline source candidate) is the first-party,
+CLI-first file manager for Synapse Linux. It pairs an authoritative C11 runtime
+(`synapse-files`)—providing versioned JSON contracts, guarded `plan`/`apply`
+mutations, and a three-pane `ncursesw` TUI—with an unprivileged Qt 6 / Qt Quick
+graphical frontend (`synapse-files-gui`).
+
+=== Requirements Overview
+
+* **Autonomous CLI and TUI:** Directory browsing, text/metadata previews,
+  safe opening, Freedesktop Trash/restore, guarded file operations, atomic
+  batch rename, bounded `libarchive` handling, recursive metadata search,
+  folder occupation accounting, and mounted network share discovery must run
+  without Qt, Wayland, or GPU acceleration (`BUILD_GUI=0`).
+* **Unprivileged graphical presentation:** `synapse-files-gui` (standard window
+  and opt-in `--workspace-preview` with up to 4 tabs, 2 split panes, and 6
+  typed views) must consume typed models and never move filesystem, process,
+  or confirmation authority into QML.
+* **Managed Synapse desktop integration:** Consume `synapse.theme.current/v3`
+  from `/usr/bin/synapse-theme`, align UI text to Fontconfig `monospace`,
+  prefer optional `/usr/bin/synapse-files-index` with fail-closed streaming
+  fallback, and route owned document/chart formats to Synapse Doc and Synapse
+  Chart through fixed direct argv.
+* **Honest alpha scope:** Packaging and public distribution remain blocked until
+  physical Wayland functional acceptance, dynamic-link license alignment for
+  `libsynapse-core`, and a compatible license decision for the pinned Semantic
+  Icons pack are resolved.
+
+=== Quality Goals
+
+[cols="1,2,4,3",options="header"]
+|===
+|ID |Quality Goal |Architecture Meaning |Verification Anchor
+
+|QG-1
+|Safety & Fail-Closed Authority
+|No shell evaluation, no symlink-following mutation/archive traversal, exact two-phase `plan`/`apply` confirmation, and zero paths, tokens, or argv in QML.
+|Hostile-input, batch-rename `renameat2`, archive safety, and `test_gui_backend` suites.
+
+|QG-2
+|Bounded Latency & Resource Predictability
+|Every directory load, search, occupation scan, completion, preview, and subprocess invocation enforces hard entry, byte, depth, and deadline caps.
+|Bounded search benchmark (65,792 entries: 56.8 ms p95, 2.1 MiB RSS, 1 ms cancel).
+
+|QG-3
+|CLI/TUI Autonomy & Graceful Degradation
+|`synapse-files` runs identically on recovery media or headless hosts without Qt/Wayland; GUI degrades cleanly on missing index or theme provider failures.
+|`BUILD_GUI=0` builds, offscreen/software Qt Quick gate, and provider fallback tests.
+
+|QG-4
+|Contract & Visual Determinism
+|Locale-neutral versioned JSON schemas, deterministic `en_US` CLI/TUI prose, generation-atomic Tree/Miller refreshes, and theme-coherent responsive layouts.
+|Cross-locale JSON byte-identity checks, viewport/Tree tests, and 4-size dark/light captures.
+
+|QG-5
+|Maintainable Security & Localization Hygiene
+|Strict C11/C++17 warnings, hardened reproducible binaries, complete MIT/SPDX provenance, and 64 pinned GUI locale catalogs with honest coverage metadata.
+|GCC/Clang `-Werror`, ASan/UBSan, `tools/catalogs.py --check`, and `test_localization` (115/115).
+|===
+
+=== Stakeholders
+
+[cols="2,2,4",options="header"]
+|===
+|Role |Contact |Expectations
+
+|Synapse Linux End Users
+|Synapse Desktop & Terminal Users
+|Responsive, keyboard-accessible browsing across terminal and Wayland desktop, clear mutation previews, and predictable theming/typography.
+
+|CLI & Shell Automation Callers
+|First-Party Scripts & Integrators
+|Stable `--format json` schemas (`synapse.files.*/v1`, `places/v2`), explicit truncation flags, deterministic `en_US` help, and consistent exit codes (`0`/`1`/`2`).
+
+|Synapse OS & Packaging Maintainers
+|`synapse-pkgbuilds/synapse-files`
+|Reproducible hardened `x86-64-baseline` builds, clean CLI-only vs GUI packaging split, verified SPDX/MIT provenance, and explicit release-blocker tracking.
+
+|Desktop & Theme Integrators
+|Synapse Shell / `synapse-theme` / `synapse-files-index`
+|Strict adherence to `synapse.theme.current/v3`, read-only `XDG_STATE_HOME` preservation, Fontconfig `monospace` alignment, and fail-closed provider fallbacks.
+
+|Security & QA Reviewers
+|Physical & Automated Qualification
+|Zero privilege escalation in QML, deterministic software-rendered regressions across 4 viewports, sanitizer cleanliness, and honest distinction between offscreen tests and physical Wayland acceptance.
+|===

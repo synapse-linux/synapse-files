@@ -1,0 +1,44 @@
+// SPDX-License-Identifier: MIT
+[[section-glossary]]
+== Glossary
+
+[cols="2,6",options="header"]
+|===
+|Term |Definition
+
+|Authoritative Core
+|The standalone C11 implementation (`core/*.c`, compiled into `synapse-files`) that owns all filesystem traversal, mutation safety guards, archive handling, search, occupation, mount parsing, and safe opening.
+
+|Batch Rename Revision
+|A 16-hex-character digest computed by `core/synapse_files_batch_rename.c` over the rename rule, canonical parent directory, sorted source paths, and source/parent stat metadata (inode, uid/gid, mode, size, link count, mtime, ctime) so intervening changes invalidate `apply`.
+
+|Fail Closed
+|Security behavior in which unknown schema majors, malformed JSON, timeouts, oversized payloads, hostile paths, missing kernel support, or stale revisions abort or retain the last safe state without executing mutations or falling back to prose parsing.
+
+|Folder Occupation
+|Hard-link-deduplicated recursive accounting of logical vs allocated (`st_blocks`) bytes and descendant counts per direct child (`synapse.files.occupation/v1`), available in the CLI and as opt-in Details columns in `--workspace-preview`.
+
+|Generation-Atomic Refresh
+|Tree and Miller Columns update discipline in which all bounded ancestor/current columns load into a revision-owned pending snapshot and publish only after complete validation, leaving the previous complete view intact on failure.
+
+|Guarded `plan`/`apply`
+|Two-phase mutation contract where `synapse-files plan` computes normalized operands and a deterministic confirmation token (`synapse.files.plan/v1`), and `synapse-files apply --confirm TOKEN` revalidates before executing (`synapse.files.apply/v1`).
+
+|Opaque ID / Token
+|A non-path identifier exposed to QML (row index, column index, single-use drag UUID, or localized label ID) that the C++ host maps back to private canonical paths or fixed methods, preventing QML from constructing filesystem operands or argv.
+
+|Operation Pane Lock
+|Workspace invariant that binds an active backend plan or batch-rename confirmation to one pane and rejects tab switching, reordering, split changes, or layout saves until the operation completes or is cancelled.
+
+|Pinned Locale Inventory
+|The exact 64 CachyOS release locales listed in `gui/i18n/locales.json` (verified by SHA-256 in `tools/catalogs.py`) and compiled into the `gui/locales.inc` allowlist and 64 embedded `.qm` catalogs.
+
+|Places v2
+|The `synapse.files.places/v2` contract combining static user places with up to 32 already-mounted NFS, CIFS/SMB, SSHFS, and WebDAV shares discovered from `/proc/self/mountinfo` without touching remote filesystems or accepting credentials.
+
+|Semantic Icons
+|The externally generated, SHA-256-pinned 43-asset (`soft`/96 px) PNG icon set embedded into `synapse-files-gui` via 59 exact host aliases. Currently `UNLICENSED` (`unreleased-license-pending`), blocking package publication.
+
+|Workspace Preview (`--workspace-preview`)
+|The opt-in advanced GUI mode supporting up to 4 tabs, 2 independently navigable panes per tab, 6 typed views (Grid, List, Details, Columns, Tree, Miller Columns), Quick Access, recursive search, archives, undo/redo, and owner-only layout/state persistence.
+|===

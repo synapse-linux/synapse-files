@@ -1,0 +1,94 @@
+// SPDX-License-Identifier: MIT
+[[section-runtime-view]]
+== Runtime View
+
+This section documents the three architecturally significant runtime flows that
+enforce the safety, boundedness, and visual-determinism invariants of Synapse
+Files.
+
+.Runtime interactions — guarded plan/apply, search fallback, and theme/Tree reload
+image::../../c4/images/03-runtime.svg[Runtime View — Guarded Plan/Apply, Search Fallback, and Theme Reload,width=760]
+
+=== Scenario 1: Guarded `plan` → Confirm → `apply` & Atomic Batch Rename
+
+1. **Opaque trigger:** QML submits only selected row indexes and either a
+   bounded leaf name (create/rename/archive) or a fixed batch-rename rule enum
+   (`prefix`, `suffix`, `replace`) plus bounded literal text.
+2. **Operation lock & planning:** In `--workspace-preview`, `FilesWorkspace`
+   locks structural tab/split/layout mutations to the single operation-owning
+   pane. `FilesBackend` resolves host-private canonical paths and spawns
+   `synapse-files plan ... --format json` via direct `QProcess` argv (`C.UTF-8`,
+   1 MiB cap for ordinary plans, 8 MiB cap for up to 256 batch-rename pairs).
+3. **Validation & private token retention:** The host validates the exact
+   `synapse.files.plan/v1` or `synapse.files.batch-rename.plan/v1` schema,
+   echoed sources/destination, independently recomputed batch-rename mapping,
+   16-hex revision, and confirmation token. The backend token stays private in
+   C++; QML receives only localized consequence text, before/after leaf names,
+   and a host-generated confirmation phrase (such as `BATCH RENAME N` or
+   `DELETE N`).
+4. **Confirmed execution:** After the user enters the exact phrase, the host
+   invokes `synapse-files apply ... --confirm <retained-token> --format json`.
+   The C11 authority recomputes the plan against the live filesystem so any
+   intervening inode, ownership, mode, size, mtime, or ctime change invalidates
+   the token before mutating anything.
+5. **Atomic commit or rollback:** For `batch-rename`, `core/synapse_files_batch_rename.c`
+   opens the verified parent directory fd, rechecks source identities and
+   absent targets, calls `renameat2(RENAME_NOREPLACE)` per row, verifies the
+   moved inode, and `fsync`s the directory. If any later row fails, already
+   completed rows are rolled back in reverse order before returning an error.
+6. **Journal & refresh:** On validated `apply/v1`, reversible operations
+   (rename, same-parent move, Trash/restore) push a host-private recipe onto the
+   32-entry in-memory undo/redo journal, the operation lock releases, and the
+   affected pane reloads cleanly.
+
+=== Scenario 2: Bounded Recursive Search with Index → Streaming Fallback
+
+1. **Query dispatch & cancellation:** When the user runs recursive search
+   (`Ctrl+Shift+F`), the host advances the search revision and terminates any
+   in-flight search subprocess before spawning a new one.
+2. **Optional index attempt:** If `/usr/bin/synapse-files-index` exists as a
+   validated absolute executable, the host invokes it with fixed `query` argv
+   and fixed GUI bounds (128 results, 65,536 entries, depth 64, 2 s deadline).
+   Only an exact `synapse.files.search/v1` response with `provider: "index"`,
+   matching canonical root, valid score/path ordering, and bounded fields is
+   accepted.
+3. **Automatic fail-closed fallback:** Absence, nonzero exit, timeout, oversized
+   stdout, malformed JSON, unknown schema major, stale root, or invalid item
+   causes the host to discard the output silently (never exposing raw provider
+   errors or argv to QML) and immediately invoke `synapse-files search`
+   (`provider: "streaming"`).
+4. **Descriptor-relative streaming scan:** The C11 core walks the canonical root
+   with `O_DIRECTORY|O_NOFOLLOW`, never crosses mount devices, matches metadata
+   names only against optional type/extension filters, and discloses any entry,
+   result, depth, or deadline truncation explicitly. Full result paths remain
+   private in `RecursiveSearchModel`.
+
+=== Scenario 3: Managed Theme v3 Reload & Generation-Atomic Tree / Miller Refresh
+
+1. **Startup & post-watch convergence:** Before creating the QML engine,
+   `main.cpp` applies Fontconfig `monospace` to `QGuiApplication`. `FilesTheme`
+   queries `/usr/bin/synapse-theme current --format json` (1.5 s timeout, 32 KiB
+   cap, `XDG_STATE_HOME` preserved read-only), installs `QFileSystemWatcher` on
+   the theme config file and its parent directory (to survive atomic file
+   replacement), and schedules one unconditional post-watch reload to eliminate
+   any startup-to-watch race.
+2. **Fail-closed palette update:** File-watcher events are debounced for 120 ms.
+   Only exact `synapse.theme.current/v3` with valid IDs and eight `#RRGGBB`
+   colors updates `FilesTheme` and the full Qt Quick Controls palette (menus,
+   highlights, placeholders, tooltips). Invalid or timed-out updates retain the
+   last valid palette (or deterministic startup fallback) with only a reviewed
+   reason ID.
+3. **Generation-atomic structural views:** In Tree and Miller Columns modes,
+   directory reloads (manual or 120 ms debounced cwd/parent watcher) load all
+   bounded ancestor/current columns (up to 4 columns, 4,096 items / 8 MiB each)
+   into a revision-owned pending snapshot. Only after every column validates
+   does the host publish the generation:
+   * On startup, the workspace remains unmapped until the active pane's first
+     complete Tree generation is ready.
+   * Field-equivalent refreshes emit zero model resets.
+   * Changed Tree projections apply path-keyed row inserts/removes/data-changes
+     instead of model resets, preserving expanded/collapsed branches (capped at
+     32 directories / 8,192 cached records) and viewport scroll position without
+     recentering except on explicit navigation.
+   * Failed or stale generations are discarded, keeping the previous complete
+     snapshot intact.

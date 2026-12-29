@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: MIT
+[[section-deployment-view]]
+== Deployment View
+
+Synapse Files targets three distinct runtime environments—headless/recovery
+Linux, Synapse Wayland desktop sessions, and offscreen software-rendered CI
+verification—while keeping distribution packaging separated in
+`synapse-pkgbuilds/synapse-files`.
+
+.Deployment View — headless CLI/TUI, Synapse Wayland desktop, and offscreen CI nodes
+image::../../c4/images/04-deployment.svg[Deployment View — Runtime Targets and Packaging Split,width=760]
+
+=== Infrastructure & Runtime Nodes
+
+[cols="2,3,3,2",options="header"]
+|===
+|Node / Profile |Deployed Artifacts |Runtime Dependencies |Current Status
+
+|Headless / Recovery Linux (`BUILD_GUI=0`)
+|`/usr/bin/synapse-files`
+|`libsynapse-core.so.0`, `libncursesw`, `libarchive` (baseline `x86-64`). Zero Qt or Wayland dependency.
+|Source-ready (`0.2.0-alpha.20`); dynamic-link license alignment with `libsynapse-core` required before package publication.
+
+|Synapse Desktop Session (Wayland)
+|`/usr/bin/synapse-files`, `/usr/bin/synapse-files-gui`, `/usr/share/applications/org.synapse.Files.desktop`
+|Core libraries plus Qt 6 (`Core`, `Gui`, `Qml`, `Quick`, `QuickControls2`), Fontconfig `monospace` + Symbols Nerd Font Mono, `/usr/bin/synapse-theme`, optional `/usr/bin/synapse-files-index`, optional Synapse Doc / Synapse Chart + Foot.
+|Offline source candidate only; packaging blocked by Semantic Icons license (`UNLICENSED`) and pending physical Wayland acceptance.
+
+|Offscreen / CI Qualification Host
+|Uninstalled `build/synapse-files`, `build/synapse-files-gui`, unit/integration binaries, and uninstalled `build/bounded-search-probe`.
+|GCC/Clang, ASan/UBSan, Qt 6 Test + `QT_QPA_PLATFORM=offscreen` + `QT_QUICK_BACKEND=software`, Python 3, pinned `SEMANTIC_ICONS_ROOT`.
+|Operational automated regression gate (does not replace physical Wayland acceptance).
+|===
+
+=== Build-Time Resource & Packaging Split
+
+* **Embedded GUI resources (QRC):** `Makefile` compiles the 64 `.ts` files via
+  `lrelease6 -fail-on-unfinished -fail-on-invalid`, validates the pinned
+  `SEMANTIC_ICONS_ROOT` index SHA-256 (`5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`)
+  via `tools/prepare-semantic-icons.py`, and bundles the 6 QML files, 64 `.qm`
+  catalogs, consumer index, and 43 96 px PNGs into `synapse-files-gui` via
+  `rcc`. No runtime system icon themes or external QML files are loaded.
+* **Owner-only persistence layout:**
+  ** `XDG_CONFIG_HOME` holds `synapse.files.layout/v1` and
+     `synapse.files.workspace-state/v1` (max 256 KiB each), written via atomic
+     `QSaveFile` with no direct-write fallback and `0600` owner-only
+     permissions; symlink substitution fails closed.
+  ** `XDG_STATE_HOME` is stateful provider authority for `/usr/bin/synapse-theme`.
+     Guarded desktop launchers and preview sandboxes **must preserve the real
+     owner `XDG_STATE_HOME` read-only** rather than substituting an empty
+     private directory (which causes `synapse-theme` to report an unrelated
+     default theme).
+* **Packaging ownership:** Distribution `PKGBUILD` recipes live solely in
+  `synapse-pkgbuilds/synapse-files`. Synapse OS compositions pin signed binary
+  packages and never build this mutable git branch directly.

@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="540" viewBox="0 0 980 540" role="img" aria-label="C4 System Context — Synapse Files">
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .title { font-size: 18px; font-weight: 700; fill: #0f172a; }
+    .subtitle { font-size: 12px; fill: #475569; }
+    .box-title { font-size: 13px; font-weight: 700; fill: #ffffff; }
+    .box-sub { font-size: 10.5px; fill: #e2e8f0; }
+    .edge-label { font-size: 10px; fill: #334155; }
+  </style>
+
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#475569"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="115%">
+      <feDropShadow dx="0" dy="1" stdDeviation="2" flood-opacity="0.08"/>
+    </filter>
+  </defs>
+
+  <rect width="980" height="540" rx="8" fill="#ffffff" stroke="#e2e8f0" stroke-width="1"/>
+  <text x="28" y="34" class="title">C4 System Context — Synapse Files</text>
+  <text x="28" y="54" class="subtitle">Actors, managed Synapse providers, optional index, external viewers, and OS boundaries (arc42 §3).</text>
+
+  <!-- Actors -->
+  <rect x="210" y="78" width="230" height="72" rx="8" fill="#0f4c81" filter="url(#shadow)"/>
+  <text x="325" y="103" text-anchor="middle" class="box-title">Desktop &amp; Terminal User</text>
+  <text x="325" y="120" text-anchor="middle" class="box-sub">Uses CLI, 3-pane ncursesw TUI,</text>
+  <text x="325" y="134" text-anchor="middle" class="box-sub">or Qt Quick GUI / workspace</text>
+
+  <rect x="540" y="78" width="230" height="72" rx="8" fill="#0f4c81" filter="url(#shadow)"/>
+  <text x="655" y="103" text-anchor="middle" class="box-title">Scripts &amp; Automation</text>
+  <text x="655" y="120" text-anchor="middle" class="box-sub">Invokes versioned --format json</text>
+  <text x="655" y="134" text-anchor="middle" class="box-sub">read and plan/apply commands</text>
+
+  <!-- Left External Providers -->
+  <rect x="34" y="210" width="236" height="84" rx="8" fill="#64748b" filter="url(#shadow)"/>
+  <text x="152" y="236" text-anchor="middle" class="box-title">synapse-theme</text>
+  <text x="152" y="253" text-anchor="middle" class="box-sub">Managed palette provider</text>
+  <text x="152" y="267" text-anchor="middle" class="box-sub">synapse.theme.current/v3 (8 colors)</text>
+  <text x="152" y="281" text-anchor="middle" class="box-sub">Read-only XDG_STATE_HOME</text>
+
+  <!-- Core System -->
+  <rect x="355" y="198" width="270" height="110" rx="8" fill="#1f6fb2" filter="url(#shadow)"/>
+  <text x="490" y="224" text-anchor="middle" class="box-title">Synapse Files</text>
+  <text x="490" y="241" text-anchor="middle" class="box-sub">[Software System — C11 Core + Qt 6 GUI]</text>
+  <text x="490" y="257" text-anchor="middle" class="box-sub">Authoritative C11 CLI/TUI, guarded</text>
+  <text x="490" y="271" text-anchor="middle" class="box-sub">plan/apply, bounded search/archives,</text>
+  <text x="490" y="285" text-anchor="middle" class="box-sub">unprivileged Qt Quick presentation</text>
+
+  <!-- Right External Providers -->
+  <rect x="710" y="210" width="236" height="84" rx="8" fill="#64748b" filter="url(#shadow)"/>
+  <text x="828" y="236" text-anchor="middle" class="box-title">synapse-files-index (Optional)</text>
+  <text x="828" y="253" text-anchor="middle" class="box-sub">Independent metadata index</text>
+  <text x="828" y="267" text-anchor="middle" class="box-sub">synapse.files.search/v1 (index)</text>
+  <text x="828" y="281" text-anchor="middle" class="box-sub">Fail-closed fallback to streaming</text>
+
+  <!-- Bottom External Systems -->
+  <rect x="40" y="388" width="270" height="90" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="175" y="414" text-anchor="middle" class="box-title">Linux FS, Mountinfo &amp; Trash</text>
+  <text x="175" y="431" text-anchor="middle" class="box-sub">POSIX dir-fd ops, renameat2,</text>
+  <text x="175" y="445" text-anchor="middle" class="box-sub">Freedesktop Trash, /proc/self/mountinfo</text>
+  <text x="175" y="459" text-anchor="middle" class="box-sub">(NFS, SMB/CIFS, SSHFS, WebDAV)</text>
+
+  <rect x="355" y="388" width="270" height="90" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="490" y="414" text-anchor="middle" class="box-title">Owned External Viewers</text>
+  <text x="490" y="431" text-anchor="middle" class="box-sub">Synapse Doc (md/adoc/rst),</text>
+  <text x="490" y="445" text-anchor="middle" class="box-sub">Synapse Chart via fixed Foot argv,</text>
+  <text x="490" y="459" text-anchor="middle" class="box-sub">desktop safe opener (no shell)</text>
+
+  <rect x="670" y="388" width="270" height="90" rx="8" fill="#475569" filter="url(#shadow)"/>
+  <text x="805" y="414" text-anchor="middle" class="box-title">System Libraries &amp; Fonts</text>
+  <text x="805" y="431" text-anchor="middle" class="box-sub">libsynapse-core.so.0, libarchive,</text>
+  <text x="805" y="445" text-anchor="middle" class="box-sub">ncursesw, Qt 6, Fontconfig monospace</text>
+  <text x="805" y="459" text-anchor="middle" class="box-sub">&amp; Symbols Nerd Font Mono</text>
+
+  <!-- Edges -->
+  <line x1="365" y1="150" x2="435" y2="196" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="330" y="166" width="112" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="386" y="176" text-anchor="middle" class="edge-label">PTY / Wayland UI</text>
+
+  <line x1="615" y1="150" x2="545" y2="196" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="536" y="166" width="118" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="595" y="176" text-anchor="middle" class="edge-label">Direct argv / JSON</text>
+
+  <line x1="355" y1="252" x2="272" y2="252" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="274" y="232" width="78" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="313" y="242" text-anchor="middle" class="edge-label">theme/v3</text>
+
+  <line x1="625" y1="252" x2="708" y2="252" stroke="#475569" stroke-width="1.6" stroke-dasharray="5,3" marker-end="url(#arrow)"/>
+  <rect x="630" y="232" width="74" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="667" y="242" text-anchor="middle" class="edge-label">search/v1</text>
+
+  <line x1="415" y1="308" x2="215" y2="386" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="234" y="340" width="142" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="305" y="350" text-anchor="middle" class="edge-label">POSIX dir-fd / renameat2</text>
+
+  <line x1="490" y1="308" x2="490" y2="386" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="424" y="340" width="132" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="490" y="350" text-anchor="middle" class="edge-label">fixed direct-argv exec</text>
+
+  <line x1="565" y1="308" x2="765" y2="386" stroke="#475569" stroke-width="1.6" marker-end="url(#arrow)"/>
+  <rect x="612" y="340" width="130" height="14" rx="3" fill="#ffffff" fill-opacity="0.92"/>
+  <text x="677" y="350" text-anchor="middle" class="edge-label">dynamic ABI / Fontconfig</text>
+
+  <text x="28" y="518" class="subtitle">Status: Implemented offline source candidate 0.2.0-alpha.20. Packaging blocked pending physical acceptance and Semantic Icons license.</text>
+</svg>

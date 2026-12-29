@@ -1,0 +1,443 @@
+// SPDX-License-Identifier: MIT
+= Synapse Files — User Manual
+:doctype: article
+:toc: left
+:toclevels: 3
+:icons: font
+:sectlinks:
+:sectanchors:
+
+This manual guides end users through installing, running, and troubleshooting
+**Synapse Files** (`0.2.0-alpha.20`) across its CLI, three-pane `ncursesw` TUI,
+and Qt 6 / Qt Quick graphical interface (including `--workspace-preview`).
+
+For architecture, security boundaries, JSON schemas, benchmarks, and release
+gates, see the link:../arc42/arc42-template.adoc[arc42 Architecture Documentation].
+
+NOTE: `0.2.0-alpha.20` is an offline alpha source candidate. CLI/TUI human
+prose and `--help`/`--version` outputs are deterministic `en_US`. The GUI
+embeds 64 pinned locale catalogs (`en_US` and `it_IT` authored; 62 explicit
+`en_US` development fallbacks) selected from your managed session locale.
+
+== Getting Started
+
+=== Prerequisites
+
+* **CLI & TUI (`synapse-files`):** Linux (`x86-64-baseline`), `libsynapse-core.so.0`,
+  `ncursesw`, and `libarchive`. No Qt or Wayland stack is required.
+* **Graphical Interface (`synapse-files-gui`):** Qt 6 (`Core`, `Gui`, `Qml`,
+  `Quick`, `QuickControls2`), `/usr/bin/synapse-theme`, Fontconfig `monospace`
+  (plus Symbols Nerd Font Mono fallback), and optional
+  `/usr/bin/synapse-files-index`, Synapse Doc, and Synapse Chart (via Foot).
+  Building the GUI from source also requires `SEMANTIC_ICONS_ROOT` pointing to
+  the pinned generated Semantic Icons pack.
+
+=== Building & Verifying Locally
+
+[source,sh]
+----
+# CLI and TUI only (works on headless or recovery systems)
+CORE_ROOT=/path/to/staged/libsynapse-core make BUILD_GUI=0 clean all test
+
+# Full CLI, TUI, and GUI build
+CORE_ROOT=/path/to/staged/libsynapse-core \
+  SEMANTIC_ICONS_ROOT=/path/to/semantic-icons \
+  make clean all test
+
+# Verify versions
+build/synapse-files --version
+build/synapse-files-gui --version
+----
+
+== Command-Line Interface (`synapse-files`)
+
+`synapse-files` is the authoritative engine behind every interface. Every read
+and mutation subcommand supports `--format text` (default, deterministic
+`en_US`) and `--format json` (or `--json`, locale-neutral versioned schemas).
+
+=== Read & Inspection Commands
+
+[source,sh]
+----
+# List a directory (1..4096 items; include dotfiles with --hidden)
+synapse-files list "$HOME" --limit 200 --format json
+synapse-files list "$HOME" --hidden
+
+# List static places and already-mounted NFS/SMB/SSHFS/WebDAV shares (places/v2)
+synapse-files places --format json
+
+# Inspect text/metadata preview (capped at 64 KiB text) or immediate directory summary
+synapse-files preview "$HOME/README.md" --format json
+synapse-files directory-summary "$HOME/Documents" --format json
+
+# Complete an absolute directory prefix (1..128 results, 4,096 scan cap)
+synapse-files complete "$HOME/Do" --limit 32 --format json
+
+# Bounded recursive metadata search (names only, no symlink following, same device)
+synapse-files search "$HOME/Documents" report \
+  --type file --extension md --limit 64 --deadline-ms 2000 --format json
+
+# Hard-link-deduplicated folder occupation (logical vs allocated bytes)
+synapse-files occupation "$HOME/Documents" --limit 128 --deadline-ms 2500 --format json
+
+# Inspect an archive or Freedesktop Trash inventory
+synapse-files archive-list ./bundle.tar.gz --format json
+synapse-files trash-list --format json
+
+# Open a file safely through the C backend (routes .md/.adoc/.rst to Synapse Doc
+# and .synchart bundles to Synapse Chart via fixed Foot argv when installed)
+synapse-files open "$HOME/Documents/notes.md" --format json
+----
+
+=== Guarded Mutations (`plan` and `apply`)
+
+All mutations use a mandatory two-phase contract. First run `plan` to inspect
+normalized operands and obtain the deterministic confirmation token; then run
+`apply` with `--confirm TOKEN`.
+
+Supported actions: `mkdir`, `touch`, `rename`, `copy`, `move`, `trash`,
+`restore`, `delete`, `extract`, `archive`, and `batch-rename`.
+
+[source,sh]
+----
+# 1. Plan a guarded move to Freedesktop Trash
+synapse-files plan trash ./draft.txt --format json
+
+# 2. Apply using the exact confirmation token returned by plan
+synapse-files apply trash ./draft.txt --confirm "<TOKEN>" --format json
+
+# Create a directory or copy files without following symlinks
+synapse-files plan mkdir ./notes --format text
+synapse-files apply mkdir ./notes --confirm "<TOKEN>" --format text
+
+synapse-files plan copy ./a.txt ./b.txt --to ./notes --format json
+synapse-files apply copy ./a.txt ./b.txt --to ./notes --confirm "<TOKEN>" --format json
+----
+
+=== Atomic Batch Rename (`batch-rename`)
+
+`batch-rename` renames 1–256 entries inside the same parent directory using one
+rule (`prefix`, `suffix`, or `replace`). The plan computes a 16-hex revision
+over parent and source metadata; if any file changes before `apply`, the token
+is rejected. Execution uses no-overwrite `renameat2` and rolls back in reverse
+order on partial failure.
+
+[source,sh]
+----
+# Prepend a prefix
+synapse-files plan batch-rename ./a.txt ./b.txt --rule prefix --text "review-" --format json
+synapse-files apply batch-rename ./a.txt ./b.txt --rule prefix --text "review-" \
+  --confirm "batch-rename:2:<16-HEX-REVISION>" --format json
+
+# Insert a suffix before the last extension
+synapse-files plan batch-rename ./photo.png --rule suffix --text "-v2"
+
+# Literal substring replacement
+synapse-files plan batch-rename ./draft-01.md ./draft-02.md \
+  --rule replace --match "draft" --replacement "final"
+----
+
+=== Exit Codes
+
+[cols="1,5",options="header"]
+|===
+|Exit Code |Meaning
+
+|`0`
+|Command succeeded and emitted valid output.
+
+|`1`
+|Runtime or filesystem failure (missing path, permission error, failed `apply`, unsafe archive entry, or I/O error).
+
+|`2`
+|Invalid CLI arguments, out-of-range bounds, malformed query/prefix, or missing/mismatched `--confirm TOKEN`.
+|===
+
+== Three-Pane Terminal UI (`synapse-files tui`)
+
+Launch the interactive `ncursesw` browser on any directory (add `--hidden` to
+show dotfiles immediately):
+
+[source,sh]
+----
+synapse-files tui "$HOME"
+synapse-files tui "$HOME" --hidden
+----
+
+NOTE: `TODO: capture screenshot of TUI three-pane layout (Places, Files, Preview) in 256-color mode`
+
+=== Pane Layout & Focus
+
+* The TUI opens with the **Files** pane focused between **Places** (left) and
+  **Preview** (right).
+* Press `Tab` or `Shift+Tab` to switch focus between **Places** and **Files**
+  (`Left` from Files also enters Places; `Esc` returns to Files).
+* File mutation keys are intentionally inert while **Places** owns focus.
+* On narrow terminals (`< 58` columns), the Places sidebar hides automatically
+  and `h` / `Backspace` remains the parent-directory shortcut.
+
+=== TUI Keyboard Shortcuts
+
+[cols="2,5",options="header"]
+|===
+|Keys |Action
+
+|`j` / `Down`, `k` / `Up`, `g`, `G`, `PgUp`, `PgDn`
+|Move selection down, up, first, last, or by page (also supports mouse wheel).
+
+|`Enter` / `Right` / `l` / `o`
+|Open selected directory, activate focused Place, or safely open selected file.
+
+|`h` / `Backspace`
+|Navigate to parent directory.
+
+|`Tab` / `Shift+Tab`, `Left`, `Esc`
+|Switch focus between Places and Files; `Esc` returns from Places or cancels filter.
+
+|`/` / `.`
+|Filter current Files list (`/`); toggle hidden dotfiles (`.`).
+
+|`Space` / `A`
+|Toggle selection mark on current entry (`Space`); mark all entries (`A`).
+
+|`c` / `F5`, `x` / `F6`, `p`
+|Copy marked/selected items, cut/move items, paste into current directory.
+
+|`r` / `F2`, `n` / `F7`, `N`
+|Rename entry (`r`/`F2`), create directory (`n`/`F7`), create file (`N`).
+
+|`a` / `e`
+|Create archive (`a`) or extract archive (`e`) through guarded `libarchive`.
+
+|`d` / `F8`, `D` / `Shift+Del`, `u`
+|Move to Freedesktop Trash (`d`/`F8`), permanently delete (`D`/`Shift+Del`), restore last Trash item (`u`).
+
+|`?` / `q`
+|Open built-in help overlay (`?`); quit TUI (`q`).
+|===
+
+=== Terminal Color & Icon Controls
+
+On 256-color terminals, semantic icons receive distinct per-category colors
+(folders, links, executables, code, config, documents, PDF, images, archives,
+audio, video, databases, fonts) while filenames stay neutral. Eight-color
+terminals automatically fall back to ANSI colors.
+
+[cols="2,4",options="header"]
+|===
+|Environment Variable |Effect (Presentation Only)
+
+|`NO_COLOR=1` or `SYNAPSE_FILES_COLORS=never`
+|Disable terminal colors completely.
+
+|`SYNAPSE_FILES_COLORS=ansi`
+|Force the portable 8-color ANSI palette.
+
+|`SYNAPSE_FILES_COLORS=256`
+|Request the vivid 256-color semantic icon palette when supported by the terminal.
+|===
+
+== Graphical Interface (`synapse-files-gui`)
+
+=== Launching Standard GUI and Advanced Workspace
+
+[source,sh]
+----
+# Standard single-pane graphical window
+synapse-files-gui --start "$HOME"
+
+# Advanced multi-tab / split-pane workspace preview
+synapse-files-gui --workspace-preview --start "$HOME"
+
+# Optional startup flags
+synapse-files-gui --workspace-preview --hidden --locale it_IT --start "$HOME/Documents"
+synapse-files-gui --workspace-preview --layout "$HOME/.config/synapse-files/layout.json"
+
+# Development override for an explicit trusted theme or index binary
+synapse-files-gui --theme-provider /usr/bin/synapse-theme --start "$HOME"
+----
+
+NOTE: `TODO: capture screenshot of standard synapse-files-gui window (wide 1280x720 dark and light Synapse themes)`
+
+NOTE: `TODO: capture screenshot of --workspace-preview with split panes and bottom-aligned tab strip`
+
+=== Responsive Modes & Compositor Tiling
+
+Both `Main` and `Workspace` adapt across three explicit width tiers while
+respecting compositor tiling (no forced floating):
+
+* **Compact (`560×420` minimum up to `759 px`):** Collapses Places and Preview
+  into reachable local popups, stacks split workspace panes vertically (below
+  `980 px`), and nests clipped toolbar actions into the always-reachable **More**
+  menu.
+* **Regular:** Restores the persistent **Places** column while keeping Preview
+  as a bounded popup.
+* **Wide:** Displays the full three-region layout (Places, active file browser,
+  and Preview/Inspector).
+
+Hidden-file visibility lives inside the standard **More** menu and Command
+Palette (`Ctrl+Shift+P`) rather than an isolated toolbar button.
+
+=== Workspace Tabs, Split Panes, Views & Persistence (`--workspace-preview`)
+
+`--workspace-preview` supports up to **4 tabs** and **2 independently navigable
+panes** per tab (32 history entries per pane), with tab reorder, pane swap,
+Quick Access groups (up to 8 groups × 16 paths), recent locations (up to 64),
+and closed-tab recovery (up to 8).
+
+Each pane chooses among **6 typed views**:
+
+1. **Grid** — Thumbnail grid (`48`, `64`, or `80 px` per pane), optional
+   flat-view kind grouping (`none` / `kind`), and intra-workspace drag-and-drop.
+2. **List** — Compact/comfortable/spacious flat list with optional kind grouping
+   and intra-workspace drag-and-drop.
+3. **Details** — Horizontally scrollable typed table with mandatory **Name**
+   plus a persisted field chooser covering 10 optional columns: **Type**,
+   **Logical Size**, **Allocated Size**, **Modified**, **Permissions**,
+   **Owner (uid/gid)**, **Links**, **Inode**, **Folder Occupation** (per-mille
+   proportional bar), and **Contents** (recursive descendant counts). Standard
+   reset selects Name, Type, Logical Size, Allocated Size, and Modified. Folder
+   Occupation scans run only while Details and either occupation field is
+   enabled, cancelling immediately on disable, navigation, or view switch.
+4. **Columns** — Vertical multi-column projection over the current directory.
+5. **Tree** — Connected directory and file-leaf hierarchy with explicit
+   plus/minus disclosure (expands/collapses siblings in place without navigating
+   or recentering), parent continuation rails, compact current-node capsule
+   highlight, and generation-atomic refreshes.
+6. **Miller Columns** — Up to 4 cascading ancestor/current columns loaded
+   atomically and horizontally scrollable on narrow windows.
+
+NOTE: `TODO: capture screenshot of --workspace-preview showing Details view with Folder Occupation column and field chooser`
+
+NOTE: `TODO: capture screenshot of --workspace-preview showing Tree view with expanded branches and compact current-node capsule`
+
+NOTE: `TODO: capture screenshot of --workspace-preview showing Miller Columns view`
+
+Explicit **Save Layout** writes `synapse.files.layout/v1` atomically via
+`QSaveFile` (`0600` permissions, capped at 256 KiB). Quick Access, recents,
+closed tabs, Details columns, and shortcut choices persist automatically in
+owner-only `synapse.files.workspace-state/v1`.
+
+=== Go To (`Ctrl+L`) and Command Palette (`Ctrl+Shift+P`)
+
+* **Go To (`Ctrl+L`):** With an empty query, lists Places and recent canonical
+  history (up to 64 entries). Typing an absolute path triggers bounded C11
+  directory completion (up to 64 sorted suggestions).
+* **Command Palette (`Ctrl+Shift+P`):** Searches localized labels for fixed
+  application-local actions (back, forward, up, Home, refresh, grid, list,
+  hidden visibility, safe open, clear selection) with their active shortcut
+  labels.
+
+NOTE: `TODO: capture screenshot of Go To (Ctrl+L) completion overlay and Command Palette (Ctrl+Shift+P)`
+
+=== Guarded Mutations, Batch Rename, Archives & Undo/Redo in GUI
+
+* **Standard GUI (`synapse-files-gui`):** Exposes create, rename, copy, cut,
+  paste, Trash, and Batch Rename; permanent delete and archives remain in
+  CLI/TUI and `--workspace-preview`.
+* **Workspace Preview (`--workspace-preview`):** Exposes all standard mutations
+  plus cross-pane copy/paste, Grid/List opaque-token drag-and-drop, archive
+  inspection (up to 256 displayed members with safety status), archive creation
+  and staged extraction, and permanent delete (via **More** / Context Actions
+  requiring exact `DELETE N` confirmation).
+* **Batch Rename (`Ctrl+Shift+R`):** Select 1–256 items in one folder, choose
+  `prefix`, `suffix`, or `replace`, review the before/after name preview, and
+  confirm with the exact displayed `BATCH RENAME N` phrase.
+* **Undo / Redo (`Ctrl+Z` / `Ctrl+Shift+Z`):** An in-memory 32-entry per-pane
+  journal covers verified **rename**, **same-parent move**, and **Trash/restore**
+  round trips. Undo and redo always build a fresh guarded C `plan` against the
+  live filesystem. Irreversible actions (create, copy, batch rename, archive,
+  extract, permanent delete) are intentionally not journaled.
+
+NOTE: `TODO: capture screenshot of Batch Rename preview dialog and guarded destructive confirmation dialog`
+
+=== Recursive Search (`Ctrl+Shift+F`) & Mounted Network Places
+
+* **Recursive Search:** Press `Ctrl+Shift+F` in `--workspace-preview`, enter a
+  filename query, and optionally filter by type (`any`/`file`/`directory`) or
+  extension. When installed and healthy, `/usr/bin/synapse-files-index` serves
+  results (`index`); otherwise Synapse Files falls back seamlessly to bounded
+  C11 streaming search (`streaming`, 128 results, 65,536 entries, depth 64, 2 s
+  deadline) and discloses any truncation.
+* **Mounted Network Places:** Already-mounted **NFS**, **SMB/CIFS**, **SSHFS**,
+  and **WebDAV** shares appear automatically in **Places** (up to 32 shares)
+  read from `/proc/self/mountinfo` without touching remote filesystems. Mount,
+  unmount, credential entry, MTP, camera, cloud, and removable-media lifecycle
+  are intentionally outside this release.
+
+NOTE: `TODO: capture screenshot of Recursive Search overlay and Archive inspection panel`
+
+=== Managed Application-Local Shortcuts (`--workspace-preview`)
+
+In `--workspace-preview`, you can configure each of the 21 reviewed actions to
+use its **Default** binding, **Alternate** binding, or **Disabled**. Conflicting
+bindings are rejected automatically and valid choices persist in owner-only
+workspace state.
+
+[cols="3,2,2",options="header"]
+|===
+|Action |Default |Alternate
+
+|Refresh |`F5` |`Ctrl+R`
+|Filter current folder |`Ctrl+F` |`Ctrl+Alt+F`
+|Copy |`Ctrl+C` |`Ctrl+Insert`
+|Cut |`Ctrl+X` |`Alt+X`
+|Paste |`Ctrl+V` |`Shift+Insert`
+|Open selected |`Ctrl+O` |`Alt+O`
+|Go To |`Ctrl+L` |`Alt+L`
+|Command Palette |`Ctrl+Shift+P` |`Ctrl+Alt+P`
+|Recursive Search |`Ctrl+Shift+F` |`Alt+Shift+F`
+|New Tab |`Ctrl+T` |`Ctrl+N`
+|Close Tab |`Ctrl+W` |`Ctrl+F4`
+|Back |`Alt+Left` |`Ctrl+Alt+Left`
+|Forward |`Alt+Right` |`Ctrl+Alt+Right`
+|Up to parent |`Alt+Up` |`Ctrl+Up`
+|Rename |`F2` |`Ctrl+R`
+|New Folder |`Ctrl+Shift+N` |`F7`
+|Move to Trash |`Delete` |`Ctrl+Delete`
+|Batch Rename |`Ctrl+Shift+R` |`F4`
+|Permanent Delete |`Shift+Delete` |`Ctrl+Shift+Delete`
+|Undo |`Ctrl+Z` |`Alt+Backspace`
+|Redo |`Ctrl+Shift+Z` |`Ctrl+Y`
+|===
+
+NOTE: `TODO: capture screenshot of Managed Shortcuts customization panel`
+
+=== Theming, Typography & Localization
+
+* **Theme:** `synapse-files-gui` queries `/usr/bin/synapse-theme current --format json`
+  (`synapse.theme.current/v3`) and reloads live when the active Synapse theme
+  changes (120 ms debounce), keeping menus, popups, tooltips, and placeholders
+  coherent across dark and light themes.
+* **Typography:** The GUI requests Fontconfig `monospace` for controls, plain
+  text, and popups before QML loads, matching the Synapse shell and terminal
+  while keeping Semantic Icons and Symbols Nerd Font Mono independent.
+* **Localization:** There is no in-app language picker. The GUI follows the
+  managed session locale (or `--locale <id>`). `en_US` and `it_IT` have
+  complete reviewed translations (272 IDs); the other 62 pinned locales load
+  embedded `en_US` fallback catalogs until reviewed translations land.
+
+== Troubleshooting
+
+[cols="2,4",options="header"]
+|===
+|Symptom |Cause & Resolution
+
+|GUI displays wrong Synapse theme inside a sandboxed or guarded launch
+|Replacing `XDG_STATE_HOME` with an empty directory causes `/usr/bin/synapse-theme` to return its default theme instead of the owner's active state. Mount or pass the real owner `XDG_STATE_HOME` **read-only** into the launcher environment.
+
+|GUI build fails with `GUI builds require the pinned SEMANTIC_ICONS_ROOT`
+|Pass `SEMANTIC_ICONS_ROOT=/path/to/pack` matching exact consumer index SHA-256 `5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62`, or build CLI/TUI only with `make BUILD_GUI=0 all test`.
+
+|Batch rename fails immediately without renaming any file
+|Either a file or parent directory changed between `plan` and `apply` (re-run `plan`), a destination already exists, a source has hard links, or the underlying filesystem/kernel does not support `renameat2(RENAME_NOREPLACE)`.
+
+|Directory listing, search, or occupation reports `truncated` / partial
+|Results hit an intentional safety cap (e.g., 4,096 items, 65,536 entries, depth 64, or deadline). Narrow the root directory, apply `--type`/`--extension` filters, or raise CLI bounds within documented maxima.
+
+|Qt or Wayland is unavailable on a recovery host
+|Use `synapse-files` directly from the terminal (`synapse-files tui "$HOME"` or CLI subcommands). For headless GUI regression checks, run with `QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software`.
+
+|Saved workspace layout or state resets to defaults on launch
+|Malformed JSON, unknown schema major, file size > 256 KiB, duplicate shortcuts, missing mandatory `name` column, or a symlinked config file fails closed to safe defaults. Remove or repair the invalid config file under `XDG_CONFIG_HOME`.
+|===

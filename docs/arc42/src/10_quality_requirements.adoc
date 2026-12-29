@@ -1,0 +1,75 @@
+// SPDX-License-Identifier: MIT
+[[section-quality-scenarios]]
+== Quality Requirements
+
+=== Quality Tree
+
+Mapped to ISO/IEC 25010 quality characteristics aligned with the goals in
+<<section-introduction-and-goals>>:
+
+* **Security & Safety** (`QG-1`)
+  ** *Authority Isolation:* Zero canonical paths, confirmation tokens,
+     executables, or raw JSON exposed to QML.
+  ** *Mutation & Archive Integrity:* No shell evaluation, no symlink traversal,
+     staged no-replace archive extraction, and revision-bound `renameat2` batch
+     rename with rollback.
+* **Performance Efficiency** (`QG-2`)
+  ** *Bounded Traversal Latency:* Hard caps on entries, results, depth, and
+     monotonic deadlines across list, completion, search, and occupation.
+  ** *Low Memory Footprint:* Stable resident memory during large metadata
+     scans and bounded raster preview decoding (max 1024×1024).
+* **Reliability & Fault Tolerance** (`QG-3`)
+  ** *Fail-Closed Providers:* Automatic fallback from unhealthy/absent
+     `synapse-files-index` to streaming search; retention of last valid palette
+     on `synapse-theme` error.
+  ** *Crash & Partial-Failure Recovery:* Reverse rollback on batch-rename
+     failure; parent-directory watch recovery when current directory is
+     recreated; atomic `QSaveFile` persistence.
+* **Usability & Visual Determinism** (`QG-4`)
+  ** *Responsive Multi-Viewport Coherence:* Compact (`560×420`), regular, and
+     wide layouts following dark/light `synapse-theme` palettes and Fontconfig
+     `monospace`.
+  ** *Structural Stability:* Generation-atomic Tree/Miller snapshots with zero
+     unnecessary model resets or scroll recentering on refresh.
+* **Maintainability & Portability** (`QG-5`)
+  ** *Baseline Portability & Hardening:* `x86-64-baseline`, `BUILD_GUI=0`
+     autonomy, GCC/Clang `-Werror`, PIE/RELRO/FORTIFY=3.
+  ** *Localization & Provenance Integrity:* 64 pinned locale catalogs, exact
+     MIT/SPDX coverage, and pinned SHA-256 icon verification.
+
+=== Quality Scenarios
+
+[cols="2,3,3,3",options="header"]
+|===
+|Category |Stimulus & Environment |Expected Response |Measure
+
+|Performance Efficiency (Search)
+|Warm-cache synthetic metadata tree of 65,792 entries (256×256) scanned by `tools/bounded-search-probe.c` (7 runs after 1 warm-up).
+|Completes full traversal, enforces result cap 64 and entry cap 500 exactly, and honors a 1 ms monotonic deadline without allocating path buffers.
+|Full p95 `56,789 µs` (budget `≤ 250 ms`), peak RSS `2,104 KiB` (budget `≤ 16 MiB`), result-cap-64 p95 `934 µs`, 1 ms cancel p95 `1,008 µs` (`benchmarks/bounded-search-20260829.json`).
+
+|Security & Integrity (Batch Rename)
+|A source file or parent directory is modified between `plan batch-rename` and `apply batch-rename`, or a target already exists during `apply`.
+|Stale revision rejects `apply` before any rename; mid-transaction failure rolls back already renamed rows in reverse order using directory-fd `renameat2(RENAME_NOREPLACE)`.
+|`0` overwritten targets, `0` partial uncommitted renames, `test_batch_rename` passes under GCC/Clang and ASan/UBSan.
+
+|Security & Isolation (QML & Localization)
+|Hostile locale strings (path traversal `../it_IT`, control chars, oversized 200-byte strings, unknown tags) or hostile filenames/archive entries enter CLI or GUI.
+|Localization normalizes strictly into the 64-entry compile-time allowlist (`en_US` fallback); archive/ops reject traversal, escaping links, hardlinks, and special files.
+|`115/115` checks pass in `test_localization`; `64` locales × `272` IDs pass `tools/catalogs.py --check`; `0` allowlist escapes or shell invocations in `tests/run.sh`.
+
+|Reliability (Provider Fallback & Theme)
+|`/usr/bin/synapse-files-index` is absent, times out, or emits malformed JSON; or `/usr/bin/synapse-theme` fails or changes atomically between startup and watch setup.
+|Search automatically falls back to `synapse-files search` (`provider: "streaming"`); `FilesTheme` converges via post-watch reload or retains last valid palette / deterministic fallback.
+|`100%` pass rate in `test_gui_backend` and `test_theme`; `0` raw provider errors, paths, or JSON exposed to QML; timeout capped at `1.5 s` / `32 KiB` for theme.
+
+|Visual Determinism (Tree, Layout & Icons)
+|GUI launches in Tree mode, receives unchanged/changed refreshes, switches dark/light themes, and resizes across compact/regular/wide viewports.
+|Workspace maps only after complete initial Tree generation; unchanged refresh emits `0` model resets; QML contains `0` hardcoded hex colors; pinned Semantic Icons SHA-256 validates all 43 PNGs and 59 aliases.
+|`test_tree_viewport`, `test_semantic_icons.py`, and software screenshots pass at `560×420`, `640×480`, `900×600`, and `1280×720` (dark & light) with `0` incompatible-anchor QML diagnostics.
+
+|Portability & Autonomy
+|Build and execute `synapse-files` on a headless host without Qt 6 or Wayland (`BUILD_GUI=0`).
+|CLI and 3-pane `ncursesw` TUI compile with `-Werror`, pass all C/TUI unit tests, and emit identical JSON across locales.
+|`0` Qt/Wayland link dependencies; `test-tui-mouse`, `test-tui-scroll`, `test-tui-dir-color`, `test_network_mounts`, and `tests/run.sh` pass with exit code `0`.
+|===
