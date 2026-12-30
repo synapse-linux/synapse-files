@@ -33,7 +33,7 @@ MOC6 ?= $(QT6_LIBEXECS)/moc
 RCC6 ?= $(QT6_LIBEXECS)/rcc
 LRELEASE6 ?= lrelease6
 SEMANTIC_ICONS_ROOT ?=
-SEMANTIC_ICON_INDEX_SHA256 := 5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62
+SEMANTIC_ICON_INDEX_SHA256 := 8477f31d6163055bac49c61e304024b66ed0adb5393d43f75f2727d6afce49f8
 SEMANTIC_ICON_IDS := action-back action-batch-rename action-close action-command-palette \
 	action-copy action-cut action-forward action-go-to action-grid-view action-hidden-hide \
 	action-hidden-show action-language action-list-view action-more action-new-file \

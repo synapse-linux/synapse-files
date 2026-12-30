@@ -13,9 +13,9 @@ import shutil
 import struct
 from pathlib import Path
 
-INDEX_SHA256 = "5a1b618951382fbb2b75ace355979a106aef736270b1d88c4f28d4cc201e3c62"
-CATALOG_SHA256 = "5335858c759f428d762af54f5c2a444a923baa7b90507d0e162401f342fb88ed"
-RECIPE_SHA256 = "213c19a078d014680035d4500382982ed7bd1c422faa92ac55182a5453260714"
+INDEX_SHA256 = "8477f31d6163055bac49c61e304024b66ed0adb5393d43f75f2727d6afce49f8"
+CATALOG_SHA256 = "7157cf999bb2bed14e20067a1dc6c03fc75ae149a7648b15d0b23f281f0bbfad"
+RECIPE_SHA256 = "b2fe056a6d811d9546af529cebecdc270ba9e748cb897c23cd567f327eb5dd01"
 SOURCE_DATE_EPOCH = 1787732185
 SET_ID = "soft"
 SIZE = 96
@@ -66,7 +66,7 @@ def validate_document(document: object) -> dict[str, object]:
     if document.get("sourceDateEpoch") != SOURCE_DATE_EPOCH:
         raise ValueError("unexpected source date epoch")
     version = document.get("imageMagickVersion")
-    if not isinstance(version, str) or not version.startswith("Version: ImageMagick 7.1.2-29 "):
+    if not isinstance(version, str) or not version.startswith("Version: ImageMagick 7.1.2-39 "):
         raise ValueError("unqualified ImageMagick version")
     if document.get("catalogSha256") != CATALOG_SHA256 \
             or document.get("recipeSha256") != RECIPE_SHA256:
