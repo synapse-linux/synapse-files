@@ -204,7 +204,12 @@ static int test_symlink_and_invalid_name(const char *root) {
 }
 
 int main(void) {
-    char template[] = "/var/tmp/synapse-batch-rename-test.XXXXXX";
+    char template[4096];
+    const char *tmpdir = getenv("TMPDIR");
+    if (!tmpdir || !tmpdir[0])
+        tmpdir = "/tmp";
+    if (snprintf(template, sizeof(template), "%s/synapse-batch-rename-test.XXXXXX", tmpdir) >= (int)sizeof(template))
+        return 1;
     char *root = mkdtemp(template);
     if (!root) {
         perror("mkdtemp");
