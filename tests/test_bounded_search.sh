@@ -3,7 +3,7 @@
 set -euo pipefail
 
 probe=${1:?bounded search probe required}
-work=$(mktemp -d /var/tmp/synapse-search-test.XXXXXX)
+work=$(mktemp -d "${TMPDIR:-/tmp}/synapse-search-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 root=$work/root
 outside=$work/outside
